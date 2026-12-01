@@ -219,7 +219,7 @@ static void test_single_report_id_can_deliver_keyboard_and_mouse(void) {
             .report_id = 3U, .report_type = 1U
         };
     const uint8_t att[] = {
-        0x1BU,0x50U,0x00U,0x03U,
+        0x1BU,0x50U,0x00U,
         0x02U,0U,0x04U,0U,0U,0U,0U,
         0x05U,0xFEU,0x03U,0xFFU
     };

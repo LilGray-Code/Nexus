@@ -580,7 +580,7 @@ static void test_le_extended_scan_command_builders(void) {
     assert(packet[1] == 0x43U && packet[2] == 0x20U);
     assert(packet[3] == 26U && packet[6] == 2U);
     assert(packet[7] == 1U && packet[12] == 6U);
-    assert(packet[13] == 0x60U && packet[15] == 0x30U);
+    assert(packet[14] == 0x60U && packet[16] == 0x30U);
 }
 
 static void test_le_scan_command_builders(void) {

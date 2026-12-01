@@ -160,7 +160,7 @@ framebuffer desktop; it is not a Linux, Debian, or FreeBSD distribution.
   persistent NXFS is unavailable or read-only. Host integration tests exercise
   root preferences while nested in NXFS/FAT32 directories and verify remount
   retention.
-- Unified PS/2 and xHCI USB input supports boot-protocol and bounded generic HID keyboard/mouse reports, report IDs, hotplug release handling, up to 32 direct-root-port keyboard and mouse slots, and the xHCI BIOS-to-OS ownership/SMI handoff. PS/2 data is also polled as a fallback when IRQ routing fails. QEMU integration tests send key presses/releases and mouse movement/clicks through both installer and installed desktop. xHCI supports USB low/full/high-speed, SuperSpeed and SuperSpeedPlus link IDs. Generic USB HID gamepad polling supports up to four controllers. USB hubs, multi-interface composite devices, multiple report IDs per HID interface, non-xHCI host controllers, and native Bluetooth pairing are not yet supported.
+- Unified PS/2 and xHCI input is shared by the installer and installed desktop. The xHCI path now enumerates USB 2 and SuperSpeed hubs, follows bounded downstream hub trees, handles hub change notifications with a polling fallback, and supports multiple standard keyboard/mouse HID interfaces on one composite device (up to 16 discovered interfaces). Generic HID parsing supports multiple report IDs, 16-bit pointer/wheel data, horizontal scrolling, and up to 32 standard mouse buttons. QEMU release tests exercise direct USB keyboard/mouse input and hot-unplug/reconnect in both installer and installed desktop; hub and composite paths also have host/protocol coverage, with physical topology tests still required. Bluetooth has an integrated USB HCI path for LE advertising/connections, BLE HOGP and Classic BR/EDR HIDP report delivery into the shared input queue, plus explicit Numeric Comparison approval for compatible MITM peers. Bluetooth pairing is not universal: passkey/OOB, persistent bond and IRK storage, and RPA resolution remain absent; non-MITM peers may use an explicitly unauthenticated Just Works path, and session keys are volatile. Generic 16550 UART HCI transport code is built but is not automatically discovered/started by the platform. EHCI has partial controller/control-transfer groundwork but no complete HID enumeration path; OHCI/UHCI are identification-only. None of these Bluetooth/legacy-controller paths has physical-hardware certification. Proprietary receiver protocols and vendor-specific mouse features are not guaranteed. See the [input implementation ledger](docs/hardware/INPUT-IMPLEMENTATION-STATUS.md).
 - A normalized physical-memory allocator that coalesces firmware memory
   ranges, allocates ordinary, DMA-limited, and contiguous pages, tracks
   ownership/accounting, and rejects invalid or duplicate frees. Allocator
@@ -382,8 +382,12 @@ the latest run attached to the current branch.
   in progress. There is no PE/COFF loader, Win32 subsystem, DirectX runtime, or
   general Windows application support yet; the existing ELF test is a Nexus
   native-process proof, not Windows compatibility.
-- Broad GPU acceleration, audio, Wi-Fi, Bluetooth, power management, and
-  support for arbitrary third-party hardware are not claimed.
+- Native Intel/AMD/NVIDIA GPU acceleration, broad modern audio support, native
+  Wi-Fi chipset drivers, complete platform power management, and arbitrary
+  third-party hardware compatibility are not claimed. Bluetooth input support
+  is experimental and adapter-dependent; physical radio/controller validation,
+  persistent bonding, passkey/OOB pairing, and complete UART auto-discovery are
+  still outstanding.
 
 ## Build and test
 

@@ -303,6 +303,16 @@ bool nexus_bt_hci_parse_io_capability_response(
 bool nexus_bt_hci_parse_user_confirmation_request(
     const struct nexus_bt_hci_event_view *event,
     uint8_t address[6], uint32_t *numeric_value);
+
+/* Classic SSP policy helpers. DisplayYesNo (1) and KeyboardDisplay (4)
+ * support Numeric Comparison. A peer MITM requirement is accepted only
+ * when OOB/bonding are not required and both sides can compare a code. */
+bool nexus_bt_hci_classic_numeric_comparison_supported(
+    uint8_t local_io_capability, uint8_t peer_io_capability,
+    bool peer_mitm_required, bool peer_oob_present,
+    bool peer_bonding_required);
+bool nexus_bt_hci_classic_link_key_meets_requirement(
+    uint8_t link_key_type, bool mitm_required);
 bool nexus_bt_hci_parse_link_key_notification(
     const struct nexus_bt_hci_event_view *event,
     uint8_t address[6], uint8_t link_key[16], uint8_t *key_type);

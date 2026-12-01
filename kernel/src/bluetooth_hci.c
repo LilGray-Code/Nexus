@@ -914,6 +914,27 @@ bool nexus_bt_hci_parse_io_capability_response(
     return true;
 }
 
+bool nexus_bt_hci_classic_numeric_comparison_supported(
+    uint8_t local_io_capability, uint8_t peer_io_capability,
+    bool peer_mitm_required, bool peer_oob_present,
+    bool peer_bonding_required) {
+    const bool local_can_compare =
+        local_io_capability == 1U || local_io_capability == 4U;
+    const bool peer_can_compare =
+        peer_io_capability == 1U || peer_io_capability == 4U;
+    return peer_mitm_required && local_can_compare && peer_can_compare &&
+           !peer_oob_present && !peer_bonding_required;
+}
+
+bool nexus_bt_hci_classic_link_key_meets_requirement(
+    uint8_t link_key_type, bool mitm_required) {
+    const bool authenticated = link_key_type == 0x05U ||
+                               link_key_type == 0x08U;
+    if (mitm_required) return authenticated;
+    return authenticated || link_key_type == 0x04U ||
+           link_key_type == 0x07U;
+}
+
 bool nexus_bt_hci_parse_user_confirmation_request(
     const struct nexus_bt_hci_event_view *event,
     uint8_t address[6], uint32_t *numeric_value) {

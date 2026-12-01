@@ -46,11 +46,11 @@ struct nexus_pci_device;
  * Ordinary peers can still use non-bonding Just Works. Legacy fallback is
  * allowed only when the peer explicitly declines SC and does not request MITM.
  * Passkey, OOB and persistent bond storage are not implemented. Classic
- * BR/EDR uses DisplayYesNo SSP Numeric Comparison for compatible peer MITM
- * requests, with explicit desktop confirmation and authenticated P-192/P-256
- * link-key verification before HIDP input. Non-MITM peers can use Just Works.
- * Passkey/OOB/bonding are refused; link keys remain volatile. EHCI/OHCI/UHCI
- * are not complete input drivers. */
+ * BR/EDR uses DisplayYesNo SSP: peer MITM requests can use Numeric Comparison
+ * with explicit desktop confirmation and an authenticated link key before
+ * HIDP input. Non-MITM peers can use Just Works. Passkey/OOB/bonding are
+ * refused; link keys remain volatile. EHCI/OHCI/UHCI remain incomplete input
+ * drivers. */
 bool xhci_init(void);
 bool xhci_controller_owns_pci_device(const struct nexus_pci_device *device);
 bool xhci_keyboard_ready(void);
@@ -81,7 +81,7 @@ bool xhci_bluetooth_connect_le_advertisement(
 bool xhci_bluetooth_start_scan(void);
 bool xhci_bluetooth_get_status(struct nexus_bt_runtime_status *status);
 /* Pending LE or Classic Numeric Comparison. The OS must explicitly accept
- * only when the six-digit value also matches the peer's display. */
+ * only when the six-digit value also matches the peer device's display. */
 bool xhci_bluetooth_get_pairing_request(
     struct nexus_bt_pairing_request *request);
 bool xhci_bluetooth_confirm_pairing(

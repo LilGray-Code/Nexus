@@ -2138,7 +2138,8 @@ static bool xhci_bluetooth_store_classic_key(
     const uint8_t address[6], const uint8_t key_bytes[16],
     uint8_t key_type) {
     if (bluetooth == NULL || address == NULL || key_bytes == NULL ||
-        key_type != 4U) return false; /* Unauthenticated Combination Key only. */
+        !nexus_bt_hci_classic_link_key_meets_requirement(key_type, false))
+        return false; /* SSP unauthenticated/authenticated P-192/P-256 only. */
     struct xhci_bluetooth_classic_key *slot =
         xhci_bluetooth_find_classic_key(bluetooth, address);
     if (slot == NULL) {
@@ -2825,10 +2826,11 @@ static bool xhci_bluetooth_process_classic_event(
             const bool numeric_comparison =
                 link->classic_io_capability_sent &&
                 link->classic_peer_io_capability_seen &&
-                (link->classic_peer_io_capability == 1U ||
-                 link->classic_peer_io_capability == 4U) &&
-                !link->classic_peer_bonding_required &&
-                !link->classic_peer_oob_present &&
+                nexus_bt_hci_classic_numeric_comparison_supported(
+                    1U, link->classic_peer_io_capability,
+                    link->classic_peer_mitm_required,
+                    link->classic_peer_oob_present,
+                    link->classic_peer_bonding_required) &&
                 !link->classic_pairing_failed;
             if (numeric_comparison) {
                 link->classic_numeric_value = numeric_value;
@@ -2890,14 +2892,9 @@ static bool xhci_bluetooth_process_classic_event(
             xhci_bluetooth_find_classic_link_address(bluetooth, address);
         /* HCI Link Key Notification key types: 0x04/0x07 unauthenticated
          * P-192/P-256; 0x05/0x08 authenticated P-192/P-256. */
-        const bool authenticated_key =
-            key_type == 5U || key_type == 8U;
-        const bool unauthenticated_key =
-            key_type == 4U || key_type == 7U;
         const bool key_meets_peer_requirement = link != NULL &&
-            (link->classic_peer_mitm_required
-                ? authenticated_key
-                : (authenticated_key || unauthenticated_key));
+            nexus_bt_hci_classic_link_key_meets_requirement(
+                key_type, link->classic_peer_mitm_required);
         const bool acceptable = link != NULL &&
             link->classic_io_capability_sent &&
             link->classic_peer_io_capability_seen &&
@@ -2940,16 +2937,10 @@ static bool xhci_bluetooth_process_classic_event(
         struct xhci_bluetooth_link *link =
             xhci_bluetooth_find_classic_link_address(bluetooth, address);
         if (link != NULL) {
-            const bool authenticated_key =
-                link->classic_key_type == 5U ||
-                link->classic_key_type == 8U;
-            const bool unauthenticated_key =
-                link->classic_key_type == 4U ||
-                link->classic_key_type == 7U;
             const bool key_meets_peer_requirement =
-                link->classic_peer_mitm_required
-                    ? authenticated_key
-                    : (authenticated_key || unauthenticated_key);
+                nexus_bt_hci_classic_link_key_meets_requirement(
+                    link->classic_key_type,
+                    link->classic_peer_mitm_required);
             if (status == 0U && link->classic_io_capability_sent &&
                 link->classic_peer_io_capability_seen &&
                 link->classic_user_confirmed && key_meets_peer_requirement &&

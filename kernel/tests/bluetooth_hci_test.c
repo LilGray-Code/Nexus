@@ -1012,6 +1012,36 @@ static void test_advertisement_local_name_parser(void) {
         &unnamed,name,sizeof(name)));
 }
 
+static void test_classic_numeric_comparison_policy(void) {
+    assert(nexus_bt_hci_classic_numeric_comparison_supported(
+        1U,1U,true,false,false));
+    assert(nexus_bt_hci_classic_numeric_comparison_supported(
+        1U,4U,true,false,false));
+    assert(!nexus_bt_hci_classic_numeric_comparison_supported(
+        3U,1U,true,false,false));
+    assert(!nexus_bt_hci_classic_numeric_comparison_supported(
+        1U,3U,true,false,false));
+    assert(!nexus_bt_hci_classic_numeric_comparison_supported(
+        1U,1U,false,false,false));
+    assert(!nexus_bt_hci_classic_numeric_comparison_supported(
+        1U,1U,true,true,false));
+    assert(!nexus_bt_hci_classic_numeric_comparison_supported(
+        1U,1U,true,false,true));
+}
+
+static void test_classic_link_key_security_policy(void) {
+    assert(!nexus_bt_hci_classic_link_key_meets_requirement(0x04U,true));
+    assert(!nexus_bt_hci_classic_link_key_meets_requirement(0x07U,true));
+    assert(nexus_bt_hci_classic_link_key_meets_requirement(0x05U,true));
+    assert(nexus_bt_hci_classic_link_key_meets_requirement(0x08U,true));
+    assert(nexus_bt_hci_classic_link_key_meets_requirement(0x04U,false));
+    assert(nexus_bt_hci_classic_link_key_meets_requirement(0x07U,false));
+    assert(nexus_bt_hci_classic_link_key_meets_requirement(0x05U,false));
+    assert(nexus_bt_hci_classic_link_key_meets_requirement(0x08U,false));
+    assert(!nexus_bt_hci_classic_link_key_meets_requirement(0x03U,false));
+    assert(!nexus_bt_hci_classic_link_key_meets_requirement(0x06U,true));
+}
+
 int main(void) {
     test_event_framing();
     test_host_initialization_state_machine();

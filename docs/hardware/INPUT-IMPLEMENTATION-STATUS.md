@@ -343,3 +343,12 @@ Do not claim that every keyboard, mouse, receiver, hub, motherboard, Bluetooth r
 - Raised the HOGP GATT inventory from eight to sixteen Report characteristics and from sixteen to thirty-two total characteristics in the HID service.
 - Added host regression tests with twelve distinct keyboard Report IDs and twelve notify-enabled GATT Report characteristics to prove the larger bounds are parsed and decoded.
 - The limits remain fixed and bounded; this does not claim support for vendor-specific report usages or arbitrary non-keyboard/non-mouse HID applications.
+
+
+### BLE 5 Extended Advertising and Scanning — December 1, 2026
+
+- Added validated LE Extended Advertising Report parsing, including 16-bit event properties, identity/public/random address types, PHY, SID, Tx Power, RSSI, periodic interval, directed address and up to 229 bytes of data.
+- Added HCI builders for LE Set Extended Scan Parameters, LE Set Extended Scan Enable and LE Extended Create Connection on the 1M PHY.
+- USB Bluetooth xHCI now enables the extended-advertising event bit and tries extended scanning first. Complete extended reports enter the existing bounded discovery queue, and the desktop Connect action preserves whether the selected result was extended or legacy.
+- Selected extended advertisements use LE Extended Create Connection. Controllers that report Unknown HCI Command or Unsupported Feature for extended scan setup fall back to legacy LE scan commands.
+- Incomplete/more-data and truncated reports are discarded rather than exposed as complete advertisement payloads. Extended PHY scanning beyond 1M, extended advertisement fragment reassembly, periodic advertising synchronization, and physical Bluetooth 5 adapter testing remain outstanding.

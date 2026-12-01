@@ -7699,8 +7699,7 @@ void desktop_handle_input(const struct nexus_input_event *event) {
                     if (row < desktop_bt_device_count) {
                         const struct nexus_bt_hci_advertisement *peer =
                             &desktop_bt_devices[row].advertisement;
-                        if (xhci_bluetooth_connect_le(
-                                peer->address_type, peer->address))
+                        if (xhci_bluetooth_connect_le_advertisement(peer))
                             desktop_bt_status_message =
                                 "Connection requested; BLE pairing/encryption is required before HID input.";
                         else

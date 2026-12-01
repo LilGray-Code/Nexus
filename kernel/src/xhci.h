@@ -65,6 +65,8 @@ bool xhci_bluetooth_read_advertisement(
     struct nexus_bt_hci_advertisement *advertisement);
 bool xhci_bluetooth_connect_le(
     uint8_t address_type, const uint8_t address[6]);
+bool xhci_bluetooth_connect_le_advertisement(
+    const struct nexus_bt_hci_advertisement *advertisement);
 bool xhci_bluetooth_start_scan(void);
 bool xhci_bluetooth_get_status(struct nexus_bt_runtime_status *status);
 

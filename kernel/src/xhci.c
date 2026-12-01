@@ -57,7 +57,7 @@
     (1ULL << 33) | (1ULL << 48) | (1ULL << 49) | (1ULL << 50) | \
     (1ULL << 51) | (1ULL << 53) | (1ULL << 61))
 #define XHCI_BT_LE_EVENT_MASK ((1ULL << 0) | (1ULL << 1) | \
-    (1ULL << 7) | (1ULL << 8) | (1ULL << 9))
+    (1ULL << 7) | (1ULL << 8) | (1ULL << 9) | (1ULL << 12))
 #define XHCI_MAX_EXTRA_HID_INTERFACES (NEXUS_USB_HID_MAX_INTERFACES - 2U)
 #define XHCI_MAX_SCRATCHPADS    512U
 #define XHCI_POLL_LIMIT         5000000U
@@ -277,6 +277,12 @@ enum xhci_bluetooth_scan_state {
     XHCI_BT_SCAN_EVENT_MASK_IN_FLIGHT,
     XHCI_BT_SCAN_LE_EVENT_MASK_PENDING,
     XHCI_BT_SCAN_LE_EVENT_MASK_IN_FLIGHT,
+    XHCI_BT_SCAN_EXT_PARAMETERS_PENDING,
+    XHCI_BT_SCAN_EXT_PARAMETERS_IN_FLIGHT,
+    XHCI_BT_SCAN_EXT_ENABLE_PENDING,
+    XHCI_BT_SCAN_EXT_ENABLE_IN_FLIGHT,
+    XHCI_BT_SCAN_EXT_DISABLE_PENDING,
+    XHCI_BT_SCAN_EXT_DISABLE_IN_FLIGHT,
     XHCI_BT_SCAN_PARAMETERS_PENDING,
     XHCI_BT_SCAN_PARAMETERS_IN_FLIGHT,
     XHCI_BT_SCAN_ENABLE_PENDING,
@@ -327,6 +333,9 @@ struct xhci_bluetooth_device {
     struct xhci_bluetooth_classic_key classic_keys[
         XHCI_BT_CLASSIC_KEY_SLOTS];
     enum xhci_bluetooth_scan_state scan_state;
+    bool extended_scan_supported;
+    bool extended_scan_attempted;
+    bool peer_is_extended;
     uint8_t peer_address_type;
     uint8_t peer_address[6];
     struct xhci_bluetooth_link connections[XHCI_BT_MAX_CONNECTIONS];
@@ -2315,15 +2324,22 @@ static void xhci_bluetooth_discovery_progress(
             bluetooth->scan_state == XHCI_BT_SCAN_EVENT_MASK_IN_FLIGHT ||
             bluetooth->scan_state == XHCI_BT_SCAN_LE_EVENT_MASK_PENDING ||
             bluetooth->scan_state == XHCI_BT_SCAN_LE_EVENT_MASK_IN_FLIGHT ||
+            bluetooth->scan_state == XHCI_BT_SCAN_EXT_PARAMETERS_PENDING ||
+            bluetooth->scan_state == XHCI_BT_SCAN_EXT_PARAMETERS_IN_FLIGHT ||
+            bluetooth->scan_state == XHCI_BT_SCAN_EXT_ENABLE_PENDING ||
+            bluetooth->scan_state == XHCI_BT_SCAN_EXT_ENABLE_IN_FLIGHT ||
             bluetooth->scan_state == XHCI_BT_SCAN_PARAMETERS_PENDING ||
             bluetooth->scan_state == XHCI_BT_SCAN_PARAMETERS_IN_FLIGHT)
             return;
         if (bluetooth->scan_state == XHCI_BT_SCAN_ACTIVE)
-            bluetooth->scan_state = XHCI_BT_SCAN_DISABLE_PENDING;
-        else if (bluetooth->scan_state == XHCI_BT_SCAN_ENABLE_PENDING)
+            bluetooth->scan_state = bluetooth->extended_scan_supported
+                ? XHCI_BT_SCAN_EXT_DISABLE_PENDING : XHCI_BT_SCAN_DISABLE_PENDING;
+        else if (bluetooth->scan_state == XHCI_BT_SCAN_ENABLE_PENDING ||
+                 bluetooth->scan_state == XHCI_BT_SCAN_EXT_ENABLE_PENDING)
             bluetooth->scan_state = XHCI_BT_SCAN_DISABLED;
         else if (bluetooth->scan_state != XHCI_BT_SCAN_DISABLED &&
-                 bluetooth->scan_state != XHCI_BT_SCAN_DISABLE_PENDING)
+                 bluetooth->scan_state != XHCI_BT_SCAN_DISABLE_PENDING &&
+                 bluetooth->scan_state != XHCI_BT_SCAN_EXT_DISABLE_PENDING)
             return;
 
         if (bluetooth->scan_state == XHCI_BT_SCAN_DISABLED) {
@@ -2356,7 +2372,8 @@ static void xhci_bluetooth_discovery_progress(
                     classic_command[3])) {
                 bluetooth->classic_inquiry_request_pending = false;
                 bluetooth->classic_connect_request_pending = false;
-                bluetooth->scan_state = XHCI_BT_SCAN_ENABLE_PENDING;
+                bluetooth->scan_state = bluetooth->extended_scan_supported
+                    ? XHCI_BT_SCAN_EXT_ENABLE_PENDING : XHCI_BT_SCAN_ENABLE_PENDING;
                 xhci_bluetooth_count_drop(bluetooth);
                 return;
             }
@@ -2391,6 +2408,19 @@ static void xhci_bluetooth_discovery_progress(
                 &packet_length);
             opcode = NEXUS_BT_HCI_OPCODE_LE_SET_EVENT_MASK;
             break;
+        case XHCI_BT_SCAN_EXT_PARAMETERS_PENDING:
+            built = nexus_bt_hci_build_le_extended_scan_parameters(
+                0U, 0U, 0U, 0x0060U, 0x0030U,
+                packet, sizeof(packet), &packet_length);
+            opcode = NEXUS_BT_HCI_OPCODE_LE_SET_EXTENDED_SCAN_PARAMETERS;
+            break;
+        case XHCI_BT_SCAN_EXT_ENABLE_PENDING:
+        case XHCI_BT_SCAN_EXT_DISABLE_PENDING:
+            built = nexus_bt_hci_build_le_extended_scan_enable(
+                bluetooth->scan_state == XHCI_BT_SCAN_EXT_ENABLE_PENDING,
+                true, 0U, 0U, packet, sizeof(packet), &packet_length);
+            opcode = NEXUS_BT_HCI_OPCODE_LE_SET_EXTENDED_SCAN_ENABLE;
+            break;
         case XHCI_BT_SCAN_PARAMETERS_PENDING:
             built = nexus_bt_hci_build_le_scan_parameters(
                 0U, 0x0060U, 0x0030U, 0U, 0U,
@@ -2398,22 +2428,28 @@ static void xhci_bluetooth_discovery_progress(
             opcode = NEXUS_BT_HCI_OPCODE_LE_SET_SCAN_PARAMETERS;
             break;
         case XHCI_BT_SCAN_ENABLE_PENDING:
-            built = nexus_bt_hci_build_le_scan_enable(
-                true, true, packet, sizeof(packet), &packet_length);
-            opcode = NEXUS_BT_HCI_OPCODE_LE_SET_SCAN_ENABLE;
-            break;
         case XHCI_BT_SCAN_DISABLE_PENDING:
             built = nexus_bt_hci_build_le_scan_enable(
-                false, true, packet, sizeof(packet), &packet_length);
+                bluetooth->scan_state == XHCI_BT_SCAN_ENABLE_PENDING,
+                true, packet, sizeof(packet), &packet_length);
             opcode = NEXUS_BT_HCI_OPCODE_LE_SET_SCAN_ENABLE;
             break;
         case XHCI_BT_SCAN_CONNECT_PENDING:
-            built = nexus_bt_hci_build_le_create_connection(
-                0x0060U, 0x0030U, 0U,
-                bluetooth->peer_address_type, bluetooth->peer_address,
-                0U, 0x0018U, 0x0028U, 0U, 0x01F4U,
-                0U, 0U, packet, sizeof(packet), &packet_length);
-            opcode = NEXUS_BT_HCI_OPCODE_LE_CREATE_CONNECTION;
+            if (bluetooth->peer_is_extended) {
+                built = nexus_bt_hci_build_le_extended_create_connection(
+                    0U, 0U, bluetooth->peer_address_type,
+                    bluetooth->peer_address, 0x0060U, 0x0030U,
+                    0x0018U, 0x0028U, 0U, 0x01F4U,
+                    packet, sizeof(packet), &packet_length);
+                opcode = NEXUS_BT_HCI_OPCODE_LE_EXTENDED_CREATE_CONNECTION;
+            } else {
+                built = nexus_bt_hci_build_le_create_connection(
+                    0x0060U, 0x0030U, 0U,
+                    bluetooth->peer_address_type, bluetooth->peer_address,
+                    0U, 0x0018U, 0x0028U, 0U, 0x01F4U,
+                    0U, 0U, packet, sizeof(packet), &packet_length);
+                opcode = NEXUS_BT_HCI_OPCODE_LE_CREATE_CONNECTION;
+            }
             break;
         default:
             return;
@@ -2450,6 +2486,15 @@ static void xhci_bluetooth_discovery_progress(
         case NEXUS_BT_HCI_OPCODE_LE_SET_EVENT_MASK:
             bluetooth->scan_state = XHCI_BT_SCAN_LE_EVENT_MASK_IN_FLIGHT;
             break;
+        case NEXUS_BT_HCI_OPCODE_LE_SET_EXTENDED_SCAN_PARAMETERS:
+            bluetooth->scan_state = XHCI_BT_SCAN_EXT_PARAMETERS_IN_FLIGHT;
+            break;
+        case NEXUS_BT_HCI_OPCODE_LE_SET_EXTENDED_SCAN_ENABLE:
+            bluetooth->scan_state =
+                bluetooth->scan_state == XHCI_BT_SCAN_EXT_DISABLE_PENDING
+                    ? XHCI_BT_SCAN_EXT_DISABLE_IN_FLIGHT
+                    : XHCI_BT_SCAN_EXT_ENABLE_IN_FLIGHT;
+            break;
         case NEXUS_BT_HCI_OPCODE_LE_SET_SCAN_PARAMETERS:
             bluetooth->scan_state = XHCI_BT_SCAN_PARAMETERS_IN_FLIGHT;
             break;
@@ -2460,6 +2505,7 @@ static void xhci_bluetooth_discovery_progress(
                     : XHCI_BT_SCAN_ENABLE_IN_FLIGHT;
             break;
         case NEXUS_BT_HCI_OPCODE_LE_CREATE_CONNECTION:
+        case NEXUS_BT_HCI_OPCODE_LE_EXTENDED_CREATE_CONNECTION:
             bluetooth->scan_state = XHCI_BT_SCAN_CONNECT_IN_FLIGHT;
             break;
         default:
@@ -2477,6 +2523,22 @@ static void xhci_bluetooth_process_command_result(
     bluetooth->hci_host.last_completed_opcode = 0U;
     bluetooth->hci_host.last_command_status = 0xFFU;
     if (status != 0U) {
+        if ((opcode == NEXUS_BT_HCI_OPCODE_LE_SET_EXTENDED_SCAN_PARAMETERS ||
+             opcode == NEXUS_BT_HCI_OPCODE_LE_SET_EXTENDED_SCAN_ENABLE) &&
+            (status == 0x01U || status == 0x11U)) {
+            bluetooth->extended_scan_supported = false;
+            bluetooth->extended_scan_attempted = true;
+            bluetooth->scan_state = XHCI_BT_SCAN_PARAMETERS_PENDING;
+            serial_write("USB Bluetooth: extended scanning unsupported; falling back to legacy LE scan\r\n");
+            return;
+        }
+        if (opcode == NEXUS_BT_HCI_OPCODE_LE_EXTENDED_CREATE_CONNECTION) {
+            bluetooth->peer_is_extended = false;
+            bluetooth->scan_state = bluetooth->extended_scan_supported
+                ? XHCI_BT_SCAN_EXT_ENABLE_PENDING : XHCI_BT_SCAN_ENABLE_PENDING;
+            serial_write("USB Bluetooth: extended connection failed; discovery resumed\r\n");
+            return;
+        }
         if (opcode == NEXUS_BT_HCI_OPCODE_AUTHENTICATION_REQUESTED ||
             opcode == NEXUS_BT_HCI_OPCODE_SET_CONNECTION_ENCRYPTION ||
             opcode == NEXUS_BT_HCI_OPCODE_LINK_KEY_REQUEST_REPLY ||
@@ -2546,7 +2608,8 @@ static void xhci_bluetooth_process_command_result(
             opcode == NEXUS_BT_HCI_OPCODE_INQUIRY_CANCEL) {
             bluetooth->classic_inquiry_active = false;
             bluetooth->classic_inquiry_request_pending = false;
-            bluetooth->scan_state = XHCI_BT_SCAN_ENABLE_PENDING;
+            bluetooth->scan_state = bluetooth->extended_scan_supported
+                ? XHCI_BT_SCAN_EXT_ENABLE_PENDING : XHCI_BT_SCAN_ENABLE_PENDING;
             serial_write("USB Bluetooth: Classic inquiry command failed status=");
             serial_write_hex(status);
             serial_write("\r\n");
@@ -2555,7 +2618,8 @@ static void xhci_bluetooth_process_command_result(
         if (opcode == NEXUS_BT_HCI_OPCODE_CREATE_CONNECTION) {
             bluetooth->classic_connect_pending = false;
             bluetooth->classic_connect_request_pending = false;
-            bluetooth->scan_state = XHCI_BT_SCAN_ENABLE_PENDING;
+            bluetooth->scan_state = bluetooth->extended_scan_supported
+                ? XHCI_BT_SCAN_EXT_ENABLE_PENDING : XHCI_BT_SCAN_ENABLE_PENDING;
             serial_write("USB Bluetooth: Classic connection command failed status=");
             serial_write_hex(status);
             serial_write("\r\n");
@@ -2576,7 +2640,25 @@ static void xhci_bluetooth_process_command_result(
             break;
         case NEXUS_BT_HCI_OPCODE_LE_SET_EVENT_MASK:
             if (bluetooth->scan_state == XHCI_BT_SCAN_LE_EVENT_MASK_IN_FLIGHT)
-                bluetooth->scan_state = XHCI_BT_SCAN_PARAMETERS_PENDING;
+                bluetooth->scan_state = XHCI_BT_SCAN_EXT_PARAMETERS_PENDING;
+            break;
+        case NEXUS_BT_HCI_OPCODE_LE_SET_EXTENDED_SCAN_PARAMETERS:
+            if (bluetooth->scan_state == XHCI_BT_SCAN_EXT_PARAMETERS_IN_FLIGHT) {
+                bluetooth->extended_scan_supported = true;
+                bluetooth->extended_scan_attempted = true;
+                bluetooth->scan_state = XHCI_BT_SCAN_EXT_ENABLE_PENDING;
+            }
+            break;
+        case NEXUS_BT_HCI_OPCODE_LE_SET_EXTENDED_SCAN_ENABLE:
+            if (bluetooth->scan_state == XHCI_BT_SCAN_EXT_DISABLE_IN_FLIGHT) {
+                if (bluetooth->classic_inquiry_request_pending ||
+                    bluetooth->classic_connect_request_pending)
+                    bluetooth->scan_state = XHCI_BT_SCAN_DISABLED;
+                else
+                    bluetooth->scan_state = XHCI_BT_SCAN_CONNECT_PENDING;
+            } else if (bluetooth->scan_state == XHCI_BT_SCAN_EXT_ENABLE_IN_FLIGHT) {
+                bluetooth->scan_state = XHCI_BT_SCAN_ACTIVE;
+            }
             break;
         case NEXUS_BT_HCI_OPCODE_LE_SET_SCAN_PARAMETERS:
             if (bluetooth->scan_state ==
@@ -2584,21 +2666,19 @@ static void xhci_bluetooth_process_command_result(
                 bluetooth->scan_state = XHCI_BT_SCAN_ENABLE_PENDING;
             break;
         case NEXUS_BT_HCI_OPCODE_LE_SET_SCAN_ENABLE:
-            if (bluetooth->scan_state ==
-                XHCI_BT_SCAN_DISABLE_IN_FLIGHT) {
+            if (bluetooth->scan_state == XHCI_BT_SCAN_DISABLE_IN_FLIGHT) {
                 if (bluetooth->classic_inquiry_request_pending ||
                     bluetooth->classic_connect_request_pending)
                     bluetooth->scan_state = XHCI_BT_SCAN_DISABLED;
                 else
                     bluetooth->scan_state = XHCI_BT_SCAN_CONNECT_PENDING;
-            } else if (bluetooth->scan_state ==
-                       XHCI_BT_SCAN_ENABLE_IN_FLIGHT) {
+            } else if (bluetooth->scan_state == XHCI_BT_SCAN_ENABLE_IN_FLIGHT) {
                 bluetooth->scan_state = XHCI_BT_SCAN_ACTIVE;
             }
             break;
         case NEXUS_BT_HCI_OPCODE_LE_CREATE_CONNECTION:
-            if (bluetooth->scan_state ==
-                XHCI_BT_SCAN_CONNECT_IN_FLIGHT)
+        case NEXUS_BT_HCI_OPCODE_LE_EXTENDED_CREATE_CONNECTION:
+            if (bluetooth->scan_state == XHCI_BT_SCAN_CONNECT_IN_FLIGHT)
                 bluetooth->scan_state = XHCI_BT_SCAN_CONNECTING;
             break;
         case NEXUS_BT_HCI_OPCODE_INQUIRY:
@@ -3105,7 +3185,26 @@ static void xhci_bluetooth_process_event(
             serial_write("\r\n");
         }
         bluetooth->classic_inquiry_active = false;
-        bluetooth->scan_state = XHCI_BT_SCAN_ENABLE_PENDING;
+        bluetooth->scan_state = bluetooth->extended_scan_supported
+            ? XHCI_BT_SCAN_EXT_ENABLE_PENDING : XHCI_BT_SCAN_ENABLE_PENDING;
+        return;
+    }
+
+    if (event.event_code == NEXUS_BT_HCI_EVENT_LE_META &&
+        event.parameter_length >= 2U &&
+        event.parameters[0] == NEXUS_BT_HCI_LE_EXTENDED_ADVERTISING_REPORT) {
+        struct nexus_bt_hci_advertisement reports[
+            NEXUS_BT_HCI_MAX_ADV_REPORTS] = {0};
+        size_t report_count = 0U;
+        if (!nexus_bt_hci_parse_le_extended_advertising_reports(
+                &event, reports, NEXUS_BT_HCI_MAX_ADV_REPORTS,
+                &report_count)) {
+            xhci_bluetooth_count_drop(bluetooth);
+            return;
+        }
+        for (size_t i = 0U; i < report_count; ++i)
+            if (reports[i].data_status == 0U)
+                xhci_bluetooth_queue_advertisement(bluetooth, &reports[i]);
         return;
     }
 
@@ -3132,7 +3231,9 @@ static void xhci_bluetooth_process_event(
          (event.parameter_length == 31U &&
           event.parameters[0] == NEXUS_BT_HCI_LE_ENHANCED_CONNECTION_COMPLETE)) &&
         event.parameters[1] != 0U) {
-        bluetooth->scan_state = XHCI_BT_SCAN_ENABLE_PENDING;
+        bluetooth->scan_state = bluetooth->extended_scan_supported
+            ? XHCI_BT_SCAN_EXT_ENABLE_PENDING : XHCI_BT_SCAN_ENABLE_PENDING;
+        bluetooth->peer_is_extended = false;
         return;
     }
 
@@ -3140,7 +3241,8 @@ static void xhci_bluetooth_process_event(
         event.parameter_length == 11U && event.parameters[0] != 0U) {
         bluetooth->classic_connect_pending = false;
         bluetooth->classic_connect_request_pending = false;
-        bluetooth->scan_state = XHCI_BT_SCAN_ENABLE_PENDING;
+        bluetooth->scan_state = bluetooth->extended_scan_supported
+            ? XHCI_BT_SCAN_EXT_ENABLE_PENDING : XHCI_BT_SCAN_ENABLE_PENDING;
         serial_write("USB Bluetooth: Classic connection was rejected status=");
         serial_write_hex(event.parameters[0]);
         serial_write("\r\n");
@@ -3155,7 +3257,8 @@ static void xhci_bluetooth_process_event(
             if (!connection.low_energy) {
                 bluetooth->classic_connect_pending = false;
                 bluetooth->classic_connect_request_pending = false;
-                bluetooth->scan_state = XHCI_BT_SCAN_ENABLE_PENDING;
+                bluetooth->scan_state = bluetooth->extended_scan_supported
+                    ? XHCI_BT_SCAN_EXT_ENABLE_PENDING : XHCI_BT_SCAN_ENABLE_PENDING;
             }
             serial_write("USB Bluetooth: HCI link connected handle=");
             serial_write_hex(connection.handle);
@@ -3165,7 +3268,9 @@ static void xhci_bluetooth_process_event(
                 serial_write(connection.low_energy
                     ? " LE\r\n" : " BR/EDR (unencrypted)\r\n");
             if (connection.low_energy)
-                bluetooth->scan_state = XHCI_BT_SCAN_ENABLE_PENDING;
+                bluetooth->scan_state = bluetooth->extended_scan_supported
+                    ? XHCI_BT_SCAN_EXT_ENABLE_PENDING : XHCI_BT_SCAN_ENABLE_PENDING;
+            bluetooth->peer_is_extended = false;
         }
         return;
     }
@@ -3174,6 +3279,8 @@ static void xhci_bluetooth_process_event(
     if (nexus_bt_hci_disconnection_complete(&event, &handle, &reason)) {
         (void)reason;
         xhci_bluetooth_remove_link(bluetooth, handle);
+        bluetooth->scan_state = bluetooth->extended_scan_supported
+            ? XHCI_BT_SCAN_EXT_ENABLE_PENDING : XHCI_BT_SCAN_ENABLE_PENDING;
         serial_write("USB Bluetooth: HCI link disconnected handle=");
         serial_write_hex(handle);
         serial_write("\r\n");
@@ -5204,15 +5311,24 @@ bool xhci_bluetooth_start_scan(void) {
         found = true;
         if (bluetooth->scan_state == XHCI_BT_SCAN_ACTIVE ||
             bluetooth->scan_state == XHCI_BT_SCAN_ENABLE_PENDING ||
-            bluetooth->scan_state == XHCI_BT_SCAN_ENABLE_IN_FLIGHT)
+            bluetooth->scan_state == XHCI_BT_SCAN_ENABLE_IN_FLIGHT ||
+            bluetooth->scan_state == XHCI_BT_SCAN_EXT_ENABLE_PENDING ||
+            bluetooth->scan_state == XHCI_BT_SCAN_EXT_ENABLE_IN_FLIGHT)
             continue;
         if (bluetooth->scan_state == XHCI_BT_SCAN_CONNECT_PENDING ||
             bluetooth->scan_state == XHCI_BT_SCAN_CONNECT_IN_FLIGHT ||
             bluetooth->scan_state == XHCI_BT_SCAN_CONNECTING ||
             bluetooth->scan_state == XHCI_BT_SCAN_DISABLE_PENDING ||
-            bluetooth->scan_state == XHCI_BT_SCAN_DISABLE_IN_FLIGHT)
+            bluetooth->scan_state == XHCI_BT_SCAN_DISABLE_IN_FLIGHT ||
+            bluetooth->scan_state == XHCI_BT_SCAN_EXT_DISABLE_PENDING ||
+            bluetooth->scan_state == XHCI_BT_SCAN_EXT_DISABLE_IN_FLIGHT ||
+            bluetooth->scan_state == XHCI_BT_SCAN_EXT_PARAMETERS_PENDING ||
+            bluetooth->scan_state == XHCI_BT_SCAN_EXT_PARAMETERS_IN_FLIGHT)
             continue;
-        bluetooth->scan_state = XHCI_BT_SCAN_ENABLE_PENDING;
+        bluetooth->scan_state = bluetooth->extended_scan_attempted
+            ? (bluetooth->extended_scan_supported
+                ? XHCI_BT_SCAN_EXT_ENABLE_PENDING : XHCI_BT_SCAN_ENABLE_PENDING)
+            : XHCI_BT_SCAN_EXT_PARAMETERS_PENDING;
     }
     return found;
 }
@@ -5255,11 +5371,16 @@ bool xhci_bluetooth_start_classic_inquiry(void) {
             bluetooth->bulk_out_active) continue;
         if (bluetooth->scan_state != XHCI_BT_SCAN_ACTIVE &&
             bluetooth->scan_state != XHCI_BT_SCAN_DISABLED &&
-            bluetooth->scan_state != XHCI_BT_SCAN_ENABLE_PENDING) continue;
+            bluetooth->scan_state != XHCI_BT_SCAN_ENABLE_PENDING &&
+            bluetooth->scan_state != XHCI_BT_SCAN_EXT_ENABLE_PENDING) continue;
         bluetooth->classic_device_count = 0U;
         bluetooth->classic_inquiry_request_pending = true;
         if (bluetooth->scan_state == XHCI_BT_SCAN_ACTIVE)
-            bluetooth->scan_state = XHCI_BT_SCAN_DISABLE_PENDING;
+            bluetooth->scan_state = bluetooth->extended_scan_supported
+                ? XHCI_BT_SCAN_EXT_DISABLE_PENDING : XHCI_BT_SCAN_DISABLE_PENDING;
+        else if (bluetooth->scan_state == XHCI_BT_SCAN_ENABLE_PENDING ||
+                 bluetooth->scan_state == XHCI_BT_SCAN_EXT_ENABLE_PENDING)
+            bluetooth->scan_state = XHCI_BT_SCAN_DISABLED;
         return true;
     }
     return false;
@@ -5311,14 +5432,19 @@ bool xhci_bluetooth_connect_classic(size_t index) {
             bluetooth->bulk_out_active ||
             (bluetooth->scan_state != XHCI_BT_SCAN_ACTIVE &&
              bluetooth->scan_state != XHCI_BT_SCAN_DISABLED &&
-             bluetooth->scan_state != XHCI_BT_SCAN_ENABLE_PENDING))
+             bluetooth->scan_state != XHCI_BT_SCAN_ENABLE_PENDING &&
+             bluetooth->scan_state != XHCI_BT_SCAN_EXT_ENABLE_PENDING))
             return false;
         const struct nexus_bt_hci_classic_device *peer =
             &bluetooth->classic_devices[index];
         bluetooth->classic_connect_target = *peer;
         bluetooth->classic_connect_request_pending = true;
         if (bluetooth->scan_state == XHCI_BT_SCAN_ACTIVE)
-            bluetooth->scan_state = XHCI_BT_SCAN_DISABLE_PENDING;
+            bluetooth->scan_state = bluetooth->extended_scan_supported
+                ? XHCI_BT_SCAN_EXT_DISABLE_PENDING : XHCI_BT_SCAN_DISABLE_PENDING;
+        else if (bluetooth->scan_state == XHCI_BT_SCAN_ENABLE_PENDING ||
+                 bluetooth->scan_state == XHCI_BT_SCAN_EXT_ENABLE_PENDING)
+            bluetooth->scan_state = XHCI_BT_SCAN_DISABLED;
         return true;
     }
     return false;
@@ -5353,9 +5479,36 @@ bool xhci_bluetooth_connect_le(
             bluetooth->scan_state != XHCI_BT_SCAN_ACTIVE ||
             bluetooth->hci_host.outstanding_opcode != 0U) continue;
         bluetooth->peer_address_type = address_type;
+        bluetooth->peer_is_extended = false;
         for (size_t j = 0U; j < 6U; ++j)
             bluetooth->peer_address[j] = address[j];
-        bluetooth->scan_state = XHCI_BT_SCAN_DISABLE_PENDING;
+        bluetooth->scan_state = bluetooth->extended_scan_supported
+            ? XHCI_BT_SCAN_EXT_DISABLE_PENDING : XHCI_BT_SCAN_DISABLE_PENDING;
+        return true;
+    }
+    return false;
+}
+
+bool xhci_bluetooth_connect_le_advertisement(
+    const struct nexus_bt_hci_advertisement *advertisement) {
+    if (!controller.initialized || advertisement == NULL ||
+        !advertisement->connectable || advertisement->address_type > 3U ||
+        (advertisement->extended && advertisement->data_status != 0U))
+        return false;
+    for (size_t i = 0U; i < XHCI_MAX_BLUETOOTH; ++i) {
+        struct xhci_bluetooth_device *bluetooth = &controller.bluetooths[i];
+        if (!bluetooth->active ||
+            bluetooth->hci_host.state != NEXUS_BT_HCI_HOST_READY ||
+            bluetooth->scan_state != XHCI_BT_SCAN_ACTIVE ||
+            bluetooth->hci_host.outstanding_opcode != 0U) continue;
+        if (advertisement->extended && !bluetooth->extended_scan_supported)
+            return false;
+        bluetooth->peer_address_type = advertisement->address_type;
+        bluetooth->peer_is_extended = advertisement->extended;
+        for (size_t j = 0U; j < 6U; ++j)
+            bluetooth->peer_address[j] = advertisement->address[j];
+        bluetooth->scan_state = bluetooth->extended_scan_supported
+            ? XHCI_BT_SCAN_EXT_DISABLE_PENDING : XHCI_BT_SCAN_DISABLE_PENDING;
         return true;
     }
     return false;

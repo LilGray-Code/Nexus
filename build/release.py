@@ -75,6 +75,18 @@ SOURCE_GROUPS = (
         "kernel/src/virtio_pci.c", "kernel/src/virtio_gpu.c",
         "kernel/src/virtio_net.c", "kernel/src/virgl_protocol.c",
     )),
+    ("USB INPUT AND BLUETOOTH RUNTIME", (
+        "kernel/src/usb_hid_generic.c", "kernel/src/usb_hid_interfaces.c",
+        "kernel/src/usb_hub.c", "kernel/src/usb_hub_requests.c",
+        "kernel/src/usb_host_controller.c", "kernel/src/ehci.c",
+        "kernel/src/ehci_controller.c", "kernel/src/xhci_events.c",
+        "kernel/src/xhci_endpoint.c", "kernel/src/bluetooth_hci.c",
+        "kernel/src/bluetooth_uart.c", "kernel/src/bluetooth_uart_host.c",
+        "kernel/src/bluetooth_usb.c", "kernel/src/bluetooth_hid.c",
+        "kernel/src/bluetooth_classic_hid.c", "kernel/src/bluetooth_gatt.c",
+        "kernel/src/bluetooth_hogp.c", "kernel/src/bluetooth_smp.c",
+        "kernel/src/bluetooth_sc.c", "kernel/src/bluetooth_smp_sc.c",
+    )),
     ("INSTALLER AND RECOVERY", (
         "kernel/src/installer_runtime.c", "kernel/src/installer_storage.c",
         "installer/installer_journal.c", "installer/partition_plan.c",

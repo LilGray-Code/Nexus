@@ -5479,7 +5479,7 @@ bool xhci_bluetooth_connect_le(
             bluetooth->scan_state != XHCI_BT_SCAN_ACTIVE ||
             bluetooth->hci_host.outstanding_opcode != 0U) continue;
         bluetooth->peer_address_type = address_type;
-        bluetooth->peer_is_extended = false;
+        bluetooth->peer_is_extended = bluetooth->extended_scan_supported;
         for (size_t j = 0U; j < 6U; ++j)
             bluetooth->peer_address[j] = address[j];
         bluetooth->scan_state = bluetooth->extended_scan_supported
@@ -5504,7 +5504,10 @@ bool xhci_bluetooth_connect_le_advertisement(
         if (advertisement->extended && !bluetooth->extended_scan_supported)
             return false;
         bluetooth->peer_address_type = advertisement->address_type;
-        bluetooth->peer_is_extended = advertisement->extended;
+        /* Extended Create Connection is required to match the currently
+         * configured extended scanning procedure, even for a legacy-format
+         * advertiser received while using that procedure. */
+        bluetooth->peer_is_extended = bluetooth->extended_scan_supported;
         for (size_t j = 0U; j < 6U; ++j)
             bluetooth->peer_address[j] = advertisement->address[j];
         bluetooth->scan_state = bluetooth->extended_scan_supported

@@ -97,47 +97,72 @@ is mounted, RAM-only file saves are volatile and do not survive a reboot.
 
 ## Keyboard, mouse, and display compatibility
 
-The unified input stack supports legacy PS/2 keyboards/mice plus xHCI USB HID
-boot-protocol and generic-report-protocol keyboards/mice. Generic HID parsing
-is bounded and supports one input report ID per interface, keyboard modifier
-bits/key arrays, mouse button fields, relative X/Y axes, and an optional wheel
-field. Both formats are normalized into the same desktop and installer input
-events.
+The installer and installed desktop use the same kernel input event service.
+The validated baseline is legacy PS/2 plus xHCI USB HID. Standard wired USB
+devices and 2.4 GHz receivers that expose ordinary USB HID interfaces use the
+same path; the receiver's radio protocol is not interpreted as Bluetooth.
 
-Before resetting the xHCI controller, the kernel walks its extended-capability
-chain, requests the OS-owned semaphore, waits for firmware to relinquish BIOS
-ownership, and disables legacy SMI sources. The handoff is bounded; if firmware
-does not release the controller, the xHCI driver refuses unsafe takeover.
-The xHCI port-speed decoder recognizes USB low/full/high-speed and
-SuperSpeed/SuperSpeedPlus link IDs, including SuperSpeed warm-reset and
-512-byte endpoint-zero packet-size rules.
+The xHCI driver performs the firmware BIOS-to-OS ownership handoff before
+taking control and supports USB low/full/high-speed plus SuperSpeed and
+SuperSpeedPlus root-port link IDs. It scans the controller-advertised root-port
+range (up to 255 ports), validates register offsets, and handles root-port
+hotplug. USB 2 and SuperSpeed hub descriptors and class requests are supported;
+the driver recursively discovers downstream devices, tracks route strings and
+transaction-translator metadata, and handles hub change notifications through
+interrupt-IN endpoints with bounded status-polling fallback. Hub depth, speed,
+controller firmware and physical topology still require hardware validation.
 
-The PS/2 keyboard parser handles E0 extended keys, separates right Ctrl/Alt
-from their left-side counterparts, filters Print Screen fake Shift bytes,
-and consumes the multi-byte Pause sequence. PS/2 IntelliMouse negotiation
-enables four-byte wheel packets for compatible ID 3 devices and
-wheel/side-button packets for compatible ID 4 devices. The kernel consumes
-i8042 data through both IRQ handlers and a bounded output-buffer polling
-fallback. The polling path routes keyboard and auxiliary mouse bytes using
-the controller status register and discards parity/timeout-corrupted bytes,
-so a broken legacy IRQ route does not silently disable PS/2 input.
+Composite USB devices can expose multiple standard keyboard/mouse HID
+interfaces on one xHCI slot. Each supported interface has independent endpoint,
+DMA report buffer and key/button state, with bounded discovery of up to 16
+interfaces. Generic HID report handling supports multiple report IDs,
+16-bit relative X/Y and wheel values, horizontal scrolling, and up to 32
+standard button usages. Unsupported HID classes, arbitrary vendor report
+formats, proprietary gaming-mouse features, and some unusual collections are
+skipped rather than being treated as universally compatible.
 
-For USB, the xHCI driver reserves up to 32 keyboard and 32 mouse slots across
-directly attached root ports, handles root-port hotplug, and synthesizes
-key/button releases on disconnect. Standard 2.4 GHz wireless receivers work
-when they expose a standard HID keyboard or mouse interface. QEMU release CI
-injects key press/release and pointer movement/click events through USB in
-both the installer and installed desktop. Host tests separately cover generic
-HID descriptors, report IDs, and PS/2 IRQ-independent byte routing.
+The PS/2 path includes extended keyboard sequences, distinct left/right
+modifiers, IntelliMouse wheel/side-button packet formats, IRQ handling and a
+bounded polling fallback. USB disconnect paths synthesize held-key/button
+releases. xHCI controller state-loss recovery can rebuild resources after a
+confirmed halt, but platform ACPI sleep/wake integration and physical
+suspend/resume validation remain incomplete.
 
-Remaining limits: USB hubs, multiple HID interfaces on one composite device,
-multiple report IDs within one HID interface, OHCI/UHCI/EHCI controllers,
-native Bluetooth discovery/pairing, and vendor-specific wireless protocols
-are not implemented. Bluetooth is usable only through a receiver that
-independently presents a supported USB HID interface. The PS/2 path requires
-a working i8042 controller. QEMU testing cannot certify the actual PC's
-controller, firmware, USB ports, hub topology, keyboard layout, or power
-management behavior.
+Bluetooth support is now more than USB receiver compatibility. A USB
+Bluetooth HCI transport is integrated with xHCI and the Bluetooth stack:
+- BLE advertising discovery and connection initiation, GATT/HOGP service and
+  report-map discovery, report subscriptions, and keyboard/mouse reports routed
+  into the common input queue.
+- BLE Secure Connections P-256 transcript and link-encryption handling, with
+  explicit six-digit Numeric Comparison approval when compatible peer IO
+  capabilities allow authenticated pairing.
+- Classic BR/EDR inquiry/connection and encrypted HIDP input, with Numeric
+  Comparison approval for compatible MITM requests.
+- An explicit compatibility Just Works path remains for peers that do not
+  request MITM; that path is unauthenticated and does not protect against an
+  active man-in-the-middle attacker.
+
+Bluetooth limitations remain material: passkey entry and OOB pairing are not
+implemented; persistent bonds, LTK/IRK storage and resolvable-private-address
+resolution are absent; session keys are volatile and devices may need pairing
+again after restart. Generic 16550 UART HCI transport code is built and
+host-tested but is not automatically discovered or started by the platform.
+The desktop Network Settings view owns the documented discovery/connection
+and Numeric Comparison controls; Bluetooth pairing during the installer is
+not a validated workflow. No physical Bluetooth adapter or radio has been
+certified.
+
+The distributable ISO QEMU workflow injects USB keyboard presses/releases and
+USB mouse movement/clicks in both the installer and installed desktop, and
+checks hot-unplug/reconnect behavior. Host tests cover HID parsing, composite
+interface discovery, hub request/topology handling, Bluetooth HCI, GATT/HOGP,
+Classic HIDP and pairing/security protocol components. These tests do not
+certify physical motherboard ports, hub combinations, receivers or radios.
+EHCI has partial controller and high-speed endpoint-zero control-transfer
+infrastructure but does not yet enumerate and deliver HID input; OHCI/UHCI are
+recognized but have no working input drivers. Use a known-good USB HID or
+PS/2 device to complete installation, then use Network Settings to try a
+supported USB Bluetooth adapter from the installed desktop.
 
 The ISO and installed Limine configuration request a 1920x1080, 32-bit
 framebuffer. Limine automatically selects another available mode when that

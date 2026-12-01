@@ -1740,10 +1740,11 @@ static void xhci_bluetooth_process_l2cap(
         struct nexus_bt_hogp_input_report decoded = {0};
         if (nexus_bt_hogp_client_decode_notification(
                 &link->hogp, &l2cap, &decoded)) {
-            if (decoded.kind == NEXUS_BT_HOGP_INPUT_KEYBOARD) {
+            if (decoded.keyboard_valid) {
                 input_usb_keyboard_report_state(
                     &link->keyboard_state, decoded.keyboard_report);
-            } else if (decoded.kind == NEXUS_BT_HOGP_INPUT_MOUSE) {
+            }
+            if (decoded.mouse_valid) {
                 input_usb_mouse_event(&decoded.mouse_event);
                 link->mouse_buttons = decoded.mouse_event.buttons;
             }

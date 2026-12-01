@@ -38,8 +38,10 @@ struct nexus_bt_hogp_client {
     enum nexus_bt_hogp_state state;
     bool awaiting_response;
     bool report_map_complete;
-    bool input_layout_valid;
-    struct nexus_usb_hid_generic_multi_layout input_layout;
+    bool keyboard_layout_valid;
+    bool mouse_layout_valid;
+    struct nexus_usb_hid_generic_multi_layout keyboard_layout;
+    struct nexus_usb_hid_generic_multi_layout mouse_layout;
     uint8_t request_opcode;
     uint16_t client_mtu;
     uint16_t server_mtu;
@@ -84,6 +86,8 @@ enum nexus_bt_hogp_input_kind {
 
 struct nexus_bt_hogp_input_report {
     enum nexus_bt_hogp_input_kind kind;
+    bool keyboard_valid;
+    bool mouse_valid;
     uint8_t keyboard_report[8];
     struct nexus_usb_mouse_event mouse_event;
 };

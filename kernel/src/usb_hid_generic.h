@@ -63,6 +63,16 @@ struct nexus_usb_hid_generic_multi_layout {
 bool usb_hid_generic_parse_descriptor_multi(
     const uint8_t *descriptor, size_t descriptor_length,
     struct nexus_usb_hid_generic_multi_layout *layout);
+/* Parse one class from a composite Report Map. Call separately for Keyboard
+ * and Mouse to support a single HOGP service exposing both application types. */
+bool usb_hid_generic_parse_descriptor_multi_for_kind(
+    const uint8_t *descriptor, size_t descriptor_length,
+    enum nexus_usb_hid_generic_kind kind,
+    struct nexus_usb_hid_generic_multi_layout *layout);
+bool usb_hid_generic_parse_descriptor_for_kind(
+    const uint8_t *descriptor, size_t descriptor_length,
+    enum nexus_usb_hid_generic_kind kind,
+    struct nexus_usb_hid_generic_layout *layout);
 
 bool usb_hid_generic_decode_keyboard_multi(
     const struct nexus_usb_hid_generic_multi_layout *layout,

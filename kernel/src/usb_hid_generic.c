@@ -228,11 +228,13 @@ static bool hid_record_input(
     return true;
 }
 
-bool usb_hid_generic_parse_descriptor(
+static bool usb_hid_generic_parse_descriptor_kind(
     const uint8_t *descriptor, size_t descriptor_length,
-    struct nexus_usb_hid_generic_layout *layout) {
+    struct nexus_usb_hid_generic_layout *layout,
+    enum nexus_usb_hid_generic_kind requested_kind) {
     if (descriptor == NULL || layout == NULL ||
-        descriptor_length == 0U || descriptor_length > 512U) return false;
+        descriptor_length == 0U || descriptor_length > 512U ||
+        requested_kind > NEXUS_USB_HID_GENERIC_MOUSE) return false;
 
     *layout = (struct nexus_usb_hid_generic_layout){0};
     struct hid_global_state global = {
@@ -319,10 +321,15 @@ bool usb_hid_generic_parse_descriptor(
                     const uint32_t id = usage & 0xFFFFU;
                     if (page == HID_USAGE_PAGE_GENERIC_DESKTOP &&
                         (id == HID_USAGE_KEYBOARD || id == HID_USAGE_MOUSE)) {
-                        layout->kind = id == HID_USAGE_KEYBOARD
-                            ? NEXUS_USB_HID_GENERIC_KEYBOARD
-                            : NEXUS_USB_HID_GENERIC_MOUSE;
-                        in_target_application = true;
+                        const enum nexus_usb_hid_generic_kind found_kind =
+                            id == HID_USAGE_KEYBOARD
+                                ? NEXUS_USB_HID_GENERIC_KEYBOARD
+                                : NEXUS_USB_HID_GENERIC_MOUSE;
+                        if (requested_kind == NEXUS_USB_HID_GENERIC_NONE ||
+                            requested_kind == found_kind) {
+                            layout->kind = found_kind;
+                            in_target_application = true;
+                        }
                     }
                 }
                 if (collection_depth == UINT8_MAX) return false;
@@ -377,6 +384,22 @@ bool usb_hid_generic_parse_descriptor(
         (uint16_t)layout->input_bytes +
             (layout->has_report_id ? 1U : 0U) > 64U) return false;
     return true;
+}
+
+bool usb_hid_generic_parse_descriptor(
+    const uint8_t *descriptor, size_t descriptor_length,
+    struct nexus_usb_hid_generic_layout *layout) {
+    return usb_hid_generic_parse_descriptor_kind(
+        descriptor, descriptor_length, layout, NEXUS_USB_HID_GENERIC_NONE);
+}
+
+bool usb_hid_generic_parse_descriptor_for_kind(
+    const uint8_t *descriptor, size_t descriptor_length,
+    enum nexus_usb_hid_generic_kind kind,
+    struct nexus_usb_hid_generic_layout *layout) {
+    if (kind == NEXUS_USB_HID_GENERIC_NONE) return false;
+    return usb_hid_generic_parse_descriptor_kind(
+        descriptor, descriptor_length, layout, kind);
 }
 
 static bool hid_report_payload(
@@ -640,12 +663,14 @@ static bool hid_multi_filter_descriptor(
     return global_depth == 0U;
 }
 
-bool usb_hid_generic_parse_descriptor_multi(
+static bool usb_hid_generic_parse_descriptor_multi_kind(
     const uint8_t *descriptor, size_t descriptor_length,
+    enum nexus_usb_hid_generic_kind requested_kind,
     struct nexus_usb_hid_generic_multi_layout *layout) {
     if (descriptor == NULL || layout == NULL ||
         descriptor_length == 0U ||
-        descriptor_length > HID_MULTI_MAX_DESCRIPTOR) return false;
+        descriptor_length > HID_MULTI_MAX_DESCRIPTOR ||
+        requested_kind > NEXUS_USB_HID_GENERIC_MOUSE) return false;
     *layout = (struct nexus_usb_hid_generic_multi_layout){0};
 
     uint8_t ids[NEXUS_USB_HID_GENERIC_MAX_REPORTS] = {0U};
@@ -660,8 +685,9 @@ bool usb_hid_generic_parse_descriptor_multi(
         if (!hid_multi_filter_descriptor(descriptor, descriptor_length,
                 ids[i], has_report_ids, filtered)) return false;
         struct nexus_usb_hid_generic_layout candidate = {0};
-        if (!usb_hid_generic_parse_descriptor(filtered, descriptor_length,
-                                               &candidate)) continue;
+        if (!usb_hid_generic_parse_descriptor_kind(
+                filtered, descriptor_length, &candidate,
+                requested_kind)) continue;
         if (candidate.kind == NEXUS_USB_HID_GENERIC_NONE) continue;
         if (common_kind != NEXUS_USB_HID_GENERIC_NONE &&
             candidate.kind != common_kind) return false;
@@ -680,6 +706,22 @@ bool usb_hid_generic_parse_descriptor_multi(
     }
 
     return layout->report_count != 0U;
+}
+
+bool usb_hid_generic_parse_descriptor_multi(
+    const uint8_t *descriptor, size_t descriptor_length,
+    struct nexus_usb_hid_generic_multi_layout *layout) {
+    return usb_hid_generic_parse_descriptor_multi_kind(
+        descriptor, descriptor_length, NEXUS_USB_HID_GENERIC_NONE, layout);
+}
+
+bool usb_hid_generic_parse_descriptor_multi_for_kind(
+    const uint8_t *descriptor, size_t descriptor_length,
+    enum nexus_usb_hid_generic_kind kind,
+    struct nexus_usb_hid_generic_multi_layout *layout) {
+    if (kind == NEXUS_USB_HID_GENERIC_NONE) return false;
+    return usb_hid_generic_parse_descriptor_multi_kind(
+        descriptor, descriptor_length, kind, layout);
 }
 
 bool usb_hid_generic_decode_keyboard_multi(

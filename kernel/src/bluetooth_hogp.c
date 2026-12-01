@@ -466,12 +466,22 @@ bool nexus_bt_hogp_client_decode_notification(
     if (!nexus_bt_hogp_client_find_input_report(
             client, report.attribute_handle, &report_id)) return false;
 
-    if (!client->input_layout_valid) {
-        if (!usb_hid_generic_parse_descriptor_multi(
+    if (!client->keyboard_layout_valid) {
+        client->keyboard_layout_valid =
+            usb_hid_generic_parse_descriptor_multi_for_kind(
                 client->report_map, client->report_map_length,
-                &client->input_layout)) return false;
-        client->input_layout_valid = true;
+                NEXUS_USB_HID_GENERIC_KEYBOARD,
+                &client->keyboard_layout);
     }
+    if (!client->mouse_layout_valid) {
+        client->mouse_layout_valid =
+            usb_hid_generic_parse_descriptor_multi_for_kind(
+                client->report_map, client->report_map_length,
+                NEXUS_USB_HID_GENERIC_MOUSE,
+                &client->mouse_layout);
+    }
+    if (!client->keyboard_layout_valid && !client->mouse_layout_valid)
+        return false;
 
     uint8_t formatted[256U];
     size_t formatted_length = report.report_length;
@@ -483,17 +493,17 @@ bool nexus_bt_hogp_client_decode_notification(
     formatted_length += prefix;
 
     *input = (struct nexus_bt_hogp_input_report){0};
-    if (usb_hid_generic_decode_keyboard_multi(
-            &client->input_layout, formatted, formatted_length,
-            input->keyboard_report)) {
+    input->keyboard_valid = client->keyboard_layout_valid &&
+        usb_hid_generic_decode_keyboard_multi(
+            &client->keyboard_layout, formatted, formatted_length,
+            input->keyboard_report);
+    input->mouse_valid = client->mouse_layout_valid &&
+        usb_hid_generic_decode_mouse_multi(
+            &client->mouse_layout, formatted, formatted_length,
+            &input->mouse_event);
+    if (input->keyboard_valid)
         input->kind = NEXUS_BT_HOGP_INPUT_KEYBOARD;
-        return true;
-    }
-    if (usb_hid_generic_decode_mouse_multi(
-            &client->input_layout, formatted, formatted_length,
-            &input->mouse_event)) {
+    else if (input->mouse_valid)
         input->kind = NEXUS_BT_HOGP_INPUT_MOUSE;
-        return true;
-    }
-    return false;
+    return input->keyboard_valid || input->mouse_valid;
 }

@@ -271,8 +271,6 @@ struct xhci_bluetooth_pdu {
     uint8_t bytes[NEXUS_BT_ACL_MAX_L2CAP_PDU];
 };
 
-struct xhci_bluetooth_device {
-
 enum xhci_bluetooth_scan_state {
     XHCI_BT_SCAN_DISABLED = 0U,
     XHCI_BT_SCAN_EVENT_MASK_PENDING,

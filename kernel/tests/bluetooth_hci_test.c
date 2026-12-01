@@ -1066,6 +1066,8 @@ int main(void) {
     test_advertisement_local_name_parser();
     test_host_generic_command_credit_path();
     test_host_generic_command_status_path();
-    puts("NEXUS BLUETOOTH HCI DISCOVERY, CONNECTION AND COMMAND CREDIT TESTS PASSED");
+    test_classic_numeric_comparison_policy();
+    test_classic_link_key_security_policy();
+    puts("NEXUS BLUETOOTH HCI CLASSIC SSP NUMERIC COMPARISON POLICY TESTS PASSED");
     return 0;
 }

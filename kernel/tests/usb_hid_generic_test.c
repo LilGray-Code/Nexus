@@ -152,6 +152,42 @@ static void test_high_resolution_mouse_motion_is_not_clipped(void) {
     assert(event.wheel == 127);
 }
 
+static void test_extended_report_id_capacity(void) {
+    uint8_t descriptor[512U] = {0U};
+    size_t length = 0U;
+    const uint8_t prefix[] = {
+        0x05U,0x01U,0x09U,0x06U,0xA1U,0x01U
+    };
+    memcpy(descriptor + length,prefix,sizeof(prefix));
+    length += sizeof(prefix);
+    for (uint8_t id = 1U; id <= 12U; ++id) {
+        const uint8_t report[] = {
+            0x85U,id,
+            0x05U,0x07U,0x19U,0xE0U,0x29U,0xE7U,
+            0x15U,0x00U,0x25U,0x01U,0x75U,0x01U,0x95U,0x08U,0x81U,0x02U,
+            0x75U,0x08U,0x95U,0x01U,0x81U,0x01U,
+            0x19U,0x00U,0x29U,0x65U,0x15U,0x00U,0x25U,0x65U,
+            0x75U,0x08U,0x95U,0x06U,0x81U,0x00U
+        };
+        assert(length + sizeof(report) < sizeof(descriptor));
+        memcpy(descriptor + length,report,sizeof(report));
+        length += sizeof(report);
+    }
+    descriptor[length++] = 0xC0U;
+
+    struct nexus_usb_hid_generic_multi_layout layout = {0};
+    assert(usb_hid_generic_parse_descriptor_multi_for_kind(
+        descriptor,length,NEXUS_USB_HID_GENERIC_KEYBOARD,&layout));
+    assert(layout.report_count == 12U);
+    assert(layout.max_report_bytes == 9U);
+
+    const uint8_t report[] = {12U,0x02U,0U,0x04U,0U,0U,0U,0U,0U};
+    uint8_t boot[8] = {0U};
+    assert(usb_hid_generic_decode_keyboard_multi(
+        &layout,report,sizeof(report),boot));
+    assert(boot[0] == 0x02U && boot[2] == 0x04U);
+}
+
 static void test_descriptor_rejection_and_bounds(void) {
     struct nexus_usb_hid_generic_layout layout = {0};
     assert(!usb_hid_generic_parse_descriptor(NULL, 0U, &layout));
@@ -177,6 +213,7 @@ int main(void) {
     test_generic_mouse();
     test_high_resolution_mouse_motion_is_not_clipped();
     test_descriptor_rejection_and_bounds();
-    puts("NEXUS GENERIC USB HID KEYBOARD AND MOUSE TESTS PASSED");
+    test_extended_report_id_capacity();
+    puts("NEXUS GENERIC USB HID MULTI-REPORT KEYBOARD AND MOUSE TESTS PASSED");
     return 0;
 }

@@ -122,6 +122,35 @@ static void test_att_request_builders(void) {
         pdu, sizeof(pdu), &length));
 }
 
+static void test_extended_hid_report_characteristic_capacity(void) {
+    enum { REPORTS = 12, RESPONSE_LENGTH = 2 + REPORTS * 7 };
+    uint8_t response[RESPONSE_LENGTH] = {0U};
+    response[0] = 0x09U; /* Read By Type Response */
+    response[1] = 7U;
+    for (uint8_t i = 0U; i < REPORTS; ++i) {
+        const uint16_t declaration = (uint16_t)(2U + i * 2U);
+        const uint16_t value = (uint16_t)(declaration + 1U);
+        const size_t offset = 2U + (size_t)i * 7U;
+        response[offset] = (uint8_t)declaration;
+        response[offset + 1U] = (uint8_t)(declaration >> 8);
+        response[offset + 2U] = 0x10U; /* Notify */
+        response[offset + 3U] = (uint8_t)value;
+        response[offset + 4U] = (uint8_t)(value >> 8);
+        response[offset + 5U] = 0x4DU; /* 0x2A4D Report */
+        response[offset + 6U] = 0x2AU;
+    }
+    struct nexus_bt_gatt_hid_service service = {
+        .start_handle = 1U,
+        .end_handle = 0x100U
+    };
+    assert(nexus_bt_gatt_add_hid_characteristics(
+        response,sizeof(response),&service));
+    assert(service.characteristic_count == REPORTS);
+    assert(service.report_count == REPORTS);
+    assert(service.reports[REPORTS - 1U].value_handle ==
+        2U + (REPORTS - 1U) * 2U + 1U);
+}
+
 static void test_characteristic_inventory_and_paging_helpers(void) {
     const uint8_t response[] = {
         0x09U,0x07U,
@@ -185,6 +214,7 @@ int main(void) {
     test_report_reference_and_descriptors();
     test_att_request_builders();
     test_characteristic_inventory_and_paging_helpers();
+    test_extended_hid_report_characteristic_capacity();
     puts("NEXUS BLE HID GATT DISCOVERY AND REQUEST TESTS PASSED");
     return 0;
 }

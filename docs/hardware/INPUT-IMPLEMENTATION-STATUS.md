@@ -227,7 +227,7 @@ Do not claim that every keyboard, mouse, receiver, hub, motherboard, Bluetooth r
 - The HOGP client parses the downloaded HID Report Map with the existing generic HID descriptor parser and decodes report-ID-associated input payloads. Supported keyboard reports are passed through per-connection keyboard state; mouse reports preserve decoded buttons, motion and wheel values.
 - Decoded Bluetooth keyboard/mouse activity is sent to the same input_usb_keyboard_report_state and input_usb_mouse_event producers used by wired HID, so it reaches the shared desktop input queue. On link disconnect, held keyboard keys and mouse buttons are released.
 - Host tests now verify the ATT subscription sequence and sample keyboard/mouse notification decoding against Report Maps. These are protocol/parser tests; no physical LE keyboard/mouse pairing or over-the-air test has been performed.
-- The generic HID parser now processes Keyboard and Mouse application collections independently from one HOGP Report Map, including distinct report IDs in combo devices. Each class retains the bounded maximum of eight report IDs. Vendor-specific/consumer-control usages and unsupported report maps are not exposed as working devices. Pairing is still NoInputNoOutput Just Works without MITM or persistent bonds.
+- The generic HID parser now processes Keyboard and Mouse application collections independently from one HOGP Report Map, including distinct or shared report IDs in combo devices. Each class supports up to sixteen report IDs, and the GATT HID client retains up to sixteen Report characteristics across a maximum of thirty-two discovered characteristics. Vendor-specific/consumer-control usages and unsupported report maps are not exposed as working devices. Pairing is still NoInputNoOutput Just Works without MITM or persistent bonds.
 
 
 ### BLE legacy Security Manager pairing foundation — November 28, 2026
@@ -335,3 +335,11 @@ Do not claim that every keyboard, mouse, receiver, hub, motherboard, Bluetooth r
 - Only an unauthenticated-combination link key is accepted. It is cached in a bounded per-adapter RAM table for reconnects during that adapter session, wiped on adapter teardown or failed pairing, and is never written to disk.
 - Classic HIDP remains disabled until Authentication Complete succeeds and the controller then confirms link encryption with Encryption Change. The security timeout also fails closed if an HCI command/event stops progressing.
 - This is Just Works encryption, not authenticated pairing: it offers no MITM protection against an active attacker. There is no passkey, numeric-comparison or OOB UI, and no persistent bond/key database. Physical-adapter validation remains outstanding.
+
+
+### BLE HID report-channel capacity expansion — December 1, 2026
+
+- Raised the bounded generic HID multi-report capacity from eight to sixteen Report IDs per device class.
+- Raised the HOGP GATT inventory from eight to sixteen Report characteristics and from sixteen to thirty-two total characteristics in the HID service.
+- Added host regression tests with twelve distinct keyboard Report IDs and twelve notify-enabled GATT Report characteristics to prove the larger bounds are parsed and decoded.
+- The limits remain fixed and bounded; this does not claim support for vendor-specific report usages or arbitrary non-keyboard/non-mouse HID applications.

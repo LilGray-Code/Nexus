@@ -229,6 +229,22 @@ static void test_single_report_id_can_deliver_keyboard_and_mouse(void) {
         .payload_length = sizeof(att)
     };
     struct nexus_bt_hogp_input_report input = {0};
+    uint8_t discovered_report_id = 0U;
+    assert(nexus_bt_hogp_client_find_input_report(
+        &client,0x50U,&discovered_report_id));
+    assert(discovered_report_id == 3U);
+    struct nexus_bt_hid_report_view parsed_notification = {0};
+    assert(nexus_bt_hogp_parse_notification(
+        &l2cap,&parsed_notification));
+    assert(parsed_notification.report_length == 12U);
+    struct nexus_usb_hid_generic_multi_layout keyboard_layout = {0};
+    struct nexus_usb_hid_generic_multi_layout mouse_layout = {0};
+    assert(usb_hid_generic_parse_descriptor_multi_for_kind(
+        descriptor,sizeof(descriptor),NEXUS_USB_HID_GENERIC_KEYBOARD,
+        &keyboard_layout));
+    assert(usb_hid_generic_parse_descriptor_multi_for_kind(
+        descriptor,sizeof(descriptor),NEXUS_USB_HID_GENERIC_MOUSE,
+        &mouse_layout));
     assert(nexus_bt_hogp_client_decode_notification(
         &client,&l2cap,&input));
     assert(input.keyboard_valid && input.mouse_valid);

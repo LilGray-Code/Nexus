@@ -650,14 +650,20 @@ static void test_extended_advertising_reassembly_overflow(void) {
     for (size_t i = 0U; i < fragment.data_length; ++i)
         fragment.data[i] = (uint8_t)i;
     struct nexus_bt_hci_advertisement completed = {0};
-    assert(nexus_bt_hci_adv_reassembler_feed(
-        &reassembler,&fragment,1U,&completed) == NEXUS_BT_HCI_ADV_PENDING);
-    assert(nexus_bt_hci_adv_reassembler_feed(
-        &reassembler,&fragment,2U,&completed) == NEXUS_BT_HCI_ADV_PENDING);
-    fragment.data_length = 55U;
+    for (uint64_t tick = 1U; tick <= 7U; ++tick) {
+        fragment.data_status = 1U;
+        fragment.event_type = 0x0021U;
+        assert(nexus_bt_hci_adv_reassembler_feed(
+            &reassembler,&fragment,tick,&completed) ==
+            NEXUS_BT_HCI_ADV_PENDING);
+    }
+    /* Seven full fragments total 1,603 bytes; the final 48-byte fragment
+     * would exceed the 1,650-byte HCI extended-advertising maximum. */
+    fragment.data_length = 48U;
     fragment.data_status = 0U;
+    fragment.event_type = 0x0001U;
     assert(nexus_bt_hci_adv_reassembler_feed(
-        &reassembler,&fragment,3U,&completed) == NEXUS_BT_HCI_ADV_REJECTED);
+        &reassembler,&fragment,8U,&completed) == NEXUS_BT_HCI_ADV_REJECTED);
     assert(reassembler.slots[0].active == false);
 }
 

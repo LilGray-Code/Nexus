@@ -110,7 +110,7 @@ bool nexus_bt_hci_build_create_connection(
     size_t *packet_length);
 
 #define NEXUS_BT_HCI_LEGACY_MAX_ADV_DATA 31U
-#define NEXUS_BT_HCI_MAX_ADV_DATA 512U
+#define NEXUS_BT_HCI_MAX_ADV_DATA 1650U
 #define NEXUS_BT_HCI_EXTENDED_ADV_FRAGMENT_MAX 229U
 #define NEXUS_BT_HCI_MAX_ADV_REPORTS 25U
 

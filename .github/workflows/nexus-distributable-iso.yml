@@ -58,6 +58,87 @@ jobs:
           cc -std=gnu11 -O2 -Wall -Wextra -Werror -DNEXUS_INPUT_HOST_TEST -ffunction-sections -fdata-sections -Ikernel/src kernel/src/input.c kernel/tests/input_queue_test.c -Wl,--gc-sections -o /tmp/nexus-input-queue-test
           /tmp/nexus-input-queue-test
 
+      - name: Validate USB hub, composite HID, and Bluetooth runtime protocols
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Ikernel/src \
+            kernel/src/usb_hub.c kernel/tests/usb_hub_test.c \
+            -o /tmp/nexus-usb-hub-test
+          /tmp/nexus-usb-hub-test
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Ikernel/src \
+            kernel/src/usb_hub_requests.c kernel/tests/usb_hub_requests_test.c \
+            -o /tmp/nexus-usb-hub-requests-test
+          /tmp/nexus-usb-hub-requests-test
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Ikernel/src \
+            kernel/src/usb_hid_interfaces.c kernel/tests/usb_hid_interfaces_test.c \
+            -o /tmp/nexus-usb-hid-interfaces-test
+          /tmp/nexus-usb-hid-interfaces-test
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Ikernel/src \
+            kernel/src/usb_hid_generic.c kernel/tests/usb_hid_multi_report_test.c \
+            -o /tmp/nexus-usb-hid-multi-report-test
+          /tmp/nexus-usb-hid-multi-report-test
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Ikernel/src \
+            kernel/src/usb_host_controller.c kernel/tests/usb_host_controller_test.c \
+            -o /tmp/nexus-usb-host-controller-test
+          /tmp/nexus-usb-host-controller-test
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Ikernel/src \
+            kernel/src/ehci.c kernel/tests/ehci_test.c \
+            -o /tmp/nexus-ehci-test
+          /tmp/nexus-ehci-test
+
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Ikernel/src \
+            kernel/src/bluetooth_hci.c kernel/tests/bluetooth_hci_test.c \
+            -o /tmp/nexus-bluetooth-hci-test
+          /tmp/nexus-bluetooth-hci-test
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Ikernel/src \
+            kernel/src/bluetooth_hci.c kernel/src/bluetooth_usb.c \
+            kernel/tests/bluetooth_usb_test.c \
+            -o /tmp/nexus-bluetooth-usb-test
+          /tmp/nexus-bluetooth-usb-test
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Ikernel/src \
+            kernel/src/bluetooth_gatt.c kernel/tests/bluetooth_gatt_test.c \
+            -o /tmp/nexus-bluetooth-gatt-test
+          /tmp/nexus-bluetooth-gatt-test
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Ikernel/src \
+            kernel/src/bluetooth_gatt.c kernel/src/bluetooth_hid.c \
+            kernel/src/bluetooth_hogp.c kernel/src/usb_hid.c \
+            kernel/src/usb_hid_generic.c kernel/tests/bluetooth_hogp_test.c \
+            -o /tmp/nexus-bluetooth-hogp-test
+          /tmp/nexus-bluetooth-hogp-test
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Ikernel/src \
+            kernel/src/bluetooth_hid.c kernel/tests/bluetooth_hid_test.c \
+            -o /tmp/nexus-bluetooth-hid-test
+          /tmp/nexus-bluetooth-hid-test
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Ikernel/src \
+            kernel/src/bluetooth_hid.c kernel/src/bluetooth_classic_hid.c \
+            kernel/src/usb_hid.c kernel/tests/bluetooth_classic_hid_test.c \
+            -o /tmp/nexus-bluetooth-classic-hid-test
+          /tmp/nexus-bluetooth-classic-hid-test
+
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Ikernel/src \
+            kernel/src/aes_ccm.c kernel/src/bluetooth_sc.c \
+            kernel/tests/bluetooth_sc_test.c \
+            -o /tmp/nexus-bluetooth-sc-test
+          /tmp/nexus-bluetooth-sc-test
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Ikernel/src \
+            kernel/src/aes_ccm.c kernel/src/bluetooth_sc.c \
+            kernel/src/bluetooth_smp_sc.c kernel/tests/bluetooth_smp_sc_test.c \
+            -o /tmp/nexus-bluetooth-smp-sc-test
+          /tmp/nexus-bluetooth-smp-sc-test
+
+          cc -std=c11 -O2 -Wall -Wextra -Werror -DNEXUS_BT_UART_HOST_TEST \
+            -Ikernel/src kernel/src/bluetooth_hci.c kernel/src/bluetooth_uart.c \
+            kernel/tests/bluetooth_uart_test.c \
+            -o /tmp/nexus-bluetooth-uart-test
+          /tmp/nexus-bluetooth-uart-test
+          cc -std=c11 -O2 -Wall -Wextra -Werror -DNEXUS_BT_UART_HOST_TEST \
+            -Ikernel/src kernel/src/bluetooth_hci.c kernel/src/bluetooth_uart.c \
+            kernel/src/bluetooth_uart_host.c kernel/tests/bluetooth_uart_host_test.c \
+            -o /tmp/nexus-bluetooth-uart-host-test
+          /tmp/nexus-bluetooth-uart-host-test
+
       - name: Test signed package and catalog parser contracts
         shell: bash
         run: |

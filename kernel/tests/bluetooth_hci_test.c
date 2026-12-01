@@ -517,6 +517,72 @@ static void test_le_start_encryption_command_and_event(void) {
     assert(handle == 0x0123U && status == 0U && enabled);
 }
 
+static void test_le_extended_advertising_parser(void) {
+    const uint8_t parameters[] = {
+        NEXUS_BT_HCI_LE_EXTENDED_ADVERTISING_REPORT,1U,
+        0x01U,0x00U, 0U, 1U,2U,3U,4U,5U,6U,
+        1U,2U,5U,0xF6U,0xD8U, 0U,0U,
+        0U, 0U,0U,0U,0U,0U,0U,
+        3U,0x02U,0x01U,0x06U
+    };
+    const struct nexus_bt_hci_event_view event = {
+        .event_code = NEXUS_BT_HCI_EVENT_LE_META,
+        .parameters = parameters,
+        .parameter_length = sizeof(parameters)
+    };
+    struct nexus_bt_hci_advertisement report = {0};
+    size_t count = 0U;
+    assert(nexus_bt_hci_parse_le_extended_advertising_reports(
+        &event,&report,1U,&count));
+    assert(count == 1U);
+    assert(report.extended && report.connectable);
+    assert(report.event_type == 1U);
+    assert(report.address_type == 0U);
+    assert(report.address[0] == 1U && report.address[5] == 6U);
+    assert(report.primary_phy == 1U && report.secondary_phy == 2U);
+    assert(report.advertising_sid == 5U);
+    assert(report.tx_power == -10 && report.rssi == -40);
+    assert(report.data_length == 3U && report.data[2] == 0x06U);
+
+    uint8_t malformed[sizeof(parameters)];
+    memcpy(malformed,parameters,sizeof(parameters));
+    malformed[25] = 230U; /* HCI event payload cannot hold this AD field. */
+    const struct nexus_bt_hci_event_view bad = {
+        .event_code = NEXUS_BT_HCI_EVENT_LE_META,
+        .parameters = malformed,
+        .parameter_length = sizeof(malformed)
+    };
+    assert(!nexus_bt_hci_parse_le_extended_advertising_reports(
+        &bad,&report,1U,&count));
+}
+
+static void test_le_extended_scan_command_builders(void) {
+    uint8_t packet[32] = {0U};
+    size_t length = 0U;
+    assert(nexus_bt_hci_build_le_extended_scan_parameters(
+        0U,0U,0U,0x0060U,0x0030U,packet,sizeof(packet),&length));
+    assert(length == 12U);
+    assert(packet[1] == 0x41U && packet[2] == 0x20U);
+    assert(packet[3] == 8U && packet[4] == 0U);
+    assert(packet[6] == 1U);
+    assert(packet[8] == 0x60U && packet[10] == 0x30U);
+    assert(nexus_bt_hci_build_le_extended_scan_enable(
+        true,true,0U,0U,packet,sizeof(packet),&length));
+    assert(length == 10U && packet[1] == 0x42U && packet[2] == 0x20U);
+    assert(!nexus_bt_hci_build_le_extended_scan_enable(
+        false,true,100U,100U,packet,sizeof(packet),&length));
+    const uint8_t address[6] = {1U,2U,3U,4U,5U,6U};
+    assert(nexus_bt_hci_build_le_extended_create_connection(
+        0U,0U,2U,address,0x0060U,0x0030U,
+        0x0018U,0x0028U,0U,0x01F4U,
+        packet,sizeof(packet),&length));
+    assert(length == 30U);
+    assert(packet[1] == 0x43U && packet[2] == 0x20U);
+    assert(packet[3] == 26U && packet[6] == 2U);
+    assert(packet[7] == 1U && packet[12] == 6U);
+    assert(packet[13] == 0x60U && packet[15] == 0x30U);
+}
+
 static void test_le_scan_command_builders(void) {
     uint8_t packet[32] = {0U};
     size_t packet_length = 0U;
@@ -775,6 +841,8 @@ int main(void) {
     test_classic_inquiry_parser_and_commands();
     test_le_connection();
     test_le_scan_command_builders();
+    test_le_extended_advertising_parser();
+    test_le_extended_scan_command_builders();
     test_le_create_connection_command_builder();
     test_le_start_encryption_command_and_event();
     test_hci_secure_connections_command_builders();

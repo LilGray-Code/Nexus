@@ -17,6 +17,7 @@
 #define NEXUS_BT_HCI_EVENT_INQUIRY_RESULT_RSSI 0x22U
 #define NEXUS_BT_HCI_EVENT_LE_META 0x3EU
 #define NEXUS_BT_HCI_LE_ADVERTISING_REPORT 0x02U
+#define NEXUS_BT_HCI_LE_EXTENDED_ADVERTISING_REPORT 0x0DU
 #define NEXUS_BT_HCI_OPCODE_INQUIRY 0x0401U
 #define NEXUS_BT_HCI_OPCODE_INQUIRY_CANCEL 0x0402U
 #define NEXUS_BT_HCI_OPCODE_CREATE_CONNECTION 0x0405U
@@ -40,6 +41,9 @@
 #define NEXUS_BT_HCI_OPCODE_LE_SET_SCAN_PARAMETERS 0x200BU
 #define NEXUS_BT_HCI_OPCODE_LE_SET_SCAN_ENABLE 0x200CU
 #define NEXUS_BT_HCI_OPCODE_LE_CREATE_CONNECTION 0x200DU
+#define NEXUS_BT_HCI_OPCODE_LE_SET_EXTENDED_SCAN_PARAMETERS 0x2041U
+#define NEXUS_BT_HCI_OPCODE_LE_SET_EXTENDED_SCAN_ENABLE 0x2042U
+#define NEXUS_BT_HCI_OPCODE_LE_EXTENDED_CREATE_CONNECTION 0x2043U
 #define NEXUS_BT_HCI_OPCODE_LE_START_ENCRYPTION 0x2019U
 #define NEXUS_BT_HCI_OPCODE_SET_EVENT_MASK 0x0C01U
 #define NEXUS_BT_HCI_OPCODE_LE_SET_EVENT_MASK 0x2001U
@@ -105,16 +109,27 @@ bool nexus_bt_hci_build_create_connection(
     bool allow_role_switch, uint8_t *packet, size_t packet_capacity,
     size_t *packet_length);
 
-#define NEXUS_BT_HCI_MAX_ADV_DATA 31U
+#define NEXUS_BT_HCI_LEGACY_MAX_ADV_DATA 31U
+#define NEXUS_BT_HCI_MAX_ADV_DATA 229U
 #define NEXUS_BT_HCI_MAX_ADV_REPORTS 25U
 
 struct nexus_bt_hci_advertisement {
-    uint8_t event_type;
+    bool extended;
+    bool connectable;
+    uint16_t event_type;
     uint8_t address_type;
     uint8_t address[6];
+    uint8_t primary_phy;
+    uint8_t secondary_phy;
+    uint8_t advertising_sid;
+    int8_t tx_power;
+    int8_t rssi;
+    uint16_t periodic_interval;
+    uint8_t direct_address_type;
+    uint8_t direct_address[6];
+    uint8_t data_status;
     uint8_t data_length;
     uint8_t data[NEXUS_BT_HCI_MAX_ADV_DATA];
-    int8_t rssi;
 };
 
 #define NEXUS_BT_ACL_MAX_L2CAP_PDU 1024U
@@ -166,6 +181,25 @@ bool nexus_bt_hci_parse_le_advertising_reports(
     const struct nexus_bt_hci_event_view *event,
     struct nexus_bt_hci_advertisement *reports,
     size_t report_capacity, size_t *report_count);
+bool nexus_bt_hci_parse_le_extended_advertising_reports(
+    const struct nexus_bt_hci_event_view *event,
+    struct nexus_bt_hci_advertisement *reports,
+    size_t report_capacity, size_t *report_count);
+bool nexus_bt_hci_build_le_extended_scan_parameters(
+    uint8_t own_address_type, uint8_t filter_policy,
+    uint8_t scan_type, uint16_t scan_interval, uint16_t scan_window,
+    uint8_t *packet, size_t packet_capacity, size_t *packet_length);
+bool nexus_bt_hci_build_le_extended_scan_enable(
+    bool enable, bool filter_duplicates,
+    uint16_t duration, uint16_t period,
+    uint8_t *packet, size_t packet_capacity, size_t *packet_length);
+bool nexus_bt_hci_build_le_extended_create_connection(
+    uint8_t initiator_filter_policy, uint8_t own_address_type,
+    uint8_t peer_address_type, const uint8_t peer_address[6],
+    uint16_t scan_interval, uint16_t scan_window,
+    uint16_t connection_interval_min, uint16_t connection_interval_max,
+    uint16_t connection_latency, uint16_t supervision_timeout,
+    uint8_t *packet, size_t packet_capacity, size_t *packet_length);
 /* Decode the complete/short local-name AD structure from a legacy report.
  * Output is printable ASCII and always NUL-terminated when capacity > 0. */
 bool nexus_bt_hci_advertisement_copy_name(

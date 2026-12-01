@@ -217,23 +217,172 @@ bool nexus_bt_hci_parse_le_advertising_reports(
         const uint8_t event_type = event->parameters[offset++];
         const uint8_t address_type = event->parameters[offset++];
         if (event_type > 4U || address_type > 1U) return false;
+        parsed[i].extended = false;
         parsed[i].event_type = event_type;
+        parsed[i].connectable = event_type <= 1U;
         parsed[i].address_type = address_type;
         for (size_t j = 0U; j < 6U; ++j)
             parsed[i].address[j] = event->parameters[offset++];
         const uint8_t data_length = event->parameters[offset++];
-        if (data_length > NEXUS_BT_HCI_MAX_ADV_DATA ||
+        if (data_length > NEXUS_BT_HCI_LEGACY_MAX_ADV_DATA ||
             offset + data_length + 1U > event->parameter_length)
             return false;
         parsed[i].data_length = data_length;
         for (uint8_t j = 0U; j < data_length; ++j)
             parsed[i].data[j] = event->parameters[offset++];
         parsed[i].rssi = (int8_t)event->parameters[offset++];
+        parsed[i].tx_power = 127;
     }
     if (offset != event->parameter_length) return false;
     for (uint8_t i = 0U; i < count; ++i) reports[i] = parsed[i];
     *report_count = count;
     return true;
+}
+
+bool nexus_bt_hci_parse_le_extended_advertising_reports(
+    const struct nexus_bt_hci_event_view *event,
+    struct nexus_bt_hci_advertisement *reports,
+    size_t report_capacity, size_t *report_count) {
+    if (report_count == NULL) return false;
+    *report_count = 0U;
+    if (event == NULL || reports == NULL || event->parameters == NULL ||
+        event->event_code != NEXUS_BT_HCI_EVENT_LE_META ||
+        event->parameter_length < 2U ||
+        event->parameters[0] !=
+            NEXUS_BT_HCI_LE_EXTENDED_ADVERTISING_REPORT) return false;
+
+    const uint8_t count = event->parameters[1U];
+    if (count == 0U || count > NEXUS_BT_HCI_MAX_ADV_REPORTS ||
+        count > report_capacity) return false;
+    struct nexus_bt_hci_advertisement parsed[
+        NEXUS_BT_HCI_MAX_ADV_REPORTS] = {0};
+    size_t offset = 2U;
+    for (uint8_t i = 0U; i < count; ++i) {
+        if (event->parameter_length - offset < 24U) return false;
+        struct nexus_bt_hci_advertisement *report = &parsed[i];
+        report->extended = true;
+        report->event_type = (uint16_t)(
+            event->parameters[offset] |
+            ((uint16_t)event->parameters[offset + 1U] << 8));
+        offset += 2U;
+        if ((report->event_type & 0xFF80U) != 0U) return false;
+        report->connectable = (report->event_type & 0x0001U) != 0U;
+        report->data_status = (uint8_t)((report->event_type >> 5) & 0x03U);
+        report->address_type = event->parameters[offset++];
+        if (report->address_type > 3U &&
+            report->address_type != 0xFFU) return false;
+        for (size_t j = 0U; j < 6U; ++j)
+            report->address[j] = event->parameters[offset++];
+        report->primary_phy = event->parameters[offset++];
+        report->secondary_phy = event->parameters[offset++];
+        report->advertising_sid = event->parameters[offset++];
+        report->tx_power = (int8_t)event->parameters[offset++];
+        report->rssi = (int8_t)event->parameters[offset++];
+        report->periodic_interval = (uint16_t)(
+            event->parameters[offset] |
+            ((uint16_t)event->parameters[offset + 1U] << 8));
+        offset += 2U;
+        report->direct_address_type = event->parameters[offset++];
+        if (report->direct_address_type > 3U &&
+            report->direct_address_type != 0xFFU) return false;
+        for (size_t j = 0U; j < 6U; ++j)
+            report->direct_address[j] = event->parameters[offset++];
+        report->data_length = event->parameters[offset++];
+        if (report->data_length > NEXUS_BT_HCI_MAX_ADV_DATA ||
+            report->data_length > event->parameter_length - offset)
+            return false;
+        for (uint8_t j = 0U; j < report->data_length; ++j)
+            report->data[j] = event->parameters[offset++];
+        if (report->primary_phy != 1U && report->primary_phy != 3U)
+            return false;
+        if (report->secondary_phy > 3U ||
+            (report->advertising_sid > 0x0FU &&
+             report->advertising_sid != 0xFFU) ||
+            (report->periodic_interval != 0U &&
+             report->periodic_interval < 0x0006U)) return false;
+    }
+    if (offset != event->parameter_length) return false;
+    for (uint8_t i = 0U; i < count; ++i) reports[i] = parsed[i];
+    *report_count = count;
+    return true;
+}
+
+bool nexus_bt_hci_build_le_extended_scan_parameters(
+    uint8_t own_address_type, uint8_t filter_policy,
+    uint8_t scan_type, uint16_t scan_interval, uint16_t scan_window,
+    uint8_t *packet, size_t packet_capacity, size_t *packet_length) {
+    if (own_address_type > 1U || filter_policy > 1U ||
+        scan_type > 1U || scan_interval < 0x0004U ||
+        scan_interval > 0x4000U || scan_window < 0x0004U ||
+        scan_window > scan_interval) return false;
+    const uint8_t parameters[8] = {
+        own_address_type, filter_policy, 0x01U, scan_type,
+        (uint8_t)scan_interval, (uint8_t)(scan_interval >> 8),
+        (uint8_t)scan_window, (uint8_t)(scan_window >> 8)
+    };
+    return nexus_bt_hci_build_command(
+        NEXUS_BT_HCI_OPCODE_LE_SET_EXTENDED_SCAN_PARAMETERS,
+        parameters, sizeof(parameters), packet, packet_capacity,
+        packet_length);
+}
+
+bool nexus_bt_hci_build_le_extended_scan_enable(
+    bool enable, bool filter_duplicates,
+    uint16_t duration, uint16_t period,
+    uint8_t *packet, size_t packet_capacity, size_t *packet_length) {
+    if (!enable && (duration != 0U || period != 0U)) return false;
+    if ((duration == 0U) != (period == 0U) ||
+        (duration != 0U && period < duration)) return false;
+    const uint8_t parameters[6] = {
+        enable ? 1U : 0U, filter_duplicates ? 1U : 0U,
+        (uint8_t)duration, (uint8_t)(duration >> 8),
+        (uint8_t)period, (uint8_t)(period >> 8)
+    };
+    return nexus_bt_hci_build_command(
+        NEXUS_BT_HCI_OPCODE_LE_SET_EXTENDED_SCAN_ENABLE,
+        parameters, sizeof(parameters), packet, packet_capacity,
+        packet_length);
+}
+
+bool nexus_bt_hci_build_le_extended_create_connection(
+    uint8_t initiator_filter_policy, uint8_t own_address_type,
+    uint8_t peer_address_type, const uint8_t peer_address[6],
+    uint16_t scan_interval, uint16_t scan_window,
+    uint16_t connection_interval_min, uint16_t connection_interval_max,
+    uint16_t connection_latency, uint16_t supervision_timeout,
+    uint8_t *packet, size_t packet_capacity, size_t *packet_length) {
+    if (initiator_filter_policy > 1U || own_address_type > 1U ||
+        peer_address_type > 3U || peer_address == NULL ||
+        scan_interval < 0x0004U || scan_interval > 0x4000U ||
+        scan_window < 0x0004U || scan_window > scan_interval ||
+        connection_interval_min < 0x0006U ||
+        connection_interval_max > 0x0C80U ||
+        connection_interval_min > connection_interval_max ||
+        connection_latency > 0x01F3U ||
+        supervision_timeout < 0x000AU || supervision_timeout > 0x0C80U ||
+        (uint32_t)supervision_timeout * 8U <=
+            ((uint32_t)connection_latency + 1U) *
+            connection_interval_max * 2U) return false;
+
+    uint8_t parameters[26] = {0U};
+    parameters[0] = initiator_filter_policy;
+    parameters[1] = own_address_type;
+    parameters[2] = peer_address_type;
+    for (size_t i = 0U; i < 6U; ++i) parameters[3U + i] = peer_address[i];
+    parameters[9] = 0x01U; /* Initiating on the 1M PHY. */
+    const uint16_t values[8] = {
+        scan_interval, scan_window, connection_interval_min,
+        connection_interval_max, connection_latency,
+        supervision_timeout, 0U, 0U
+    };
+    for (size_t i = 0U; i < 8U; ++i) {
+        parameters[10U + i * 2U] = (uint8_t)values[i];
+        parameters[11U + i * 2U] = (uint8_t)(values[i] >> 8);
+    }
+    return nexus_bt_hci_build_command(
+        NEXUS_BT_HCI_OPCODE_LE_EXTENDED_CREATE_CONNECTION,
+        parameters, sizeof(parameters), packet, packet_capacity,
+        packet_length);
 }
 
 bool nexus_bt_hci_advertisement_copy_name(

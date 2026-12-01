@@ -3,6 +3,7 @@
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 static const uint8_t generic_keyboard_descriptor[] = {
     0x05,0x01, 0x09,0x06, 0xA1,0x01,

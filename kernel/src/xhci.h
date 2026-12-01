@@ -57,11 +57,12 @@ bool xhci_keyboard_ready(void);
 bool xhci_mouse_ready(void);
 bool xhci_gamepads_ready(void);
 
-/* Bluetooth HCI USB transport exposes complete L2CAP PDUs to an upper
- * protocol layer. Internal ATT/HOGP, BLE SC/legacy pairing, and Classic HIDP
- * over encrypted BR/EDR links share this transport. BLE and Classic use
- * NoInputNoOutput Just Works only, with no MITM UI or persistent bond store;
- * Classic unauthenticated link keys are held in volatile adapter RAM. */
+/* Bluetooth HCI USB transport exposes non-HID L2CAP PDUs to other OS
+ * protocol clients. ATT/HOGP, BLE Secure Connections/legacy fallback, and
+ * Classic HIDP are consumed internally. DisplayYesNo Numeric Comparison is
+ * available for peers that request MITM and support that association model;
+ * Just Works is allowed only when the peer does not request MITM. Passkey,
+ * OOB and persistent bond storage remain unsupported; keys are volatile. */
 bool xhci_bluetooth_read_l2cap(uint16_t *connection_handle,
                                uint8_t *pdu, size_t pdu_capacity,
                                size_t *pdu_length);

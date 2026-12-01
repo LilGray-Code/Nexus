@@ -70,3 +70,9 @@ bool nexus_bt_hogp_parse_read_response(
     };
     return true;
 }
+
+
+bool nexus_bt_l2cap_channel_is_internal(uint16_t channel_id) {
+    return channel_id == NEXUS_BT_L2CAP_CID_ATT ||
+           channel_id == NEXUS_BT_L2CAP_CID_SMP;
+}

@@ -171,7 +171,23 @@ static void test_bad_signaling_is_rejected(void) {
         &session,pdu,sizeof(pdu),NULL));
 }
 
+static void test_channel_ownership_filter(void) {
+    struct nexus_bt_classic_hid_session session = {0};
+    nexus_bt_classic_hid_init(&session);
+    assert(nexus_bt_classic_hid_owns_channel(
+        &session, NEXUS_BT_CLASSIC_HID_CID_SIGNALING));
+    assert(!nexus_bt_classic_hid_owns_channel(&session,0x0040U));
+    session.control.connected = true;
+    session.interrupt.connected = true;
+    assert(nexus_bt_classic_hid_owns_channel(
+        &session, session.control.local_cid));
+    assert(nexus_bt_classic_hid_owns_channel(
+        &session, session.interrupt.local_cid));
+    assert(!nexus_bt_classic_hid_owns_channel(&session,0x0042U));
+}
+
 int main(void) {
+    test_channel_ownership_filter();
     test_dual_hid_channel_setup_and_keyboard_input();
     test_mouse_input_and_failed_send_retry();
     test_bad_signaling_is_rejected();

@@ -368,3 +368,11 @@ Do not claim that every keyboard, mouse, receiver, hub, motherboard, Bluetooth r
 - On approval, the HCI User Confirmation Request Reply is sent. The later Link Key Notification is accepted only when its key type is authenticated P-192 (0x05) or authenticated P-256 (0x08); unauthenticated P-192 (0x04) or P-256 (0x07) keys are rejected for a peer that requested MITM. Authentication Complete, Simple Pairing Complete and Encryption Change must all satisfy the Classic security state before HIDP input begins.
 - When a peer does not request MITM, the compatibility Just Works path remains available, and its unauthenticated key is explicitly treated as unauthenticated. Passkey, OOB and bonding requirements are still refused. Link keys remain in volatile RAM and are wiped at teardown/failure; no saved bonds are created.
 - Host tests cover the HCI User Confirmation Request parser (including six-digit range and malformed-length rejection), IO-capability policy, and the authenticated/unauthenticated P-192/P-256 link-key policy used by xHCI. The integrated xHCI/desktop Classic Numeric Comparison path still requires physical adapter interoperability tests; it is not presented as hardware-validated.
+
+
+### Bluetooth L2CAP demultiplexing and receive-queue correction — December 1, 2026
+
+- The xHCI Bluetooth receive path now parses each complete L2CAP PDU before queueing it for generic OS consumers.
+- ATT and SMP fixed-channel packets are consumed only by the internal HOGP/security handlers. Classic signalling and the negotiated local HID control/interrupt channels are consumed only by the active encrypted Classic HIDP session. Other L2CAP channel traffic remains available through the generic xHCI Bluetooth read queue.
+- This prevents streaming keyboard/mouse notifications and SMP exchanges from filling the small generic receive queue when no external protocol client is reading them. Malformed L2CAP frames are rejected and counted instead of being forwarded as opaque data.
+- Added host tests for ATT/SMP fixed-channel ownership and Classic HID signalling/control/interrupt CID ownership. The public xHCI header now documents the current Numeric Comparison and Just Works policy consistently.

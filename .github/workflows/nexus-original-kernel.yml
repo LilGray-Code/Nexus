@@ -262,7 +262,7 @@ jobs:
             -o /tmp/nexus-bluetooth-usb-test
           /tmp/nexus-bluetooth-usb-test
 
-      - name: Test Classic HIDP and BLE HOGP report parsing
+      - name: Test Classic HIDP and BLE HOGP report parsing and L2CAP dispatch ownership
         run: |
           cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
             -Ikernel/src kernel/src/bluetooth_hid.c \
@@ -270,7 +270,7 @@ jobs:
             -o /tmp/nexus-bluetooth-hid-test
           /tmp/nexus-bluetooth-hid-test
 
-      - name: Test Classic BR/EDR Inquiry, connection commands and HID L2CAP channels
+      - name: Test Classic BR/EDR Inquiry, connection commands, HID L2CAP channels and CID ownership
         run: |
           cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
             -Ikernel/src kernel/src/bluetooth_hid.c \

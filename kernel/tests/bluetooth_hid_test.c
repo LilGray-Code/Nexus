@@ -4,6 +4,12 @@
 #include <stdio.h>
 
 int main(void) {
+    assert(nexus_bt_l2cap_channel_is_internal(
+        NEXUS_BT_L2CAP_CID_ATT));
+    assert(nexus_bt_l2cap_channel_is_internal(
+        NEXUS_BT_L2CAP_CID_SMP));
+    assert(!nexus_bt_l2cap_channel_is_internal(0x0001U));
+    assert(!nexus_bt_l2cap_channel_is_internal(0x0040U));
     const uint8_t l2cap_packet[] = {4U,0U,4U,0U,0x1BU,0x20U,0U,0x04U};
     struct nexus_bt_l2cap_view l2cap = {0};
     assert(nexus_bt_l2cap_parse(l2cap_packet, sizeof(l2cap_packet), &l2cap));

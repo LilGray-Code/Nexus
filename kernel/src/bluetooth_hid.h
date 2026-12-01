@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #define NEXUS_BT_L2CAP_CID_ATT 0x0004U
+#define NEXUS_BT_L2CAP_CID_SMP 0x0006U
 #define NEXUS_BT_HIDP_TRANSACTION_DATA 0x0AU
 #define NEXUS_BT_HIDP_REPORT_INPUT 0x01U
 #define NEXUS_BT_ATT_HANDLE_VALUE_NOTIFICATION 0x1BU
@@ -26,6 +27,9 @@ struct nexus_bt_hid_report_view {
 
 bool nexus_bt_l2cap_parse(const uint8_t *packet, size_t packet_length,
                           struct nexus_bt_l2cap_view *l2cap);
+/* True for the fixed ATT and SMP channels consumed by the in-kernel BLE HID
+ * and security state machines. Other L2CAP CIDs remain available to OS code. */
+bool nexus_bt_l2cap_channel_is_internal(uint16_t channel_id);
 bool nexus_bt_hidp_parse_input(const uint8_t *packet, size_t packet_length,
                                struct nexus_bt_hid_report_view *report);
 bool nexus_bt_hogp_parse_notification(

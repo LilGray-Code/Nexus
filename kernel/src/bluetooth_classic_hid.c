@@ -369,3 +369,16 @@ bool nexus_bt_classic_hid_is_ready(
            session->state == NEXUS_BT_CLASSIC_HID_READY &&
            session->protocol_accepted;
 }
+
+
+bool nexus_bt_classic_hid_owns_channel(
+    const struct nexus_bt_classic_hid_session *session,
+    uint16_t channel_id) {
+    if (session == NULL || channel_id == 0U) return false;
+    if (channel_id == NEXUS_BT_CLASSIC_HID_CID_SIGNALING) return true;
+    if (session->control.connected &&
+        channel_id == session->control.local_cid) return true;
+    if (session->interrupt.connected &&
+        channel_id == session->interrupt.local_cid) return true;
+    return false;
+}

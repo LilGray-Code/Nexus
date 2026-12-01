@@ -81,6 +81,12 @@ bool nexus_bt_classic_hid_handle_l2cap(
     struct nexus_bt_classic_hid_session *session,
     const uint8_t *l2cap_pdu, size_t pdu_length,
     struct nexus_bt_classic_hid_report *report);
+/* Whether a received L2CAP CID belongs to this HID session's signalling
+ * or negotiated local control/interrupt channels. Unrelated CIDs must be
+ * left for other OS protocol clients. */
+bool nexus_bt_classic_hid_owns_channel(
+    const struct nexus_bt_classic_hid_session *session,
+    uint16_t channel_id);
 bool nexus_bt_classic_hid_is_ready(
     const struct nexus_bt_classic_hid_session *session);
 

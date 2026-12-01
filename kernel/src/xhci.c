@@ -1607,6 +1607,10 @@ static void xhci_bluetooth_process_l2cap(
     if (bluetooth == NULL || link == NULL || pdu == NULL) return;
     if (!link->link.low_energy) {
         if (!link->classic_hid_active || !link->classic_encrypted) return;
+        struct nexus_bt_l2cap_view l2cap = {0};
+        if (!nexus_bt_l2cap_parse(pdu, pdu_length, &l2cap) ||
+            !nexus_bt_classic_hid_owns_channel(
+                &link->classic_hid, l2cap.channel_id)) return;
         struct nexus_bt_classic_hid_report report = {0};
         if (!nexus_bt_classic_hid_handle_l2cap(
                 &link->classic_hid, pdu, pdu_length, &report)) {
@@ -2065,10 +2069,29 @@ static void xhci_bluetooth_queue_l2cap(
         return;
     }
 
-    /* Consume the ATT traffic internally for HOGP while also preserving the
-     * raw complete L2CAP PDU for other Bluetooth upper-layer consumers. */
-    xhci_bluetooth_process_l2cap(bluetooth, link, complete, length);
+    struct nexus_bt_l2cap_view l2cap = {0};
+    if (!nexus_bt_l2cap_parse(complete, length, &l2cap) ||
+        l2cap.payload_length == 0U) {
+        xhci_bluetooth_count_drop(bluetooth);
+        return;
+    }
 
+    bool consumed_internally = false;
+    if (link->link.low_energy) {
+        consumed_internally =
+            nexus_bt_l2cap_channel_is_internal(l2cap.channel_id);
+    } else if (link->classic_hid_active && link->classic_encrypted) {
+        consumed_internally = nexus_bt_classic_hid_owns_channel(
+            &link->classic_hid, l2cap.channel_id);
+    }
+    if (consumed_internally) {
+        xhci_bluetooth_process_l2cap(bluetooth, link, complete, length);
+        return;
+    }
+
+    /* Only non-HID L2CAP traffic is exposed to generic OS protocol clients.
+     * ATT/SMP/HIDP packets are consumed by their in-kernel state machines and
+     * must not fill this bounded queue when a mouse streams reports. */
     const uint8_t next = (uint8_t)(
         (bluetooth->queue_tail + 1U) % XHCI_BT_PDU_QUEUE_DEPTH);
     if (next == bluetooth->queue_head) {

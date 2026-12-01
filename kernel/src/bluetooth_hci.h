@@ -219,6 +219,14 @@ bool nexus_bt_hci_build_le_extended_scan_parameters(
     uint8_t own_address_type, uint8_t filter_policy,
     uint8_t scan_type, uint16_t scan_interval, uint16_t scan_window,
     uint8_t *packet, size_t packet_capacity, size_t *packet_length);
+/* PHY bit 0 selects LE 1M and bit 2 selects LE Coded. The same
+ * validated active/passive interval/window is configured for each selected PHY. */
+bool nexus_bt_hci_build_le_extended_scan_parameters_phy_mask(
+    uint8_t own_address_type, uint8_t filter_policy,
+    uint8_t scanning_phys, uint8_t scan_type,
+    uint16_t scan_interval, uint16_t scan_window,
+    uint8_t *packet, size_t packet_capacity, size_t *packet_length);
+
 bool nexus_bt_hci_build_le_extended_scan_enable(
     bool enable, bool filter_duplicates,
     uint16_t duration, uint16_t period,
@@ -226,6 +234,18 @@ bool nexus_bt_hci_build_le_extended_scan_enable(
 bool nexus_bt_hci_build_le_extended_create_connection(
     uint8_t initiator_filter_policy, uint8_t own_address_type,
     uint8_t peer_address_type, const uint8_t peer_address[6],
+    uint16_t scan_interval, uint16_t scan_window,
+    uint16_t connection_interval_min, uint16_t connection_interval_max,
+    uint16_t connection_latency, uint16_t supervision_timeout,
+    uint8_t *packet, size_t packet_capacity, size_t *packet_length);
+
+/* Extended Create Connection variant. Initiating PHYs uses bit 0 for 1M
+ * and bit 2 for Coded; one identical connection parameter tuple is emitted
+ * for each selected PHY in ascending bit order. */
+bool nexus_bt_hci_build_le_extended_create_connection_phy_mask(
+    uint8_t initiator_filter_policy, uint8_t own_address_type,
+    uint8_t peer_address_type, const uint8_t peer_address[6],
+    uint8_t initiating_phys,
     uint16_t scan_interval, uint16_t scan_window,
     uint16_t connection_interval_min, uint16_t connection_interval_max,
     uint16_t connection_latency, uint16_t supervision_timeout,

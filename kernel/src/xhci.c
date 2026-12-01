@@ -2410,8 +2410,8 @@ static void xhci_bluetooth_discovery_progress(
             opcode = NEXUS_BT_HCI_OPCODE_LE_SET_EVENT_MASK;
             break;
         case XHCI_BT_SCAN_EXT_PARAMETERS_PENDING:
-            built = nexus_bt_hci_build_le_extended_scan_parameters(
-                0U, 0U, 0U, 0x0060U, 0x0030U,
+            built = nexus_bt_hci_build_le_extended_scan_parameters_phy_mask(
+                0U, 0U, 0x05U, 0U, 0x0060U, 0x0030U,
                 packet, sizeof(packet), &packet_length);
             opcode = NEXUS_BT_HCI_OPCODE_LE_SET_EXTENDED_SCAN_PARAMETERS;
             break;
@@ -2437,11 +2437,11 @@ static void xhci_bluetooth_discovery_progress(
             break;
         case XHCI_BT_SCAN_CONNECT_PENDING:
             if (bluetooth->peer_is_extended) {
-                built = nexus_bt_hci_build_le_extended_create_connection(
+                built = nexus_bt_hci_build_le_extended_create_connection_phy_mask(
                     0U, 0U, bluetooth->peer_address_type,
-                    bluetooth->peer_address, 0x0060U, 0x0030U,
-                    0x0018U, 0x0028U, 0U, 0x01F4U,
-                    packet, sizeof(packet), &packet_length);
+                    bluetooth->peer_address, 0x05U,
+                    0x0060U, 0x0030U, 0x0018U, 0x0028U,
+                    0U, 0x01F4U, packet, sizeof(packet), &packet_length);
                 opcode = NEXUS_BT_HCI_OPCODE_LE_EXTENDED_CREATE_CONNECTION;
             } else {
                 built = nexus_bt_hci_build_le_create_connection(

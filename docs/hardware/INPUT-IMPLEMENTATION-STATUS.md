@@ -348,7 +348,7 @@ Do not claim that every keyboard, mouse, receiver, hub, motherboard, Bluetooth r
 ### BLE 5 Extended Advertising and Scanning — December 1, 2026
 
 - Added validated LE Extended Advertising Report parsing, including 16-bit event properties, identity/public/random address types, PHY, SID, Tx Power, RSSI, periodic interval, directed address and up to 229 bytes of data.
-- Added HCI builders for LE Set Extended Scan Parameters, LE Set Extended Scan Enable and LE Extended Create Connection on the 1M PHY.
+- Added HCI builders for LE Set Extended Scan Parameters and LE Extended Create Connection on both LE 1M and LE Coded PHYs, plus the Extended Scan Enable command.
 - USB Bluetooth xHCI now enables the extended-advertising event bit and tries extended scanning first. Complete extended reports enter the existing bounded discovery queue, and the desktop Connect action preserves whether the selected result was extended or legacy.
 - Selected extended advertisements use LE Extended Create Connection. Controllers that report Unknown HCI Command or Unsupported Feature for extended scan setup fall back to legacy LE scan commands.
 - Extended advertising data is reassembled across HCI report events using eight bounded per-adapter advertiser slots, keyed by address/type/SID/event properties. Partial sequences expire after five seconds, truncated sequences are discarded, and aggregate AD data is capped at 512 bytes. Overflow never exposes partial data. Extended PHY scanning beyond 1M, periodic advertising synchronization, and physical Bluetooth 5 adapter testing remain outstanding.

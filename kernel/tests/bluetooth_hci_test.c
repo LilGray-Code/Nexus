@@ -661,6 +661,40 @@ static void test_extended_advertising_reassembly_overflow(void) {
     assert(reassembler.slots[0].active == false);
 }
 
+static void test_le_coded_phy_scan_and_connection_builders(void) {
+    uint8_t packet[64] = {0U};
+    size_t length = 0U;
+    assert(nexus_bt_hci_build_le_extended_scan_parameters_phy_mask(
+        0U,0U,0x05U,0U,0x0060U,0x0030U,
+        packet,sizeof(packet),&length));
+    assert(length == 17U);
+    assert(packet[3] == 13U && packet[6] == 0x05U);
+    /* 1M tuple, then a separate Coded PHY tuple. */
+    assert(packet[7] == 0U && packet[8] == 0x60U && packet[10] == 0x30U);
+    assert(packet[12] == 0U && packet[13] == 0x60U && packet[15] == 0x30U);
+    assert(!nexus_bt_hci_build_le_extended_scan_parameters_phy_mask(
+        0U,0U,0x02U,0U,0x0060U,0x0030U,
+        packet,sizeof(packet),&length));
+    assert(!nexus_bt_hci_build_le_extended_scan_parameters_phy_mask(
+        0U,0U,0x85U,0U,0x0060U,0x0030U,
+        packet,sizeof(packet),&length));
+
+    const uint8_t peer[6] = {1U,2U,3U,4U,5U,6U};
+    assert(nexus_bt_hci_build_le_extended_create_connection_phy_mask(
+        0U,0U,1U,peer,0x05U,0x0060U,0x0030U,
+        0x0018U,0x0028U,0U,0x01F4U,
+        packet,sizeof(packet),&length));
+    assert(length == 46U);
+    assert(packet[3] == 42U && packet[13] == 0x05U);
+    /* Both PHY settings carry independently encoded parameter tuples. */
+    assert(packet[14] == 0x60U && packet[16] == 0x30U);
+    assert(packet[30] == 0x60U && packet[32] == 0x30U);
+    assert(!nexus_bt_hci_build_le_extended_create_connection_phy_mask(
+        0U,0U,1U,peer,0x02U,0x0060U,0x0030U,
+        0x0018U,0x0028U,0U,0x01F4U,
+        packet,sizeof(packet),&length));
+}
+
 static void test_le_extended_scan_command_builders(void) {
     uint8_t packet[32] = {0U};
     size_t length = 0U;
@@ -949,6 +983,7 @@ int main(void) {
     test_le_extended_advertising_parser();
     test_extended_advertising_fragment_reassembly();
     test_extended_advertising_reassembly_overflow();
+    test_le_coded_phy_scan_and_connection_builders();
     test_le_extended_scan_command_builders();
     test_le_create_connection_command_builder();
     test_le_start_encryption_command_and_event();

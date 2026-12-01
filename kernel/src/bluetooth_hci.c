@@ -457,6 +457,36 @@ bool nexus_bt_hci_build_le_extended_scan_parameters(
         packet_length);
 }
 
+bool nexus_bt_hci_build_le_extended_scan_parameters_phy_mask(
+    uint8_t own_address_type, uint8_t filter_policy,
+    uint8_t scanning_phys, uint8_t scan_type,
+    uint16_t scan_interval, uint16_t scan_window,
+    uint8_t *packet, size_t packet_capacity, size_t *packet_length) {
+    if (own_address_type > 1U || filter_policy > 1U ||
+        (scanning_phys & 0x05U) == 0U ||
+        (scanning_phys & (uint8_t)~0x05U) != 0U ||
+        scan_type > 1U || scan_interval < 0x0004U ||
+        scan_interval > 0x4000U || scan_window < 0x0004U ||
+        scan_window > scan_interval) return false;
+
+    uint8_t parameters[13U] = {0U};
+    parameters[0] = own_address_type;
+    parameters[1] = filter_policy;
+    parameters[2] = scanning_phys;
+    size_t offset = 3U;
+    for (uint8_t phy = 0U; phy < 3U; ++phy) {
+        if ((scanning_phys & (1U << phy)) == 0U) continue;
+        parameters[offset++] = scan_type;
+        parameters[offset++] = (uint8_t)scan_interval;
+        parameters[offset++] = (uint8_t)(scan_interval >> 8);
+        parameters[offset++] = (uint8_t)scan_window;
+        parameters[offset++] = (uint8_t)(scan_window >> 8);
+    }
+    return nexus_bt_hci_build_command(
+        NEXUS_BT_HCI_OPCODE_LE_SET_EXTENDED_SCAN_PARAMETERS,
+        parameters, offset, packet, packet_capacity, packet_length);
+}
+
 bool nexus_bt_hci_build_le_extended_scan_enable(
     bool enable, bool filter_duplicates,
     uint16_t duration, uint16_t period,
@@ -514,6 +544,53 @@ bool nexus_bt_hci_build_le_extended_create_connection(
         NEXUS_BT_HCI_OPCODE_LE_EXTENDED_CREATE_CONNECTION,
         parameters, sizeof(parameters), packet, packet_capacity,
         packet_length);
+}
+
+bool nexus_bt_hci_build_le_extended_create_connection_phy_mask(
+    uint8_t initiator_filter_policy, uint8_t own_address_type,
+    uint8_t peer_address_type, const uint8_t peer_address[6],
+    uint8_t initiating_phys,
+    uint16_t scan_interval, uint16_t scan_window,
+    uint16_t connection_interval_min, uint16_t connection_interval_max,
+    uint16_t connection_latency, uint16_t supervision_timeout,
+    uint8_t *packet, size_t packet_capacity, size_t *packet_length) {
+    if (initiator_filter_policy > 1U || own_address_type > 1U ||
+        peer_address_type > 3U || peer_address == NULL ||
+        (initiating_phys & 0x05U) == 0U ||
+        (initiating_phys & (uint8_t)~0x05U) != 0U ||
+        scan_interval < 0x0004U || scan_interval > 0x4000U ||
+        scan_window < 0x0004U || scan_window > scan_interval ||
+        connection_interval_min < 0x0006U ||
+        connection_interval_max > 0x0C80U ||
+        connection_interval_min > connection_interval_max ||
+        connection_latency > 0x01F3U ||
+        supervision_timeout < 0x000AU || supervision_timeout > 0x0C80U ||
+        (uint32_t)supervision_timeout * 8U <=
+            ((uint32_t)connection_latency + 1U) *
+            connection_interval_max * 2U) return false;
+
+    uint8_t parameters[42U] = {0U};
+    parameters[0] = initiator_filter_policy;
+    parameters[1] = own_address_type;
+    parameters[2] = peer_address_type;
+    for (size_t i = 0U; i < 6U; ++i) parameters[3U + i] = peer_address[i];
+    parameters[9] = initiating_phys;
+    size_t offset = 10U;
+    for (uint8_t phy = 0U; phy < 3U; ++phy) {
+        if ((initiating_phys & (1U << phy)) == 0U) continue;
+        const uint16_t values[8] = {
+            scan_interval, scan_window, connection_interval_min,
+            connection_interval_max, connection_latency,
+            supervision_timeout, 0U, 0U
+        };
+        for (size_t i = 0U; i < 8U; ++i) {
+            parameters[offset++] = (uint8_t)values[i];
+            parameters[offset++] = (uint8_t)(values[i] >> 8);
+        }
+    }
+    return nexus_bt_hci_build_command(
+        NEXUS_BT_HCI_OPCODE_LE_EXTENDED_CREATE_CONNECTION,
+        parameters, offset, packet, packet_capacity, packet_length);
 }
 
 bool nexus_bt_hci_advertisement_copy_name(

@@ -298,6 +298,11 @@ bool nexus_bt_hci_parse_io_capability_response(
     const struct nexus_bt_hci_event_view *event,
     uint8_t address[6], uint8_t *io_capability,
     uint8_t *oob_data_present, uint8_t *authentication_requirements);
+/* HCI User Confirmation Request carries BD_ADDR and a 6-digit Numeric
+ * Comparison value in a 32-bit little-endian field. */
+bool nexus_bt_hci_parse_user_confirmation_request(
+    const struct nexus_bt_hci_event_view *event,
+    uint8_t address[6], uint32_t *numeric_value);
 bool nexus_bt_hci_parse_link_key_notification(
     const struct nexus_bt_hci_event_view *event,
     uint8_t address[6], uint8_t link_key[16], uint8_t *key_type);

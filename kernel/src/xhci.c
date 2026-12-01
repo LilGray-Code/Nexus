@@ -237,6 +237,10 @@ struct xhci_bluetooth_link {
     bool classic_waiting_ssp;
     bool classic_io_capability_sent;
     bool classic_peer_io_capability_seen;
+    uint8_t classic_peer_io_capability;
+    bool classic_numeric_confirmation_pending;
+    uint32_t classic_numeric_value;
+    uint8_t classic_key_type;
     bool classic_peer_mitm_required;
     bool classic_peer_bonding_required;
     bool classic_peer_oob_present;
@@ -1440,7 +1444,7 @@ static bool xhci_bluetooth_add_link(
         link->classic_auth_request_pending = true;
         link->classic_security_deadline_tick =
             timer_ticks() + XHCI_BT_CLASSIC_PAIRING_TIMEOUT_TICKS;
-        serial_write("USB Bluetooth: BR/EDR connected; starting Just Works SSP (no MITM, no bonding, RAM-only key)\r\n");
+        serial_write("USB Bluetooth: BR/EDR connected; starting DisplayYesNo SSP (Numeric Comparison for MITM requests, Just Works otherwise; no bonding)\r\n");
     }
     return true;
 }
@@ -2180,6 +2184,10 @@ static void xhci_bluetooth_fail_classic_security(
     link->classic_waiting_ssp = false;
     link->classic_io_capability_sent = false;
     link->classic_peer_io_capability_seen = false;
+    link->classic_peer_io_capability = 0U;
+    link->classic_numeric_confirmation_pending = false;
+    link->classic_numeric_value = 0U;
+    link->classic_key_type = 0xFFU;
     link->classic_peer_mitm_required = false;
     link->classic_peer_bonding_required = false;
     link->classic_peer_oob_present = false;
@@ -2287,7 +2295,7 @@ static bool xhci_bluetooth_progress_classic_security(
         if (opcode == NEXUS_BT_HCI_OPCODE_AUTHENTICATION_REQUESTED) {
             link->classic_auth_request_pending = false;
             link->classic_auth_request_sent = true;
-            serial_write("USB Bluetooth: Classic authentication requested; SSP Just Works only, no MITM/bonding\r\n");
+            serial_write("USB Bluetooth: Classic SSP authentication requested; Numeric Comparison when peer requests MITM, Just Works otherwise\r\n");
         } else {
             link->classic_encryption_command_sent = true;
             serial_write("USB Bluetooth: Classic authentication complete; requesting link encryption\r\n");
@@ -2717,12 +2725,15 @@ static bool xhci_bluetooth_process_classic_event(
         struct xhci_bluetooth_classic_key *key =
             xhci_bluetooth_find_classic_key(bluetooth, address);
         bool built = false;
-        if (key != NULL && key->key_type == 4U && link != NULL &&
-            !link->classic_pairing_failed) {
+        if (key != NULL &&
+            (key->key_type == 5U || key->key_type == 8U) &&
+            link != NULL && !link->classic_pairing_failed) {
             built = nexus_bt_hci_build_link_key_request_reply(
                 address, key->key, command, sizeof(command), &length);
             if (built) {
                 link->classic_key_ready = true;
+                link->classic_key_type = key->key_type;
+                link->classic_user_confirmed = true;
                 link->classic_waiting_ssp = false;
                 link->classic_simple_pairing_complete = true;
             }
@@ -2757,7 +2768,7 @@ static bool xhci_bluetooth_process_classic_event(
             xhci_bluetooth_find_classic_link_address(bluetooth, address);
         bool built = link != NULL && !link->classic_pairing_failed &&
             nexus_bt_hci_build_io_capability_request_reply(
-                address, 3U, 0U, 0U, command, sizeof(command), &length);
+                address, 1U, 0U, 0U, command, sizeof(command), &length);
         if (!built) {
             built = nexus_bt_hci_build_io_capability_request_negative_reply(
                 address, XHCI_BT_CLASSIC_PAIRING_REASON_NOT_ALLOWED,
@@ -2787,6 +2798,7 @@ static bool xhci_bluetooth_process_classic_event(
         if (link == NULL) return true;
         (void)io;
         link->classic_peer_io_capability_seen = true;
+        link->classic_peer_io_capability = io;
         link->classic_peer_oob_present = oob != 0U;
         link->classic_peer_mitm_required = (auth & 0x01U) != 0U;
         link->classic_peer_bonding_required = (auth & 0x06U) != 0U;
@@ -2800,14 +2812,31 @@ static bool xhci_bluetooth_process_classic_event(
 
     if (event->event_code == NEXUS_BT_HCI_EVENT_USER_CONFIRMATION_REQUEST) {
         uint8_t address[6] = {0U}, command[24U] = {0U};
+        uint32_t numeric_value = 0U;
         size_t length = 0U;
-        if (!nexus_bt_hci_parse_classic_address_event(event,
-                NEXUS_BT_HCI_EVENT_USER_CONFIRMATION_REQUEST, address)) {
+        if (!nexus_bt_hci_parse_user_confirmation_request(
+                event, address, &numeric_value)) {
             xhci_bluetooth_count_drop(bluetooth);
             return true;
         }
         struct xhci_bluetooth_link *link =
             xhci_bluetooth_find_classic_link_address(bluetooth, address);
+        if (link != NULL && link->classic_peer_mitm_required) {
+            const bool numeric_comparison =
+                link->classic_io_capability_sent &&
+                link->classic_peer_io_capability_seen &&
+                (link->classic_peer_io_capability == 1U ||
+                 link->classic_peer_io_capability == 4U) &&
+                !link->classic_peer_bonding_required &&
+                !link->classic_peer_oob_present &&
+                !link->classic_pairing_failed;
+            if (numeric_comparison) {
+                link->classic_numeric_value = numeric_value;
+                link->classic_numeric_confirmation_pending = true;
+                serial_write("USB Bluetooth: Classic SSP Numeric Comparison awaits desktop approval\r\n");
+                return true;
+            }
+        }
         const bool accept = link != NULL &&
             link->classic_io_capability_sent &&
             link->classic_peer_io_capability_seen &&
@@ -2859,13 +2888,23 @@ static bool xhci_bluetooth_process_classic_event(
         }
         struct xhci_bluetooth_link *link =
             xhci_bluetooth_find_classic_link_address(bluetooth, address);
+        /* HCI Link Key Notification key types: 0x04/0x07 unauthenticated
+         * P-192/P-256; 0x05/0x08 authenticated P-192/P-256. */
+        const bool authenticated_key =
+            key_type == 5U || key_type == 8U;
+        const bool unauthenticated_key =
+            key_type == 4U || key_type == 7U;
+        const bool key_meets_peer_requirement = link != NULL &&
+            (link->classic_peer_mitm_required
+                ? authenticated_key
+                : (authenticated_key || unauthenticated_key));
         const bool acceptable = link != NULL &&
             link->classic_io_capability_sent &&
             link->classic_peer_io_capability_seen &&
-            !link->classic_peer_mitm_required &&
+            link->classic_user_confirmed &&
             !link->classic_peer_bonding_required &&
             !link->classic_peer_oob_present &&
-            key_type == 4U;
+            key_meets_peer_requirement;
         const bool stored = acceptable &&
             xhci_bluetooth_store_classic_key(
                 bluetooth, address, key, key_type);
@@ -2882,8 +2921,11 @@ static bool xhci_bluetooth_process_classic_event(
                 xhci_bluetooth_count_drop(bluetooth);
         } else {
             link->classic_key_ready = true;
+            link->classic_key_type = key_type;
             link->classic_waiting_ssp = true;
-            serial_write("USB Bluetooth: received non-MITM Classic key; kept in volatile RAM only\r\n");
+            serial_write(link->classic_peer_mitm_required
+                ? "USB Bluetooth: authenticated Classic SSP key; volatile session only\r\n"
+                : "USB Bluetooth: non-MITM Classic key; volatile session only\r\n");
         }
         return true;
     }
@@ -2898,9 +2940,19 @@ static bool xhci_bluetooth_process_classic_event(
         struct xhci_bluetooth_link *link =
             xhci_bluetooth_find_classic_link_address(bluetooth, address);
         if (link != NULL) {
+            const bool authenticated_key =
+                link->classic_key_type == 5U ||
+                link->classic_key_type == 8U;
+            const bool unauthenticated_key =
+                link->classic_key_type == 4U ||
+                link->classic_key_type == 7U;
+            const bool key_meets_peer_requirement =
+                link->classic_peer_mitm_required
+                    ? authenticated_key
+                    : (authenticated_key || unauthenticated_key);
             if (status == 0U && link->classic_io_capability_sent &&
                 link->classic_peer_io_capability_seen &&
-                !link->classic_peer_mitm_required &&
+                link->classic_user_confirmed && key_meets_peer_requirement &&
                 !link->classic_peer_bonding_required &&
                 !link->classic_peer_oob_present) {
                 link->classic_simple_pairing_complete = true;
@@ -3091,6 +3143,7 @@ static void xhci_bluetooth_process_event(
             const bool previously_encrypted = link->classic_encrypted;
             const bool security_ready = previously_encrypted ||
                 (link->classic_authenticated && link->classic_key_ready &&
+                 link->classic_user_confirmed &&
                  (!link->classic_waiting_ssp ||
                   link->classic_simple_pairing_complete));
             link->classic_encrypted = status == 0U && enabled &&
@@ -5330,6 +5383,20 @@ bool xhci_bluetooth_get_pairing_request(
                 !link->smp_sc.numeric_confirmation_pending) continue;
             request->connection_handle = link->link.handle;
             request->numeric_value = link->smp_sc.numeric_value;
+            request->low_energy = true;
+            for (size_t k = 0U; k < 6U; ++k)
+                request->peer_address[k] = link->link.peer_address[k];
+            return true;
+        }
+        for (size_t j = 0U; j < XHCI_BT_MAX_CONNECTIONS; ++j) {
+            const struct xhci_bluetooth_link *link =
+                &bluetooth->connections[j];
+            if (!link->active || link->link.low_energy ||
+                !link->classic_numeric_confirmation_pending ||
+                link->classic_pairing_failed) continue;
+            request->connection_handle = link->link.handle;
+            request->numeric_value = link->classic_numeric_value;
+            request->low_energy = false;
             for (size_t k = 0U; k < 6U; ++k)
                 request->peer_address[k] = link->link.peer_address[k];
             return true;
@@ -5347,7 +5414,29 @@ bool xhci_bluetooth_confirm_pairing(
         if (!bluetooth->active) continue;
         struct xhci_bluetooth_link *link =
             xhci_bluetooth_find_link(bluetooth, connection_handle);
-        if (link == NULL || !link->link.low_energy ||
+        if (link == NULL) continue;
+        if (!link->link.low_energy &&
+            link->classic_numeric_confirmation_pending &&
+            !link->classic_pairing_failed) {
+            uint8_t classic_command[24U] = {0U};
+            size_t classic_length = 0U;
+            if (!nexus_bt_hci_build_user_confirmation_reply(
+                    link->link.peer_address, accept, classic_command,
+                    sizeof(classic_command), &classic_length) ||
+                !xhci_bluetooth_send_classic_command_for_link(
+                    &controller, bluetooth, link,
+                    classic_command, classic_length)) return false;
+            link->classic_numeric_confirmation_pending = false;
+            if (accept) {
+                link->classic_user_confirmed = true;
+                serial_write("USB Bluetooth: Classic Numeric Comparison accepted; awaiting authenticated SSP key and encryption\r\n");
+            } else {
+                xhci_bluetooth_fail_classic_security(bluetooth, link);
+                serial_write("USB Bluetooth: Classic Numeric Comparison rejected; HIDP input remains disabled\r\n");
+            }
+            return true;
+        }
+        if (!link->link.low_energy ||
             link->security_mode != XHCI_BT_SECURITY_SECURE_CONNECTIONS ||
             link->smp_tx_pending ||
             link->smp_sc.state !=

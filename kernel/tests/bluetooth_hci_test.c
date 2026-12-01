@@ -28,6 +28,42 @@ static void test_acl_framing(void) {
 }
 
 
+static void test_classic_numeric_confirmation_request_parser(void) {
+    const uint8_t parameters[] = {
+        0x10U,0x20U,0x30U,0x40U,0x50U,0x60U,
+        0x40U,0xE2U,0x01U,0x00U
+    };
+    const struct nexus_bt_hci_event_view event = {
+        .event_code = NEXUS_BT_HCI_EVENT_USER_CONFIRMATION_REQUEST,
+        .parameters = parameters,
+        .parameter_length = sizeof(parameters)
+    };
+    uint8_t address[6] = {0U};
+    uint32_t value = 0U;
+    assert(nexus_bt_hci_parse_user_confirmation_request(
+        &event,address,&value));
+    assert(value == 123456U);
+    assert(address[0] == 0x10U && address[5] == 0x60U);
+
+    const uint8_t invalid_value[] = {
+        1U,2U,3U,4U,5U,6U,0x40U,0x42U,0x0FU,0x00U
+    };
+    const struct nexus_bt_hci_event_view invalid = {
+        .event_code = NEXUS_BT_HCI_EVENT_USER_CONFIRMATION_REQUEST,
+        .parameters = invalid_value,
+        .parameter_length = sizeof(invalid_value)
+    };
+    assert(!nexus_bt_hci_parse_user_confirmation_request(
+        &invalid,address,&value));
+    const struct nexus_bt_hci_event_view truncated = {
+        .event_code = NEXUS_BT_HCI_EVENT_USER_CONFIRMATION_REQUEST,
+        .parameters = parameters,
+        .parameter_length = sizeof(parameters)-1U
+    };
+    assert(!nexus_bt_hci_parse_user_confirmation_request(
+        &truncated,address,&value));
+}
+
 static void test_classic_ssp_event_parsers_and_command_builders(void) {
     uint8_t packet[64] = {0U};
     size_t length = 0U;
@@ -983,6 +1019,7 @@ int main(void) {
     test_acl_framing();
     test_classic_connection_and_disconnect();
     test_classic_ssp_event_parsers_and_command_builders();
+    test_classic_numeric_confirmation_request_parser();
     test_classic_inquiry_parser_and_commands();
     test_le_connection();
     test_le_scan_command_builders();

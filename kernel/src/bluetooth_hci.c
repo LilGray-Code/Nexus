@@ -914,6 +914,23 @@ bool nexus_bt_hci_parse_io_capability_response(
     return true;
 }
 
+bool nexus_bt_hci_parse_user_confirmation_request(
+    const struct nexus_bt_hci_event_view *event,
+    uint8_t address[6], uint32_t *numeric_value) {
+    if (event == NULL || address == NULL || numeric_value == NULL ||
+        event->parameters == NULL ||
+        event->event_code != NEXUS_BT_HCI_EVENT_USER_CONFIRMATION_REQUEST ||
+        event->parameter_length != 10U) return false;
+    const uint32_t value = (uint32_t)event->parameters[6U] |
+        ((uint32_t)event->parameters[7U] << 8) |
+        ((uint32_t)event->parameters[8U] << 16) |
+        ((uint32_t)event->parameters[9U] << 24);
+    if (value >= 1000000U) return false;
+    for (size_t i = 0U; i < 6U; ++i) address[i] = event->parameters[i];
+    *numeric_value = value;
+    return true;
+}
+
 bool nexus_bt_hci_parse_link_key_notification(
     const struct nexus_bt_hci_event_view *event,
     uint8_t address[6], uint8_t link_key[16], uint8_t *key_type) {

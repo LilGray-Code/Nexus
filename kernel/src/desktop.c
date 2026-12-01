@@ -202,7 +202,9 @@ static void desktop_bluetooth_draw(uint64_t x, uint64_t y) {
 
     if (pairing_pending) {
         graphics_draw_text(x, y + 54U,
-            "SECURE PAIRING - COMPARE THE SAME SIX DIGITS",
+            pairing.low_energy
+                ? "BLE SECURE PAIRING - COMPARE BOTH SIX-DIGIT CODES"
+                : "CLASSIC SSP - COMPARE BOTH SIX-DIGIT CODES",
             1U, 239U, 247U, 255U);
         char code[7];
         uint32_t number = pairing.numeric_value % 1000000U;
@@ -336,7 +338,7 @@ static void desktop_bluetooth_draw(uint64_t x, uint64_t y) {
         1U, 231U, 183U, 127U);
     graphics_draw_text(x, classic_y + 78U +
         (uint64_t)desktop_bt_classic_device_count * 29U,
-        "CLASSIC JUST WORKS ONLY; NO MITM / NO SAVED LINK KEYS.",
+        "CLASSIC: NUMERIC COMPARISON FOR MITM; NO SAVED LINK KEYS.",
         1U, 231U, 183U, 127U);
 }
 
@@ -7719,16 +7721,18 @@ void desktop_handle_input(const struct nexus_input_event *event) {
                     if (relative_x < 104U) {
                         if (xhci_bluetooth_confirm_pairing(
                                 pairing.connection_handle, true))
-                            desktop_bt_status_message =
-                                "Numeric Comparison accepted; waiting for encrypted link.";
+                            desktop_bt_status_message = pairing.low_energy
+                                ? "BLE Numeric Comparison accepted; waiting for encryption."
+                                : "Classic Numeric Comparison accepted; waiting for authenticated encryption.";
                         else
                             desktop_bt_status_message =
                                 "Pairing request expired or could not be accepted.";
                     } else if (relative_x >= 120U && relative_x < 224U) {
                         if (xhci_bluetooth_confirm_pairing(
                                 pairing.connection_handle, false))
-                            desktop_bt_status_message =
-                                "Pairing rejected; wireless HID input remains disabled.";
+                            desktop_bt_status_message = pairing.low_energy
+                                ? "BLE pairing rejected; wireless HID input remains disabled."
+                                : "Classic pairing rejected; wireless HID input remains disabled.";
                         else
                             desktop_bt_status_message =
                                 "Pairing request expired or could not be rejected.";

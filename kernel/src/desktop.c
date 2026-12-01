@@ -173,6 +173,9 @@ static void desktop_bluetooth_draw(uint64_t x, uint64_t y) {
     struct nexus_bt_runtime_status status = {0};
     (void)xhci_bluetooth_get_status(&status);
     desktop_bluetooth_refresh_cache();
+    struct nexus_bt_pairing_request pairing = {0};
+    const bool pairing_pending =
+        xhci_bluetooth_get_pairing_request(&pairing);
 
     graphics_draw_text(x, y, "BLUETOOTH LE", 1U, 142U, 174U, 199U);
     char summary[96] = "ADAPTERS ";
@@ -196,6 +199,35 @@ static void desktop_bluetooth_draw(uint64_t x, uint64_t y) {
     desktop_settings_draw_button(x + 360U, y - 4U, 128U, 27U,
         status.ready_adapters != 0U ? "SCAN BLE" : "NO ADAPTER",
         status.ready_adapters != 0U);
+
+    if (pairing_pending) {
+        graphics_draw_text(x, y + 54U,
+            "SECURE PAIRING - COMPARE THE SAME SIX DIGITS",
+            1U, 239U, 247U, 255U);
+        char code[7];
+        uint32_t number = pairing.numeric_value % 1000000U;
+        uint32_t divisor = 100000U;
+        for (size_t i = 0U; i < 6U; ++i) {
+            code[i] = (char)('0' + (number / divisor) % 10U);
+            divisor /= 10U;
+        }
+        code[6] = '\0';
+        graphics_draw_text(x + 150U, y + 78U, code, 2U,
+                           255U, 255U, 255U);
+        graphics_draw_text(x, y + 103U,
+            "ACCEPT ONLY IF BOTH DEVICES SHOW THIS NUMBER.",
+            1U, 231U, 183U, 127U);
+        desktop_settings_draw_button(x + 260U, y + 112U,
+            104U, 27U, "MATCH", true);
+        desktop_settings_draw_button(x + 380U, y + 112U,
+            104U, 27U, "REJECT", true);
+        graphics_draw_text(x, y + 148U,
+            "NO INPUT IS ENABLED UNTIL YOU CONFIRM THE MATCH.",
+            1U, 171U, 191U, 211U);
+        graphics_draw_text(x, y + 172U, desktop_bt_status_message,
+                           1U, 108U, 216U, 229U);
+        return;
+    }
 
     for (uint8_t i = 0U; i < desktop_bt_device_count; ++i) {
         const uint64_t row_y = y + 54U + (uint64_t)i * 31U;
@@ -235,7 +267,7 @@ static void desktop_bluetooth_draw(uint64_t x, uint64_t y) {
                            1U, 231U, 183U, 127U);
     }
     graphics_draw_text(x, y + 54U + (uint64_t)desktop_bt_device_count * 31U,
-        "INPUT REQUIRES ENCRYPTION: JUST WORKS ONLY; NO MITM / SAVED BONDS",
+        "BLE: NUMERIC COMPARISON FOR MITM-REQUIRING PEERS; NO SAVED BONDS",
         1U, 231U, 183U, 127U);
     graphics_draw_text(x, y + 78U + (uint64_t)desktop_bt_device_count * 31U,
         "BLE HOGP INPUT; CLASSIC HIDP ONLY ON ENCRYPTED BR/EDR LINKS",
@@ -7679,7 +7711,29 @@ void desktop_handle_input(const struct nexus_input_event *event) {
                     }
                 }
             } else if (settings_page == SETTINGS_NETWORK) {
-                if (wifi_available() &&
+                struct nexus_bt_pairing_request pairing = {0};
+                if (xhci_bluetooth_get_pairing_request(&pairing) &&
+                    py >= content_y + 390U && py < content_y + 417U &&
+                    px >= sx + 260U && px < sx + 484U) {
+                    const uint64_t relative_x = px - (sx + 260U);
+                    if (relative_x < 104U) {
+                        if (xhci_bluetooth_confirm_pairing(
+                                pairing.connection_handle, true))
+                            desktop_bt_status_message =
+                                "Numeric Comparison accepted; waiting for encrypted link.";
+                        else
+                            desktop_bt_status_message =
+                                "Pairing request expired or could not be accepted.";
+                    } else if (relative_x >= 120U && relative_x < 224U) {
+                        if (xhci_bluetooth_confirm_pairing(
+                                pairing.connection_handle, false))
+                            desktop_bt_status_message =
+                                "Pairing rejected; wireless HID input remains disabled.";
+                        else
+                            desktop_bt_status_message =
+                                "Pairing request expired or could not be rejected.";
+                    }
+                } else if (wifi_available() &&
                     py >= content_y + 190U && py < content_y + 222U &&
                     px >= sx && px < sx + 136U) {
                     (void)wifi_scan();

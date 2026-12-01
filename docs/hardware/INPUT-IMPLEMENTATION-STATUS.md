@@ -304,7 +304,7 @@ Do not claim that every keyboard, mouse, receiver, hub, motherboard, Bluetooth r
 - Added an OS scan-resume control that requests passive scanning only when a USB HCI adapter is initialized and is not in the middle of a connection attempt.
 - Added bounded parsing of complete/short local-name AD structures, with printable output, truncation handling and malformed-field rejection.
 - The desktop Network Settings view now displays Bluetooth adapter/scan/link/HOGP state, a rolling list of discovered LE devices with advertised name/address/RSSI, and a Connect action for each visible device.
-- The UI also discloses that this build only offers NoInputNoOutput Just Works security, has no MITM/passkey/OOB flow or saved bonds, and does not yet support classic HIDP input.
+- Historical UI state at this point was NoInputNoOutput Just Works without MITM/passkey/OOB approval; this is superseded by the December 1 Numeric Comparison implementation below. Persistent bonds remain unsupported.
 - This is a discovery/device-selection surface, not a persistent device manager, saved-bond list or pairing-approval workflow.
 
 
@@ -319,7 +319,7 @@ Do not claim that every keyboard, mouse, receiver, hub, motherboard, Bluetooth r
 
 - BLE HID service discovery may inspect public GATT metadata before encryption, but the xHCI HOGP runtime now starts LE Secure Connections (or the existing same-exchange legacy fallback only when the peer declines SC) before writing an input-report CCCD.
 - ATT Handle Value Notifications/Indications are rejected for input while the link is not encrypted, including unexpected early notifications from a peripheral that fails to enforce its attribute permissions. Keyboard/mouse reports are delivered to the shared input queue only after the HCI Encryption Change event confirms encryption.
-- This policy currently uses NoInputNoOutput Just Works. It provides link encryption but not MITM protection or persistent bonding. The OS still needs a trusted passkey/numeric-comparison/OOB UI and protected bond storage before claiming authenticated pairing. Physical radio interoperability testing remains required.
+- Historical policy at this point was NoInputNoOutput Just Works only. It provided link encryption but not MITM protection or persistent bonding; see the December 1 Numeric Comparison update below. Passkey/OOB and protected bond storage remain absent. Physical radio interoperability testing remains required.
 
 
 ### Desktop Bluetooth settings update

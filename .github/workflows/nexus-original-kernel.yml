@@ -130,7 +130,7 @@ jobs:
             -o /tmp/nexus-bluetooth-smp-test
           /tmp/nexus-bluetooth-smp-test
 
-      - name: Test BLE Secure Connections f4 f5 f6 Core 6.3 vectors
+      - name: Test BLE Secure Connections f4 f5 f6 g2 Core 6.3 vectors
         run: |
           cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
             -Ikernel/src kernel/src/aes_ccm.c kernel/src/bluetooth_sc.c \
@@ -138,7 +138,7 @@ jobs:
             -o /tmp/nexus-bluetooth-sc-test
           /tmp/nexus-bluetooth-sc-test
 
-      - name: Test BLE Secure Connections SMP exchange and DHKey checks
+      - name: Test BLE Secure Connections Just Works and Numeric Comparison SMP gates
         run: |
           cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
             -Ikernel/src kernel/src/aes_ccm.c kernel/src/bluetooth_sc.c \

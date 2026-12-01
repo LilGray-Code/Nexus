@@ -19,6 +19,11 @@ bool nexus_bt_sc_f5(
     const uint8_t address_peripheral[7],
     uint8_t mac_key[16], uint8_t ltk[16]);
 
+bool nexus_bt_sc_g2(
+    const uint8_t u[32], const uint8_t v[32],
+    const uint8_t x[16], const uint8_t y[16],
+    uint32_t *numeric_value);
+
 bool nexus_bt_sc_f6(
     const uint8_t mac_key[16],
     const uint8_t nonce_initiator[16],

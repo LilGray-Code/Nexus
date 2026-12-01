@@ -1623,19 +1623,20 @@ static void xhci_bluetooth_process_l2cap(
         l2cap.payload_length == 0U) return;
 
     if (l2cap.channel_id == NEXUS_BT_SMP_CID) {
-        /* A peer Security Request is the signal to start LE security. With
-         * no passkey/OOB/Numeric Comparison UI, MITM is refused rather than
-         * downgraded to unauthenticated input. */
+        /* A peer Security Request starts LE security. The DisplayYesNo
+         * Secure Connections flow permits Numeric Comparison when MITM is
+         * requested and both IO capabilities allow it; unsupported passkey
+         * and OOB requirements remain fail-closed. */
         if (l2cap.payload[0] == 0x0BU) {
             if (l2cap.payload_length != 2U) {
                 xhci_bluetooth_count_drop(bluetooth);
                 return;
             }
-            if ((l2cap.payload[1] & 0x04U) != 0U) {
-                xhci_bluetooth_fail_pairing(link,
-                    NEXUS_BT_SMP_REASON_AUTHENTICATION_REQUIREMENTS);
-                return;
-            }
+            /* DisplayYesNo supports Numeric Comparison when the peer asks
+             * for MITM. NoInputNoOutput peers that do not request MITM still
+             * negotiate encrypted Just Works. Unsupported passkey/OOB or
+             * incompatible IO combinations are rejected by the SMP state
+             * machine before HID input is enabled. */
             if (link->security_mode == XHCI_BT_SECURITY_NONE) {
                 if (!xhci_bluetooth_begin_secure_connections(
                         &bluetooth->hci_host, link))
@@ -1812,7 +1813,7 @@ static bool xhci_bluetooth_begin_secure_connections(
     link->security_deadline_tick =
         timer_ticks() + XHCI_BT_SMP_PAIRING_TIMEOUT_TICKS;
     link->hogp.awaiting_response = false;
-    serial_write("USB Bluetooth: beginning LE Secure Connections; NoInputNoOutput, no MITM/bonding\r\n");
+    serial_write("USB Bluetooth: beginning LE Secure Connections; DisplayYesNo, no bonding; Numeric Comparison when requested\r\n");
     return true;
 }
 
@@ -3015,7 +3016,7 @@ static void xhci_bluetooth_process_event(
             peer_address[i + 1U] = target->link.peer_address[i];
         }
         peer_address[0] = target->link.peer_address_type;
-        valid = valid && nexus_bt_smp_sc_start(
+        valid = valid && nexus_bt_smp_sc_start_display_yes_no(
             &target->smp_sc, local_address, peer_address, public_key,
             request, sizeof(request), &request_length);
         volatile uint8_t *wipe_public = public_key;
@@ -5309,6 +5310,76 @@ bool xhci_bluetooth_get_status(struct nexus_bt_runtime_status *status) {
         }
     }
     return true;
+}
+
+bool xhci_bluetooth_get_pairing_request(
+    struct nexus_bt_pairing_request *request) {
+    if (request == NULL || !controller.initialized) return false;
+    *request = (struct nexus_bt_pairing_request){0};
+    for (size_t i = 0U; i < XHCI_MAX_BLUETOOTH; ++i) {
+        const struct xhci_bluetooth_device *bluetooth =
+            &controller.bluetooths[i];
+        if (!bluetooth->active) continue;
+        for (size_t j = 0U; j < XHCI_BT_MAX_CONNECTIONS; ++j) {
+            const struct xhci_bluetooth_link *link =
+                &bluetooth->connections[j];
+            if (!link->active || !link->link.low_energy ||
+                link->security_mode != XHCI_BT_SECURITY_SECURE_CONNECTIONS ||
+                link->smp_sc.state !=
+                    NEXUS_BT_SMP_SC_WAIT_NUMERIC_CONFIRMATION ||
+                !link->smp_sc.numeric_confirmation_pending) continue;
+            request->connection_handle = link->link.handle;
+            request->numeric_value = link->smp_sc.numeric_value;
+            for (size_t k = 0U; k < 6U; ++k)
+                request->peer_address[k] = link->link.peer_address[k];
+            return true;
+        }
+    }
+    return false;
+}
+
+bool xhci_bluetooth_confirm_pairing(
+    uint16_t connection_handle, bool accept) {
+    if (!controller.initialized || connection_handle == 0U ||
+        connection_handle > 0x0FFFU) return false;
+    for (size_t i = 0U; i < XHCI_MAX_BLUETOOTH; ++i) {
+        struct xhci_bluetooth_device *bluetooth = &controller.bluetooths[i];
+        if (!bluetooth->active) continue;
+        struct xhci_bluetooth_link *link =
+            xhci_bluetooth_find_link(bluetooth, connection_handle);
+        if (link == NULL || !link->link.low_energy ||
+            link->security_mode != XHCI_BT_SECURITY_SECURE_CONNECTIONS ||
+            link->smp_tx_pending ||
+            link->smp_sc.state !=
+                NEXUS_BT_SMP_SC_WAIT_NUMERIC_CONFIRMATION ||
+            !link->smp_sc.numeric_confirmation_pending) continue;
+
+        uint8_t response[17U] = {0U};
+        size_t response_length = 0U;
+        bool start_encryption = false;
+        if (!nexus_bt_smp_sc_confirm_numeric(
+                &link->smp_sc, accept, response, sizeof(response),
+                &response_length, &start_encryption)) return false;
+        if (response_length != 0U &&
+            !xhci_bluetooth_queue_smp_response(
+                link, response, response_length)) {
+            xhci_bluetooth_fail_pairing(
+                link, NEXUS_BT_SMP_REASON_BUSY);
+            return false;
+        }
+        if (start_encryption) {
+            link->start_encryption_pending = true;
+            serial_write("USB Bluetooth: Numeric Comparison accepted; completing encrypted pairing\r\n");
+        } else {
+            link->security_deadline_tick = 0U;
+            link->hogp.state = NEXUS_BT_HOGP_FAILED;
+            link->hogp.awaiting_response = false;
+            xhci_bluetooth_release_link_input(link);
+            serial_write("USB Bluetooth: Numeric Comparison rejected; input remains disabled\r\n");
+        }
+        return true;
+    }
+    return false;
 }
 
 bool xhci_bluetooth_start_scan(void) {

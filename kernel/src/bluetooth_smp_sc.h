@@ -46,8 +46,11 @@ struct nexus_bt_smp_sc_session {
     uint8_t failure_reason;
 };
 
-/* Secure Connections NoInputNoOutput, no-MITM, no-bonding initiator. Addresses
- * are 7-octet SMP values (address type followed by six address octets). */
+/* Secure Connections initiator. start() retains the NoInputNoOutput Just
+ * Works policy. start_display_yes_no() advertises DisplayYesNo without
+ * requiring MITM; if the peer requests MITM and its IO capabilities are also
+ * Numeric-Comparison-capable, handle_pdu() pauses for confirm_numeric().
+ * Both flows are non-bonding and use 7-octet SMP addresses. */
 bool nexus_bt_smp_sc_start(
     struct nexus_bt_smp_sc_session *session,
     const uint8_t local_address[7], const uint8_t peer_address[7],

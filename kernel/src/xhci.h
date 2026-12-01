@@ -8,6 +8,12 @@
 struct nexus_bt_hci_advertisement;
 struct nexus_bt_hci_classic_device;
 
+struct nexus_bt_pairing_request {
+    uint16_t connection_handle;
+    uint32_t numeric_value;
+    uint8_t peer_address[6];
+};
+
 struct nexus_bt_runtime_status {
     uint8_t adapter_count;
     uint8_t ready_adapters;
@@ -32,11 +38,15 @@ struct nexus_pci_device;
  *
  * Before enabling an input-report CCCD, the adapter requires LE encryption.
  * It attempts Secure Connections with the controller P-256/DHKey engine and
- * f4/f5/f6 transcript verification; a peer that explicitly declines SC can
- * continue only that same exchange using non-bonding legacy Just Works.
- * BLE NoInputNoOutput is encrypted but not MITM authenticated and is not
- * persistently bonded. Classic BR/EDR supports NoInputNoOutput SSP Just Works
- * only: peer MITM, bonding and OOB requirements are refused, and the
+ * f4/f5/f6/g2 transcript verification. DisplayYesNo Secure Connections
+ * Numeric Comparison is supported when the peer requests MITM and both IO
+ * capabilities are compatible; the desktop requires explicit user approval
+ * of the six-digit code before the DHKey Check and encryption are completed.
+ * Ordinary peers can still use non-bonding Just Works. Legacy fallback is
+ * allowed only when the peer explicitly declines SC and does not request MITM.
+ * Passkey and OOB pairing and persistent bond storage are not implemented.
+ * Classic BR/EDR still supports NoInputNoOutput SSP Just Works only: peer
+ * MITM, bonding and OOB requirements are refused, and the
  * unauthenticated-combination link key is retained only in volatile adapter
  * RAM and wiped at teardown/failure. There is no passkey/OOB/numeric UI or
  * persistent link-key store. EHCI/OHCI/UHCI are not complete input drivers. */
@@ -69,6 +79,12 @@ bool xhci_bluetooth_connect_le_advertisement(
     const struct nexus_bt_hci_advertisement *advertisement);
 bool xhci_bluetooth_start_scan(void);
 bool xhci_bluetooth_get_status(struct nexus_bt_runtime_status *status);
+/* Pending LE Secure Connections Numeric Comparison. The OS must explicitly
+ * accept only when the six-digit value also matches the peripheral display. */
+bool xhci_bluetooth_get_pairing_request(
+    struct nexus_bt_pairing_request *request);
+bool xhci_bluetooth_confirm_pairing(
+    uint16_t connection_handle, bool accept);
 
 /* Classic BR/EDR discovery is independent of passive LE scan. New links
  * attempt non-bonding NoInputNoOutput SSP Just Works. Peer MITM, bonding,

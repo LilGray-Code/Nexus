@@ -115,3 +115,32 @@ bool nexus_bt_sc_f6(
     secure_clear(message, sizeof(message));
     return result;
 }
+
+
+bool nexus_bt_sc_g2(
+    const uint8_t u[32], const uint8_t v[32],
+    const uint8_t x[16], const uint8_t y[16],
+    uint32_t *numeric_value) {
+    if (u == NULL || v == NULL || x == NULL || y == NULL ||
+        numeric_value == NULL) return false;
+    uint8_t message[80U];
+    uint8_t mac[16U] = {0U};
+    for (size_t i = 0U; i < 32U; ++i) {
+        message[i] = u[i];
+        message[32U + i] = v[i];
+    }
+    for (size_t i = 0U; i < 16U; ++i)
+        message[64U + i] = y[i];
+    const bool ok = nexus_aes128_cmac(x, message, sizeof(message), mac);
+    if (ok) {
+        const uint32_t least_significant = 
+            ((uint32_t)mac[12U] << 24) |
+            ((uint32_t)mac[13U] << 16) |
+            ((uint32_t)mac[14U] << 8) |
+            (uint32_t)mac[15U];
+        *numeric_value = least_significant % 1000000U;
+    }
+    secure_clear(message, sizeof(message));
+    secure_clear(mac, sizeof(mac));
+    return ok;
+}

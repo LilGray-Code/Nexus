@@ -110,7 +110,8 @@ bool nexus_bt_hci_build_create_connection(
     size_t *packet_length);
 
 #define NEXUS_BT_HCI_LEGACY_MAX_ADV_DATA 31U
-#define NEXUS_BT_HCI_MAX_ADV_DATA 229U
+#define NEXUS_BT_HCI_MAX_ADV_DATA 512U
+#define NEXUS_BT_HCI_EXTENDED_ADV_FRAGMENT_MAX 229U
 #define NEXUS_BT_HCI_MAX_ADV_REPORTS 25U
 
 struct nexus_bt_hci_advertisement {
@@ -128,9 +129,38 @@ struct nexus_bt_hci_advertisement {
     uint8_t direct_address_type;
     uint8_t direct_address[6];
     uint8_t data_status;
-    uint8_t data_length;
+    uint16_t data_length;
     uint8_t data[NEXUS_BT_HCI_MAX_ADV_DATA];
 };
+
+#define NEXUS_BT_HCI_ADV_REASSEMBLY_SLOTS 8U
+#define NEXUS_BT_HCI_ADV_REASSEMBLY_TIMEOUT_TICKS 500U
+
+struct nexus_bt_hci_adv_reassembly_slot {
+    bool active;
+    uint64_t last_update_ticks;
+    struct nexus_bt_hci_advertisement advertisement;
+};
+
+struct nexus_bt_hci_adv_reassembler {
+    struct nexus_bt_hci_adv_reassembly_slot
+        slots[NEXUS_BT_HCI_ADV_REASSEMBLY_SLOTS];
+};
+
+enum nexus_bt_hci_adv_reassembly_result {
+    NEXUS_BT_HCI_ADV_REJECTED = 0U,
+    NEXUS_BT_HCI_ADV_PENDING = 1U,
+    NEXUS_BT_HCI_ADV_COMPLETE = 2U
+};
+
+void nexus_bt_hci_adv_reassembler_reset(
+    struct nexus_bt_hci_adv_reassembler *reassembler);
+enum nexus_bt_hci_adv_reassembly_result
+nexus_bt_hci_adv_reassembler_feed(
+    struct nexus_bt_hci_adv_reassembler *reassembler,
+    const struct nexus_bt_hci_advertisement *fragment,
+    uint64_t now_ticks,
+    struct nexus_bt_hci_advertisement *completed);
 
 #define NEXUS_BT_ACL_MAX_L2CAP_PDU 1024U
 

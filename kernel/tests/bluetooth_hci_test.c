@@ -556,6 +556,111 @@ static void test_le_extended_advertising_parser(void) {
         &bad,&report,1U,&count));
 }
 
+static void test_extended_advertising_fragment_reassembly(void) {
+    struct nexus_bt_hci_adv_reassembler reassembler = {0};
+    struct nexus_bt_hci_advertisement first = {
+        .extended = true,
+        .connectable = true,
+        .event_type = 0x0021U, /* connectable; more data */
+        .address_type = 1U,
+        .address = {1U,2U,3U,4U,5U,6U},
+        .primary_phy = 1U,
+        .secondary_phy = 2U,
+        .advertising_sid = 7U,
+        .tx_power = -4,
+        .rssi = -40,
+        .data_status = 1U,
+        .data_length = 3U,
+        .data = {0x02U,0x01U,0x06U}
+    };
+    struct nexus_bt_hci_advertisement second = first;
+    second.event_type = 0x0001U; /* final data fragment */
+    second.data_status = 0U;
+    second.data_length = 4U;
+    second.data[0] = 0x03U;
+    second.data[1] = 0x03U;
+    second.data[2] = 0x0FU;
+    second.data[3] = 0x18U;
+
+    struct nexus_bt_hci_advertisement completed = {0};
+    assert(nexus_bt_hci_adv_reassembler_feed(
+        &reassembler,&first,10U,&completed) == NEXUS_BT_HCI_ADV_PENDING);
+    assert(nexus_bt_hci_adv_reassembler_feed(
+        &reassembler,&second,11U,&completed) == NEXUS_BT_HCI_ADV_COMPLETE);
+    assert(!reassembler.slots[0].active);
+    assert(completed.data_status == 0U);
+    assert(completed.data_length == 7U);
+    assert(completed.data[0] == 0x02U && completed.data[2] == 0x06U);
+    assert(completed.data[3] == 0x03U && completed.data[6] == 0x18U);
+    assert(completed.connectable && completed.address[5] == 6U);
+
+    /* Simultaneous advertising sets must not share fragments. */
+    struct nexus_bt_hci_advertisement a = first, b = first;
+    b.address[0] = 9U;
+    assert(nexus_bt_hci_adv_reassembler_feed(
+        &reassembler,&a,20U,&completed) == NEXUS_BT_HCI_ADV_PENDING);
+    assert(nexus_bt_hci_adv_reassembler_feed(
+        &reassembler,&b,21U,&completed) == NEXUS_BT_HCI_ADV_PENDING);
+    b.data_status = 0U;
+    b.event_type = 0x0001U;
+    b.data_length = 1U;
+    b.data[0] = 0x99U;
+    assert(nexus_bt_hci_adv_reassembler_feed(
+        &reassembler,&b,22U,&completed) == NEXUS_BT_HCI_ADV_COMPLETE);
+    assert(completed.address[0] == 9U && completed.data_length == 4U);
+    a.data_status = 0U;
+    a.event_type = 0x0001U;
+    a.data_length = 1U;
+    a.data[0] = 0x88U;
+    assert(nexus_bt_hci_adv_reassembler_feed(
+        &reassembler,&a,23U,&completed) == NEXUS_BT_HCI_ADV_COMPLETE);
+    assert(completed.address[0] == 1U && completed.data_length == 4U);
+
+    /* Truncated reports clear the matching partial sequence. */
+    assert(nexus_bt_hci_adv_reassembler_feed(
+        &reassembler,&first,30U,&completed) == NEXUS_BT_HCI_ADV_PENDING);
+    struct nexus_bt_hci_advertisement truncated = first;
+    truncated.data_status = 2U;
+    assert(nexus_bt_hci_adv_reassembler_feed(
+        &reassembler,&truncated,31U,&completed) == NEXUS_BT_HCI_ADV_REJECTED);
+    assert(reassembler.slots[0].active == false);
+
+    /* A gap past the timeout retires stale partial state. */
+    assert(nexus_bt_hci_adv_reassembler_feed(
+        &reassembler,&first,100U,&completed) == NEXUS_BT_HCI_ADV_PENDING);
+    second.address[0] = 1U;
+    second.data_status = 0U;
+    assert(nexus_bt_hci_adv_reassembler_feed(
+        &reassembler,&second,
+        100U + NEXUS_BT_HCI_ADV_REASSEMBLY_TIMEOUT_TICKS + 1U,
+        &completed) == NEXUS_BT_HCI_ADV_COMPLETE);
+    assert(completed.data_length == 4U);
+}
+
+static void test_extended_advertising_reassembly_overflow(void) {
+    struct nexus_bt_hci_adv_reassembler reassembler = {0};
+    struct nexus_bt_hci_advertisement fragment = {
+        .extended = true, .connectable = true,
+        .event_type = 0x0021U, .address_type = 0U,
+        .address = {1U,2U,3U,4U,5U,6U},
+        .primary_phy = 1U, .advertising_sid = 2U,
+        .data_status = 1U,
+        .data_length = NEXUS_BT_HCI_EXTENDED_ADV_FRAGMENT_MAX
+    };
+    for (size_t i = 0U; i < fragment.data_length; ++i)
+        fragment.data[i] = (uint8_t)i;
+    struct nexus_bt_hci_advertisement completed = {0};
+    assert(nexus_bt_hci_adv_reassembler_feed(
+        &reassembler,&fragment,1U,&completed) == NEXUS_BT_HCI_ADV_PENDING);
+    assert(nexus_bt_hci_adv_reassembler_feed(
+        &reassembler,&fragment,2U,&completed) == NEXUS_BT_HCI_ADV_PENDING);
+    fragment.data_length = 55U;
+    fragment.data_status = 0U;
+    assert(nexus_bt_hci_adv_reassembler_feed(
+        &reassembler,&fragment,3U,&completed) == NEXUS_BT_HCI_ADV_REJECTED);
+    assert(reassembler.slots[0].active == false);
+}
+
 static void test_le_extended_scan_command_builders(void) {
     uint8_t packet[32] = {0U};
     size_t length = 0U;
@@ -842,6 +947,8 @@ int main(void) {
     test_le_connection();
     test_le_scan_command_builders();
     test_le_extended_advertising_parser();
+    test_extended_advertising_fragment_reassembly();
+    test_extended_advertising_reassembly_overflow();
     test_le_extended_scan_command_builders();
     test_le_create_connection_command_builder();
     test_le_start_encryption_command_and_event();

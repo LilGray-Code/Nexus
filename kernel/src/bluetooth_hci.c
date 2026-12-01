@@ -209,32 +209,42 @@ bool nexus_bt_hci_parse_le_advertising_reports(
     const uint8_t count = event->parameters[1U];
     if (count == 0U || count > NEXUS_BT_HCI_MAX_ADV_REPORTS ||
         count > report_capacity) return false;
-    struct nexus_bt_hci_advertisement parsed[
-        NEXUS_BT_HCI_MAX_ADV_REPORTS] = {0};
     size_t offset = 2U;
     for (uint8_t i = 0U; i < count; ++i) {
-        if (offset + 9U > event->parameter_length) return false;
+        if (offset + 9U > event->parameter_length) {
+            *report_count = 0U;
+            return false;
+        }
+        struct nexus_bt_hci_advertisement *report = &reports[i];
+        *report = (struct nexus_bt_hci_advertisement){0};
         const uint8_t event_type = event->parameters[offset++];
         const uint8_t address_type = event->parameters[offset++];
-        if (event_type > 4U || address_type > 1U) return false;
-        parsed[i].extended = false;
-        parsed[i].event_type = event_type;
-        parsed[i].connectable = event_type <= 1U;
-        parsed[i].address_type = address_type;
+        if (event_type > 4U || address_type > 1U) {
+            *report_count = 0U;
+            return false;
+        }
+        report->extended = false;
+        report->event_type = event_type;
+        report->connectable = event_type <= 1U;
+        report->address_type = address_type;
         for (size_t j = 0U; j < 6U; ++j)
-            parsed[i].address[j] = event->parameters[offset++];
+            report->address[j] = event->parameters[offset++];
         const uint8_t data_length = event->parameters[offset++];
         if (data_length > NEXUS_BT_HCI_LEGACY_MAX_ADV_DATA ||
-            offset + data_length + 1U > event->parameter_length)
+            offset + data_length + 1U > event->parameter_length) {
+            *report_count = 0U;
             return false;
-        parsed[i].data_length = data_length;
+        }
+        report->data_length = data_length;
         for (uint8_t j = 0U; j < data_length; ++j)
-            parsed[i].data[j] = event->parameters[offset++];
-        parsed[i].rssi = (int8_t)event->parameters[offset++];
-        parsed[i].tx_power = 127;
+            report->data[j] = event->parameters[offset++];
+        report->rssi = (int8_t)event->parameters[offset++];
+        report->tx_power = 127;
     }
-    if (offset != event->parameter_length) return false;
-    for (uint8_t i = 0U; i < count; ++i) reports[i] = parsed[i];
+    if (offset != event->parameter_length) {
+        *report_count = 0U;
+        return false;
+    }
     *report_count = count;
     return true;
 }
@@ -254,20 +264,30 @@ bool nexus_bt_hci_parse_le_extended_advertising_reports(
     const uint8_t count = event->parameters[1U];
     if (count == 0U || count > NEXUS_BT_HCI_MAX_ADV_REPORTS ||
         count > report_capacity) return false;
-    struct nexus_bt_hci_advertisement parsed[
-        NEXUS_BT_HCI_MAX_ADV_REPORTS] = {0};
     size_t offset = 2U;
     for (uint8_t i = 0U; i < count; ++i) {
-        if (event->parameter_length - offset < 24U) return false;
-        struct nexus_bt_hci_advertisement *report = &parsed[i];
+        if (offset > event->parameter_length ||
+            event->parameter_length - offset < 24U) {
+            *report_count = 0U;
+            return false;
+        }
+        struct nexus_bt_hci_advertisement *report = &reports[i];
+        *report = (struct nexus_bt_hci_advertisement){0};
         report->extended = true;
         report->event_type = (uint16_t)(
             event->parameters[offset] |
             ((uint16_t)event->parameters[offset + 1U] << 8));
         offset += 2U;
-        if ((report->event_type & 0xFF80U) != 0U) return false;
+        if ((report->event_type & 0xFF80U) != 0U) {
+            *report_count = 0U;
+            return false;
+        }
         report->connectable = (report->event_type & 0x0001U) != 0U;
         report->data_status = (uint8_t)((report->event_type >> 5) & 0x03U);
+        if (report->data_status > 2U) {
+            *report_count = 0U;
+            return false;
+        }
         report->address_type = event->parameters[offset++];
         if (report->address_type > 3U &&
             report->address_type != 0xFFU) return false;
@@ -288,23 +308,134 @@ bool nexus_bt_hci_parse_le_extended_advertising_reports(
         for (size_t j = 0U; j < 6U; ++j)
             report->direct_address[j] = event->parameters[offset++];
         report->data_length = event->parameters[offset++];
-        if (report->data_length > NEXUS_BT_HCI_MAX_ADV_DATA ||
-            report->data_length > event->parameter_length - offset)
+        if (report->data_length > NEXUS_BT_HCI_EXTENDED_ADV_FRAGMENT_MAX ||
+            report->data_length > event->parameter_length - offset) {
+            *report_count = 0U;
             return false;
+        }
         for (uint8_t j = 0U; j < report->data_length; ++j)
             report->data[j] = event->parameters[offset++];
-        if (report->primary_phy != 1U && report->primary_phy != 3U)
-            return false;
-        if (report->secondary_phy > 3U ||
+        if ((report->primary_phy != 1U && report->primary_phy != 3U) ||
+            report->secondary_phy > 3U ||
             (report->advertising_sid > 0x0FU &&
              report->advertising_sid != 0xFFU) ||
             (report->periodic_interval != 0U &&
-             report->periodic_interval < 0x0006U)) return false;
+             report->periodic_interval < 0x0006U)) {
+            *report_count = 0U;
+            return false;
+        }
     }
-    if (offset != event->parameter_length) return false;
-    for (uint8_t i = 0U; i < count; ++i) reports[i] = parsed[i];
+    if (offset != event->parameter_length) {
+        *report_count = 0U;
+        return false;
+    }
     *report_count = count;
     return true;
+}
+
+static bool nexus_bt_hci_adv_same_set(
+    const struct nexus_bt_hci_advertisement *a,
+    const struct nexus_bt_hci_advertisement *b) {
+    if (a == NULL || b == NULL || !a->extended || !b->extended ||
+        a->address_type != b->address_type ||
+        a->advertising_sid != b->advertising_sid ||
+        (a->event_type & (uint16_t)~0x0060U) !=
+            (b->event_type & (uint16_t)~0x0060U)) return false;
+    if (a->primary_phy != b->primary_phy ||
+        a->secondary_phy != b->secondary_phy ||
+        a->direct_address_type != b->direct_address_type) return false;
+    for (size_t i = 0U; i < 6U; ++i) {
+        if (a->address[i] != b->address[i] ||
+            a->direct_address[i] != b->direct_address[i]) return false;
+    }
+    return true;
+}
+
+void nexus_bt_hci_adv_reassembler_reset(
+    struct nexus_bt_hci_adv_reassembler *reassembler) {
+    if (reassembler == NULL) return;
+    *reassembler = (struct nexus_bt_hci_adv_reassembler){0};
+}
+
+enum nexus_bt_hci_adv_reassembly_result
+nexus_bt_hci_adv_reassembler_feed(
+    struct nexus_bt_hci_adv_reassembler *reassembler,
+    const struct nexus_bt_hci_advertisement *fragment,
+    uint64_t now_ticks,
+    struct nexus_bt_hci_advertisement *completed) {
+    if (reassembler == NULL || fragment == NULL || completed == NULL ||
+        fragment->data_length > NEXUS_BT_HCI_EXTENDED_ADV_FRAGMENT_MAX ||
+        fragment->data_length > NEXUS_BT_HCI_MAX_ADV_DATA ||
+        (fragment->extended && fragment->data_status > 2U))
+        return NEXUS_BT_HCI_ADV_REJECTED;
+
+    if (!fragment->extended || fragment->data_status == 0U) {
+        if (!fragment->extended) {
+            if (completed != NULL) *completed = *fragment;
+            return NEXUS_BT_HCI_ADV_COMPLETE;
+        }
+    }
+
+    struct nexus_bt_hci_adv_reassembly_slot *match = NULL;
+    struct nexus_bt_hci_adv_reassembly_slot *free_slot = NULL;
+    for (size_t i = 0U; i < NEXUS_BT_HCI_ADV_REASSEMBLY_SLOTS; ++i) {
+        struct nexus_bt_hci_adv_reassembly_slot *slot =
+            &reassembler->slots[i];
+        if (slot->active &&
+            now_ticks - slot->last_update_ticks >
+                NEXUS_BT_HCI_ADV_REASSEMBLY_TIMEOUT_TICKS) {
+            *slot = (struct nexus_bt_hci_adv_reassembly_slot){0};
+        }
+        if (slot->active &&
+            nexus_bt_hci_adv_same_set(&slot->advertisement, fragment))
+            match = slot;
+        else if (!slot->active && free_slot == NULL)
+            free_slot = slot;
+    }
+
+    if (fragment->data_status == 2U) {
+        if (match != NULL)
+            *match = (struct nexus_bt_hci_adv_reassembly_slot){0};
+        return NEXUS_BT_HCI_ADV_REJECTED;
+    }
+
+    if (match == NULL) {
+        if (fragment->data_status == 0U) {
+            if (completed != NULL) *completed = *fragment;
+            return NEXUS_BT_HCI_ADV_COMPLETE;
+        }
+        if (free_slot != NULL) match = free_slot;
+        else return NEXUS_BT_HCI_ADV_REJECTED;
+        *match = (struct nexus_bt_hci_adv_reassembly_slot){
+            .active = true,
+            .advertisement = *fragment
+        };
+    } else {
+        if ((size_t)match->advertisement.data_length + fragment->data_length >
+            NEXUS_BT_HCI_MAX_ADV_DATA) {
+            *match = (struct nexus_bt_hci_adv_reassembly_slot){0};
+            return NEXUS_BT_HCI_ADV_REJECTED;
+        }
+        for (uint16_t i = 0U; i < fragment->data_length; ++i)
+            match->advertisement.data[
+                match->advertisement.data_length + i] = fragment->data[i];
+        match->advertisement.data_length = (uint16_t)(
+            match->advertisement.data_length + fragment->data_length);
+        match->advertisement.rssi = fragment->rssi;
+        match->advertisement.tx_power = fragment->tx_power;
+    }
+    match->last_update_ticks = now_ticks;
+    match->advertisement.data_status = fragment->data_status;
+
+    if (fragment->data_status == 1U)
+        return NEXUS_BT_HCI_ADV_PENDING;
+
+    if (completed != NULL) {
+        *completed = match->advertisement;
+        completed->data_status = 0U;
+    }
+    *match = (struct nexus_bt_hci_adv_reassembly_slot){0};
+    return NEXUS_BT_HCI_ADV_COMPLETE;
 }
 
 bool nexus_bt_hci_build_le_extended_scan_parameters(

@@ -271,6 +271,8 @@ struct xhci_bluetooth_pdu {
     uint8_t bytes[NEXUS_BT_ACL_MAX_L2CAP_PDU];
 };
 
+struct xhci_bluetooth_device {
+
 enum xhci_bluetooth_scan_state {
     XHCI_BT_SCAN_DISABLED = 0U,
     XHCI_BT_SCAN_EVENT_MASK_PENDING,
@@ -341,6 +343,7 @@ struct xhci_bluetooth_device {
     struct xhci_bluetooth_link connections[XHCI_BT_MAX_CONNECTIONS];
     struct xhci_bluetooth_pdu receive_queue[XHCI_BT_PDU_QUEUE_DEPTH];
     struct nexus_bt_hci_advertisement advertisements[XHCI_BT_ADV_QUEUE_DEPTH];
+    struct nexus_bt_hci_adv_reassembler adv_reassembler;
     uint8_t queue_head;
     uint8_t queue_tail;
     uint8_t advertisement_head;
@@ -3193,8 +3196,8 @@ static void xhci_bluetooth_process_event(
     if (event.event_code == NEXUS_BT_HCI_EVENT_LE_META &&
         event.parameter_length >= 2U &&
         event.parameters[0] == NEXUS_BT_HCI_LE_EXTENDED_ADVERTISING_REPORT) {
-        struct nexus_bt_hci_advertisement reports[
-            NEXUS_BT_HCI_MAX_ADV_REPORTS] = {0};
+        static struct nexus_bt_hci_advertisement reports[
+            NEXUS_BT_HCI_MAX_ADV_REPORTS];
         size_t report_count = 0U;
         if (!nexus_bt_hci_parse_le_extended_advertising_reports(
                 &event, reports, NEXUS_BT_HCI_MAX_ADV_REPORTS,
@@ -3202,17 +3205,26 @@ static void xhci_bluetooth_process_event(
             xhci_bluetooth_count_drop(bluetooth);
             return;
         }
-        for (size_t i = 0U; i < report_count; ++i)
-            if (reports[i].data_status == 0U)
-                xhci_bluetooth_queue_advertisement(bluetooth, &reports[i]);
+        const uint64_t now = timer_ticks();
+        for (size_t i = 0U; i < report_count; ++i) {
+            struct nexus_bt_hci_advertisement completed = {0};
+            const enum nexus_bt_hci_adv_reassembly_result result =
+                nexus_bt_hci_adv_reassembler_feed(
+                    &bluetooth->adv_reassembler, &reports[i], now,
+                    &completed);
+            if (result == NEXUS_BT_HCI_ADV_COMPLETE)
+                xhci_bluetooth_queue_advertisement(bluetooth, &completed);
+            else if (result == NEXUS_BT_HCI_ADV_REJECTED)
+                xhci_bluetooth_count_drop(bluetooth);
+        }
         return;
     }
 
     if (event.event_code == NEXUS_BT_HCI_EVENT_LE_META &&
         event.parameter_length >= 2U &&
         event.parameters[0] == NEXUS_BT_HCI_LE_ADVERTISING_REPORT) {
-        struct nexus_bt_hci_advertisement reports[
-            NEXUS_BT_HCI_MAX_ADV_REPORTS] = {0};
+        static struct nexus_bt_hci_advertisement reports[
+            NEXUS_BT_HCI_MAX_ADV_REPORTS];
         size_t report_count = 0U;
         if (!nexus_bt_hci_parse_le_advertising_reports(
                 &event, reports, NEXUS_BT_HCI_MAX_ADV_REPORTS,

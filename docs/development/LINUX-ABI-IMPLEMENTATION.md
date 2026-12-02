@@ -43,9 +43,10 @@ This telemetry path is part of the **Nexus native ABI**, not a Linux syscall:
 - Native SDK `nexus_frame_present()` (Nexus syscall ID 16) marks the end of an application's rendered frame and flushes the active VirtIO-GPU surface when that path is enabled.
 - `game <ID>` arms a per-game session, associates it with the spawned process ID, and records timer interrupts only when the interrupted context was running in ring 3.
 - The timer calibrates invariant TSC over PIT interrupts. When calibrated, frame-present timestamps are measured in nanoseconds. If the machine only has the 100 Hz PIT fallback, present events are counted but FPS/frame-time values are not fabricated.
-- After a game exits, `gameperf` shows frame count, average FPS and frame time, and a bounded CPU-busy estimate from 100 Hz user-mode timer samples.
+- The native SDK also exposes `nexus_app_get_game_telemetry()` (Nexus syscall ID 17). While a game is running, the kernel returns a versioned snapshot only to the process whose PID owns the session. It includes present count, frame count, average FPS/frame time, and coarse CPU time/utilization where measured.
+- The bundled Breakout game polls that API and displays live FPS and CPU utilization in its HUD. The shell's `gameperf` command still shows the full report after the synchronous game process exits.
 
-GPU busy time, VRAM use, input-to-present latency, and per-thread CPU accounting are **not measured yet**. The shell runner is synchronous, so the shell can display the report only after the app returns; this is not yet an in-game overlay or a multitasking live dashboard.
+GPU busy time, VRAM use, input-to-present latency, per-thread CPU accounting, and a general system-wide live overlay are **not measured or implemented yet**. The current CPU estimate comes from 100 Hz user-mode timer samples; frame timing requires calibrated invariant TSC. A process cannot query another process's active telemetry.
 
 ## Verification
 

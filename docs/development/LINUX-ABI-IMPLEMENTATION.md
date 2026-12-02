@@ -16,7 +16,7 @@ The assembly entry saves the Linux syscall register frame, switches from the use
 | `pread64(17)` | Bounded read-only VFS read at an explicit offset; preserves the shared sequential file offset and returns partial chunks |
 | `readv(19)`, `writev(20)` | Up to 16 vectors; reads use 4 KiB chunks and stdout/stderr writes use 128-byte chunks with partial-progress returns |
 | `write(1)` | stdout/stderr only; bounded 128-byte partial writes |
-| `openat(257)` | `AT_FDCWD`, root-level leaf names, `O_RDONLY`, optional `O_CLOEXEC`, mode zero |
+| `openat(257)` | `AT_FDCWD`, root-level leaf names, `O_RDONLY`, optional `O_CLOEXEC`; `O_DIRECTORY` is supported for `.` (current directory) only. Directory-relative and nested directory opens are not implemented |
 | `close(3)` | Existing per-foreground-process read-only file descriptors |
 | `dup(32)`, `dup2(33)`, `dup3(292)` | Bounded descriptor duplication; aliases share the same VFS open-file description and file offset. `dup3` supports only `O_CLOEXEC`; file descriptors are limited to 3–10 |
 | `fcntl(72)` | `F_GETFD`, `F_SETFD`, read-only `F_GETFL`, `F_SETFL` no-op, `F_DUPFD`, and `F_DUPFD_CLOEXEC`; duplicates share a single VFS file offset |
@@ -33,6 +33,7 @@ The assembly entry saves the Linux syscall register frame, switches from the use
 | `getcwd(79)` | Current VFS directory path, returned as a NUL-terminated string; path buffer is limited by the current VFS path bound |
 | `access(21)` | Leaf-name existence and `R_OK` checks in the current directory; write/execute checks return `EACCES` |
 | `newfstatat(262)` | `AT_FDCWD`, flags 0, regular-file leaf names only; fills the x86-64 Linux stat layout |
+| `getdents64(217)` | Iterates `.`, `..`, and the current VFS directory entries through a directory descriptor; `dup` aliases share the enumeration cursor. Opening nested directories and independent per-process cwd are not supported |
 | `statx(332)` | `AT_FDCWD`, flags 0, regular-file leaf names; returns type/mode/link count/UID/GID/inode/size/blocks in the 256-byte Linux layout. Time, device, mount and other unavailable metadata bits are not set |
 | `getpid(39)` | Returns the currently running Nexus process ID |
 | `gettid(186)` | Returns the process ID as its sole thread ID in the current single-thread-per-process model |

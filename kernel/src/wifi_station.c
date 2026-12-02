@@ -83,11 +83,6 @@ static uint16_t read_be16(const uint8_t *bytes) {
     return (uint16_t)(((uint16_t)bytes[0] << 8) | bytes[1]);
 }
 
-static void write_be16(uint8_t *bytes, uint16_t value) {
-    bytes[0] = (uint8_t)(value >> 8);
-    bytes[1] = (uint8_t)value;
-}
-
 static void write_management_header(uint8_t *frame, uint8_t frame_control,
                                     const uint8_t destination[6],
                                     const uint8_t source[6],
@@ -157,12 +152,21 @@ static bool build_association_request(
     uint8_t *frame, size_t capacity, size_t *frame_length) {
     const bool protected_network =
         station->network.security == NEXUS_WIFI_SECURITY_WPA2_PSK;
+    const bool channel_14 =
+        station->network.band == NEXUS_WIFI_BAND_2GHZ &&
+        station->network.channel == 14U;
+    static const uint8_t legacy_80211b_rates[4] = {
+        0x82U, 0x84U, 0x8BU, 0x96U
+    };
+    const size_t rates_length = channel_14
+        ? sizeof(legacy_80211b_rates) : sizeof(supported_rates);
+    const size_t extended_length = channel_14 ? 0U : sizeof(extended_rates);
     const size_t rsn_length = protected_network
         ? sizeof(wpa2_ccmp_psk_rsn_ie) : 0U;
     const size_t required = NEXUS_WIFI_STATION_MAC_HEADER_BYTES + 4U +
         2U + station->network.ssid_length +
-        2U + sizeof(supported_rates) +
-        2U + sizeof(extended_rates) + rsn_length;
+        2U + rates_length + (extended_length != 0U ? 2U + extended_length : 0U) +
+        rsn_length;
     if (frame == NULL || frame_length == NULL || capacity < required)
         return false;
 
@@ -182,14 +186,17 @@ static bool build_association_request(
     offset += station->network.ssid_length;
 
     frame[offset++] = WIFI_IE_SUPPORTED_RATES;
-    frame[offset++] = (uint8_t)sizeof(supported_rates);
-    copy_bytes(frame + offset, supported_rates, sizeof(supported_rates));
-    offset += sizeof(supported_rates);
+    frame[offset++] = (uint8_t)rates_length;
+    copy_bytes(frame + offset,
+        channel_14 ? legacy_80211b_rates : supported_rates, rates_length);
+    offset += rates_length;
 
-    frame[offset++] = WIFI_IE_EXTENDED_RATES;
-    frame[offset++] = (uint8_t)sizeof(extended_rates);
-    copy_bytes(frame + offset, extended_rates, sizeof(extended_rates));
-    offset += sizeof(extended_rates);
+    if (extended_length != 0U) {
+        frame[offset++] = WIFI_IE_EXTENDED_RATES;
+        frame[offset++] = (uint8_t)extended_length;
+        copy_bytes(frame + offset, extended_rates, extended_length);
+        offset += extended_length;
+    }
 
     if (protected_network) {
         copy_bytes(frame + offset, wpa2_ccmp_psk_rsn_ie, rsn_length);

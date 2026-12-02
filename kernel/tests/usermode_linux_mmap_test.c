@@ -174,6 +174,48 @@ static void test_shared_open_file_descriptions_and_fcntl(void) {
            -NEXUS_EBADF);
 }
 
+static void test_statx_returns_only_known_vfs_metadata(void) {
+    char name[] = TEST_FILE_NAME;
+    struct {
+        uint32_t mask, block_size;
+        uint64_t attributes;
+        uint32_t link_count, user_id, group_id;
+        uint16_t mode, reserved0;
+        uint64_t inode, size, blocks, attributes_mask;
+        uint8_t timestamps_and_tail[256U - 64U];
+    } value;
+    memset(&value, 0xA5, sizeof(value));
+
+    assert(usermode_sys_statx((uint64_t)(int64_t)-100,
+        (uint64_t)(uintptr_t)name, 0U, 0xFFFU,
+        (uint64_t)(uintptr_t)&value) == 0);
+    assert(value.mask == 0x71FU);
+    assert(value.block_size == 4096U);
+    assert(value.link_count == 1U && value.user_id == 0U &&
+           value.group_id == 0U);
+    assert(value.mode == 0100444U);
+    assert(value.inode != 0U);
+    assert(value.size == TEST_FILE_SIZE);
+    assert(value.blocks == (TEST_FILE_SIZE + 511U) / 512U);
+    assert(value.attributes_mask == 0U);
+
+    /* Timestamp fields are zero and their availability bits are clear. */
+    const uint32_t timestamp_mask =
+        0x20U | 0x40U | 0x80U | 0x800U;
+    assert((value.mask & timestamp_mask) == 0U);
+    const uint8_t *bytes = (const uint8_t *)&value;
+    for (size_t i = 64U; i < sizeof(value); ++i)
+        assert(bytes[i] == 0U);
+
+    assert(usermode_sys_statx(3U, (uint64_t)(uintptr_t)name,
+        0U, 0x7FFU, (uint64_t)(uintptr_t)&value) == -NEXUS_EINVAL);
+    assert(usermode_sys_statx((uint64_t)(int64_t)-100,
+        (uint64_t)(uintptr_t)name, 0x100U, 0x7FFU,
+        (uint64_t)(uintptr_t)&value) == -NEXUS_EINVAL);
+    assert(usermode_sys_statx((uint64_t)(int64_t)-100,
+        (uint64_t)(uintptr_t)name, 0U, 0x80000000U,
+        (uint64_t)(uintptr_t)&value) == -NEXUS_EINVAL);
+}
 static void test_pread64_and_readv_preserve_expected_offsets(void) {
     const int64_t descriptor = open_test_descriptor();
     assert(descriptor == 3);
@@ -316,6 +358,7 @@ int main(void) {
     fill_test_file();
     test_eager_private_file_mapping_and_offset_preservation();
     test_shared_open_file_descriptions_and_fcntl();
+    test_statx_returns_only_known_vfs_metadata();
     test_pread64_and_readv_preserve_expected_offsets();
     test_writev_emits_vectors_in_order();
     test_dup_dup2_and_dup3_share_open_file_description();

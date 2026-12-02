@@ -169,6 +169,31 @@ bool nexus_gaming_runtime_get_active(char *game_id, size_t game_id_capacity,
     return true;
 }
 
+bool nexus_gaming_runtime_get_live_report(
+    uint32_t caller_pid, uint64_t now_ns,
+    struct nexus_gaming_perf_report *report,
+    uint64_t *present_events) {
+    if (caller_pid == 0U || report == NULL ||
+        active_runtime.state != RUNTIME_RUNNING ||
+        active_runtime.pid != caller_pid ||
+        now_ns < active_runtime.session.start_ns)
+        return false;
+
+    struct nexus_gaming_perf_session snapshot = active_runtime.session;
+    snapshot.end_ns = now_ns;
+    snapshot.finished = true;
+    snapshot.crashed = false;
+    snapshot.cpu_busy_total_ns = active_runtime.cpu_busy_ns;
+    if (active_runtime.present_events != 0U)
+        snapshot.measured_sources |= NEXUS_GAMING_PERF_SAMPLE_FRAME;
+    if (active_runtime.cpu_busy_ns != 0U)
+        snapshot.measured_sources |= NEXUS_GAMING_PERF_SAMPLE_CPU;
+
+    if (present_events != NULL)
+        *present_events = active_runtime.present_events;
+    return nexus_gaming_perf_report(&snapshot, report);
+}
+
 bool nexus_gaming_runtime_get_last_report(
     char *game_id, size_t game_id_capacity,
     struct nexus_gaming_perf_report *report) {

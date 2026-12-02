@@ -28,6 +28,7 @@ required_symbols = {
     "nexus_game_library_launch",
     "nexus_gaming_perf_report",
     "virtio_gpu_3d_readback_rgba8",
+    "nexus_virgl_encode_triangle_red",
 }
 missing_symbols = sorted(required_symbols - release["REQUIRED_KERNEL_SYMBOLS"])
 assert not missing_symbols, f"gaming symbols missing from release checks: {missing_symbols}"
@@ -41,6 +42,8 @@ gpu_header = (ROOT / "kernel" / "src" / "virtio_gpu.h").read_text(encoding="utf-
 assert "VIRTIO_GPU_CMD_TRANSFER_FROM_HOST_3D" in gpu
 assert "virtio_gpu_3d_readback_rgba8" in gpu
 assert "render_readback_verified" in gpu_header
+assert "gpu_virgl_triangle_readback_test" in gpu
+assert "nexus_virgl_encode_triangle_red" in (ROOT / "kernel" / "src" / "virgl_protocol.c").read_text(encoding="utf-8")
 
 desktop = (ROOT / "kernel" / "src" / "desktop.c").read_text(encoding="utf-8")
 library = (ROOT / "kernel" / "src" / "game_library.c").read_text(encoding="utf-8")

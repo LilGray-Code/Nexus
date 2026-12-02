@@ -10,6 +10,7 @@
 #define WIFI_FLAG_TO_DS 0x01U
 #define WIFI_FLAG_FROM_DS 0x02U
 #define WIFI_FLAG_PROTECTED 0x40U
+#define WIFI_FC_QOS_DATA 0x88U
 #define WIFI_IE_SSID 0U
 #define WIFI_IE_SUPPORTED_RATES 1U
 #define WIFI_IE_RSN 48U
@@ -45,6 +46,11 @@ static const uint8_t wpa2_ccmp_psk_rsn_ie[22] = {
     0x00U, 0x0FU, 0xACU, 0x02U,
     0x00U, 0x00U
 };
+
+static void secure_zero(void *memory, size_t length) {
+    volatile uint8_t *bytes = (volatile uint8_t *)memory;
+    for (size_t i = 0U; i < length; ++i) bytes[i] = 0U;
+}
 
 static void copy_bytes(uint8_t *destination, const uint8_t *source,
                        size_t length) {
@@ -126,6 +132,9 @@ bool nexus_wifi_station_init(
     copy_bytes(station->station_mac, station_mac, 6U);
     station->ops = *ops;
     station->ops_context = ops_context;
+    station->next_packet_number = 1U;
+    nexus_wpa2_ccmp_replay_reset(&station->pairwise_replay);
+    nexus_wpa2_ccmp_replay_reset(&station->group_replay);
     return true;
 }
 
@@ -290,11 +299,34 @@ bool nexus_wifi_station_handle_management(
     return false;
 }
 
+bool nexus_wifi_station_install_ccmp128_keys(
+    struct nexus_wifi_station *station,
+    const uint8_t pairwise_tk[16],
+    const uint8_t group_tk[16],
+    uint8_t gtk_info) {
+    if (station == NULL || pairwise_tk == NULL || group_tk == NULL ||
+        station->state != NEXUS_WIFI_STATION_ASSOCIATED ||
+        station->network.security != NEXUS_WIFI_SECURITY_WPA2_PSK)
+        return false;
+
+    secure_zero(station->pairwise_tk, sizeof(station->pairwise_tk));
+    secure_zero(station->group_tk, sizeof(station->group_tk));
+    copy_bytes(station->pairwise_tk, pairwise_tk, sizeof(station->pairwise_tk));
+    copy_bytes(station->group_tk, group_tk, sizeof(station->group_tk));
+    station->group_key_id = (uint8_t)(gtk_info & 0x03U);
+    station->next_packet_number = 1U;
+    nexus_wpa2_ccmp_replay_reset(&station->pairwise_replay);
+    nexus_wpa2_ccmp_replay_reset(&station->group_replay);
+    station->ccmp_keys_installed = true;
+    return true;
+}
+
 bool nexus_wifi_station_report_wpa2_complete(
     struct nexus_wifi_station *station) {
     if (station == NULL ||
         station->state != NEXUS_WIFI_STATION_ASSOCIATED ||
-        station->network.security != NEXUS_WIFI_SECURITY_WPA2_PSK)
+        station->network.security != NEXUS_WIFI_SECURITY_WPA2_PSK ||
+        !station->ccmp_keys_installed)
         return false;
     station->state = NEXUS_WIFI_STATION_CONNECTED;
     return true;
@@ -373,10 +405,202 @@ bool nexus_wifi_station_parse_eapol_frame(
     return true;
 }
 
+static void write_data_header(
+    struct nexus_wifi_station *station,
+    uint8_t frame[NEXUS_WIFI_STATION_MAC_HEADER_BYTES],
+    const uint8_t destination[6]) {
+    frame[0] = WIFI_FC_DATA;
+    frame[1] = WIFI_FLAG_TO_DS;
+    write_le16(frame + 2U, 0U);
+    copy_bytes(frame + 4U, station->network.bssid, 6U);
+    copy_bytes(frame + 10U, station->station_mac, 6U);
+    copy_bytes(frame + 16U, destination, 6U);
+    write_le16(frame + 22U,
+        (uint16_t)((station->transmit_sequence & 0x0FFFU) << 4));
+}
+
+bool nexus_wifi_station_build_ethernet_mpdu(
+    struct nexus_wifi_station *station,
+    const uint8_t *ethernet, size_t ethernet_length,
+    uint8_t *output, size_t output_capacity, size_t *output_length) {
+    if (output_length != NULL) *output_length = 0U;
+    if (station == NULL || ethernet == NULL || ethernet_length < 14U ||
+        ethernet_length > NEXUS_WIFI_STATION_ETHERNET_MAX_BYTES ||
+        output == NULL || output_length == NULL ||
+        station->state != NEXUS_WIFI_STATION_CONNECTED ||
+        !bytes_equal(ethernet + 6U, station->station_mac, 6U))
+        return false;
+
+    const size_t llc_payload_length = NEXUS_WIFI_STATION_LLC_BYTES +
+                                     ethernet_length - 14U;
+    uint8_t llc_payload[NEXUS_WIFI_STATION_ETHERNET_MAX_BYTES];
+    copy_bytes(llc_payload, llc_snap_eapol, 6U);
+    llc_payload[6] = ethernet[12];
+    llc_payload[7] = ethernet[13];
+    copy_bytes(llc_payload + 8U, ethernet + 14U, ethernet_length - 14U);
+
+    uint8_t mac_header[NEXUS_WIFI_STATION_MAC_HEADER_BYTES];
+    write_data_header(station, mac_header, ethernet);
+    const uint16_t next_sequence =
+        (uint16_t)((station->transmit_sequence + 1U) & 0x0FFFU);
+
+    if (station->network.security == NEXUS_WIFI_SECURITY_OPEN) {
+        const size_t required = sizeof(mac_header) + llc_payload_length;
+        if (output_capacity < required) {
+            secure_zero(llc_payload, sizeof(llc_payload));
+            return false;
+        }
+        copy_bytes(output, mac_header, sizeof(mac_header));
+        copy_bytes(output + sizeof(mac_header), llc_payload,
+                   llc_payload_length);
+        *output_length = required;
+    } else if (station->network.security == NEXUS_WIFI_SECURITY_WPA2_PSK &&
+               station->ccmp_keys_installed) {
+        if (station->next_packet_number == 0U ||
+            station->next_packet_number >
+                NEXUS_WPA2_CCMP_MAX_PACKET_NUMBER ||
+            !nexus_wpa2_ccmp_protect_frame(
+                station->pairwise_tk, 0U, station->next_packet_number,
+                mac_header, sizeof(mac_header),
+                llc_payload, llc_payload_length,
+                output, output_capacity, output_length)) {
+            secure_zero(llc_payload, sizeof(llc_payload));
+            return false;
+        }
+        ++station->next_packet_number;
+    } else {
+        secure_zero(llc_payload, sizeof(llc_payload));
+        return false;
+    }
+
+    station->transmit_sequence = next_sequence;
+    secure_zero(llc_payload, sizeof(llc_payload));
+    return true;
+}
+
+static bool valid_from_ds_data_header(
+    const struct nexus_wifi_station *station,
+    const uint8_t *frame, size_t frame_length,
+    size_t *header_length) {
+    if (frame_length < NEXUS_WIFI_STATION_MAC_HEADER_BYTES ||
+        (frame[1] & 0x03U) != WIFI_FLAG_FROM_DS ||
+        (frame[1] & 0x80U) != 0U ||
+        !bytes_equal(frame + 10U, station->network.bssid, 6U) ||
+        !valid_unicast_mac(frame + 16U))
+        return false;
+
+    if ((frame[0] & 0xFCU) == WIFI_FC_DATA) {
+        *header_length = NEXUS_WIFI_STATION_MAC_HEADER_BYTES;
+    } else if ((frame[0] & 0xFCU) == WIFI_FC_QOS_DATA) {
+        if (frame_length < NEXUS_WIFI_STATION_MAC_HEADER_BYTES + 2U)
+            return false;
+        *header_length = NEXUS_WIFI_STATION_MAC_HEADER_BYTES + 2U;
+    } else {
+        return false;
+    }
+
+    const bool group_destination = (frame[4] & 1U) != 0U;
+    if (!group_destination &&
+        !bytes_equal(frame + 4U, station->station_mac, 6U))
+        return false;
+    return frame_length >= *header_length;
+}
+
+bool nexus_wifi_station_parse_ethernet_mpdu(
+    struct nexus_wifi_station *station,
+    const uint8_t *frame, size_t frame_length,
+    uint8_t *ethernet, size_t ethernet_capacity,
+    size_t *ethernet_length) {
+    if (ethernet_length != NULL) *ethernet_length = 0U;
+    if (station == NULL || frame == NULL || ethernet == NULL ||
+        ethernet_length == NULL ||
+        station->state != NEXUS_WIFI_STATION_CONNECTED)
+        return false;
+
+    size_t header_length = 0U;
+    if (!valid_from_ds_data_header(
+            station, frame, frame_length, &header_length)) return false;
+
+    const uint8_t *plain_frame = frame;
+    size_t plain_length = frame_length;
+    uint8_t decrypted[NEXUS_WIFI_STATION_ETHERNET_MAX_BYTES + 64U];
+    bool decrypted_valid = false;
+
+    if ((frame[1] & WIFI_FLAG_PROTECTED) != 0U) {
+        if (station->network.security != NEXUS_WIFI_SECURITY_WPA2_PSK ||
+            !station->ccmp_keys_installed ||
+            frame_length < header_length + NEXUS_WPA2_CCMP_HEADER_BYTES)
+            return false;
+
+        uint8_t key_id = 0U;
+        uint64_t packet_number = 0U;
+        if (!nexus_wpa2_ccmp_header_decode(
+                frame + header_length, &key_id, &packet_number))
+            return false;
+
+        const bool group_destination = (frame[4] & 1U) != 0U;
+        const uint8_t *key = station->pairwise_tk;
+        uint8_t expected_key_id = 0U;
+        struct nexus_wifi_ccmp_replay_state *replay =
+            &station->pairwise_replay;
+        if (group_destination) {
+            key = station->group_tk;
+            expected_key_id = station->group_key_id;
+            replay = &station->group_replay;
+        }
+        if (key_id != expected_key_id ||
+            !nexus_wpa2_ccmp_unprotect_frame(
+                key, expected_key_id, replay,
+                frame, frame_length, header_length,
+                decrypted, sizeof(decrypted), &plain_length))
+            return false;
+        plain_frame = decrypted;
+        decrypted_valid = true;
+    } else if (station->network.security != NEXUS_WIFI_SECURITY_OPEN) {
+        /* WPA2 data after M1-M4 must never silently downgrade to plaintext. */
+        return false;
+    }
+
+    const uint8_t *llc = plain_frame + header_length;
+    const size_t llc_payload_length = plain_length - header_length;
+    if (llc_payload_length < NEXUS_WIFI_STATION_LLC_BYTES ||
+        !bytes_equal(llc, llc_snap_eapol, 6U) ||
+        read_be16(llc + 6U) == WIFI_EAPOL_ETHERTYPE) {
+        if (decrypted_valid) secure_zero(decrypted, sizeof(decrypted));
+        return false;
+    }
+
+    const size_t payload_length =
+        llc_payload_length - NEXUS_WIFI_STATION_LLC_BYTES;
+    const size_t required = 14U + payload_length;
+    if (required > ethernet_capacity ||
+        required > NEXUS_WIFI_STATION_ETHERNET_MAX_BYTES) {
+        if (decrypted_valid) secure_zero(decrypted, sizeof(decrypted));
+        return false;
+    }
+
+    copy_bytes(ethernet, plain_frame + 4U, 6U);
+    copy_bytes(ethernet + 6U, plain_frame + 16U, 6U);
+    ethernet[12] = llc[6];
+    ethernet[13] = llc[7];
+    copy_bytes(ethernet + 14U,
+               llc + NEXUS_WIFI_STATION_LLC_BYTES, payload_length);
+    *ethernet_length = required;
+    if (decrypted_valid) secure_zero(decrypted, sizeof(decrypted));
+    return true;
+}
+
 void nexus_wifi_station_reset(struct nexus_wifi_station *station) {
     if (station == NULL) return;
     station->state = NEXUS_WIFI_STATION_IDLE;
     station->association_id = 0U;
     station->last_status_code = 0U;
     station->transmit_sequence = 0U;
+    station->ccmp_keys_installed = false;
+    station->group_key_id = 0U;
+    station->next_packet_number = 1U;
+    secure_zero(station->pairwise_tk, sizeof(station->pairwise_tk));
+    secure_zero(station->group_tk, sizeof(station->group_tk));
+    nexus_wpa2_ccmp_replay_reset(&station->pairwise_replay);
+    nexus_wpa2_ccmp_replay_reset(&station->group_replay);
 }

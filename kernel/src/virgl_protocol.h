@@ -27,7 +27,10 @@
 #define NEXUS_VIRGL_PIPE_BUFFER 0U
 #define NEXUS_VIRGL_PIPE_BIND_VERTEX_BUFFER (1U << 4)
 #define NEXUS_VIRGL_PIPE_BIND_INDEX_BUFFER (1U << 5)
+#define NEXUS_VIRGL_FORMAT_R32_FLOAT 28U
+#define NEXUS_VIRGL_FORMAT_R32G32_FLOAT 29U
 #define NEXUS_VIRGL_FORMAT_R32G32B32_FLOAT 30U
+#define NEXUS_VIRGL_FORMAT_R32G32B32A32_FLOAT 31U
 #define NEXUS_VIRGL_PIPE_PRIM_TRIANGLES 4U
 #define NEXUS_VIRGL_CMD_BIND_OBJECT 2U
 #define NEXUS_VIRGL_CMD_SET_VIEWPORT_STATE 4U
@@ -44,6 +47,7 @@
 #define NEXUS_VIRGL_OBJECT_VERTEX_ELEMENTS 5U
 #define NEXUS_VIRGL_OBJECT_SURFACE 8U
 #define NEXUS_VIRGL_TRIANGLE_VERTEX_BYTES 36U
+#define NEXUS_VIRGL_MAX_VERTEX_ELEMENTS 8U
 #define NEXUS_VIRGL_TRIANGLE_CLEANUP_DWORDS 32U
 #define NEXUS_VIRGL_INDEXED_TRIANGLE_EXTRA_DWORDS 6U
 #define NEXUS_VIRGL_MAX_SHADER_TEXT_BYTES 4096U
@@ -64,6 +68,32 @@ bool nexus_virgl_convert_bgra8_to_rgba8(
     const volatile uint8_t *source, size_t source_stride,
     uint32_t width, uint32_t height,
     uint8_t *destination, size_t destination_capacity);
+
+/*
+ * One interleaved attribute in a tracked Virgl vertex buffer. The initial
+ * layout implementation supports non-instanced attributes in buffer slot 0
+ * using R32_FLOAT, R32G32_FLOAT, R32G32B32_FLOAT and R32G32B32A32_FLOAT.
+ */
+struct nexus_virgl_vertex_element {
+    uint32_t src_offset;
+    uint32_t instance_divisor;
+    uint32_t vertex_buffer_index;
+    uint32_t src_format;
+};
+
+/*
+ * Generic bounded triangle-list encoder for an interleaved vertex buffer.
+ * Elements are matched to TGSI shader inputs by declaration/order. The
+ * caller is responsible for using a shader whose inputs match that layout.
+ */
+bool nexus_virgl_encode_triangles_tgsi_layout_rgba32(
+    uint32_t *stream, size_t stream_capacity_dwords,
+    uint32_t target_resource_id, uint32_t vertex_resource_id,
+    uint32_t vertex_count, uint32_t vertex_stride,
+    const struct nexus_virgl_vertex_element *elements,
+    uint32_t element_count, uint32_t width, uint32_t height,
+    const char *vertex_shader_tgsi, const char *fragment_shader_tgsi,
+    const uint32_t fragment_rgba[4], size_t *stream_dwords);
 
 /*
  * Encode a bounded Virgl/Gallium draw of one opaque-red triangle.

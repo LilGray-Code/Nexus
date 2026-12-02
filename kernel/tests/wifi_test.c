@@ -161,6 +161,9 @@ int main(void) {
     assert(copied.ssid_length == 2U && copied.channel == 6U);
     assert(!wifi_scan_result_at(2U, &copied));
 
+    struct nexus_wifi_network unknown_band = networks[0];
+    unknown_band.band = NEXUS_WIFI_BAND_UNKNOWN;
+    assert(!wifi_connect(&unknown_band, "correcthorsebattery"));
     assert(!wifi_connect(&networks[0], NULL));
     assert(!wifi_connect(&networks[0], "short"));
     assert(!wifi_connect(&networks[1], "not-empty"));

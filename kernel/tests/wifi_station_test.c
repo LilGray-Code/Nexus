@@ -98,7 +98,7 @@ static void test_open_auth_and_assoc_exchange(void) {
     assert(station.state == NEXUS_WIFI_STATION_ASSOCIATING);
     assert(radio.transmissions == 2U);
     assert(radio.last_frame[0] == 0x00U);
-    assert((radio.last_frame[28] & 1U) == 1U); /* ESS capability. */
+    assert((radio.last_frame[24] & 1U) == 1U); /* ESS capability. */
 
     make_management_response(response, 0x10U, station_mac, bssid);
     le16(response + 26U, 0U);
@@ -161,6 +161,43 @@ static void test_wpa2_assoc_has_rsn_and_waits_for_four_way_handshake(void) {
     assert(nexus_wifi_station_report_wpa2_complete(&station));
     assert(station.state == NEXUS_WIFI_STATION_CONNECTED);
     assert(!nexus_wifi_station_report_wpa2_complete(&station));
+}
+
+static void test_japan_channel_14_uses_legacy_80211b_rates(void) {
+    struct mock_radio radio = {0};
+    struct nexus_wifi_station station;
+    fixture(&station, &radio, NEXUS_WIFI_SECURITY_OPEN);
+    station.network.channel = 14U;
+    station.network.frequency_mhz = 2484U;
+    assert(nexus_wifi_station_start(&station));
+
+    const uint8_t station_mac[6] =
+        {0x02U,0xAAU,0xBBU,0xCCU,0xDDU,0xEEU};
+    const uint8_t bssid[6] =
+        {0x00U,0x11U,0x22U,0x33U,0x44U,0x55U};
+    uint8_t response[30];
+    make_management_response(response, 0xB0U, station_mac, bssid);
+    le16(response + 24U, 0U);
+    le16(response + 26U, 2U);
+    le16(response + 28U, 0U);
+    assert(nexus_wifi_station_handle_management(
+        &station, response, sizeof(response)));
+
+    bool rates_found = false, extended_rates_found = false;
+    for (size_t i = 28U; i + 2U <= radio.last_length; ) {
+        const uint8_t id = radio.last_frame[i];
+        const uint8_t length = radio.last_frame[i + 1U];
+        if (i + 2U + length > radio.last_length) break;
+        if (id == 1U) {
+            rates_found = true;
+            assert(length == 4U);
+            assert(radio.last_frame[i + 2U] == 0x82U);
+            assert(radio.last_frame[i + 5U] == 0x96U);
+        }
+        if (id == 50U) extended_rates_found = true;
+        i += 2U + length;
+    }
+    assert(rates_found && !extended_rates_found);
 }
 
 static void test_eapol_data_encapsulation_and_receive(void) {
@@ -248,6 +285,7 @@ static void test_invalid_frames_and_security_modes_fail_closed(void) {
 int main(void) {
     test_open_auth_and_assoc_exchange();
     test_wpa2_assoc_has_rsn_and_waits_for_four_way_handshake();
+    test_japan_channel_14_uses_legacy_80211b_rates();
     test_eapol_data_encapsulation_and_receive();
     test_invalid_frames_and_security_modes_fail_closed();
     return 0;

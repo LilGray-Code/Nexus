@@ -152,14 +152,16 @@ static bool append_bind_object(uint32_t *stream, size_t capacity,
            append_dword(stream, capacity, cursor, handle);
 }
 
-bool nexus_virgl_encode_triangle_rgba32(
+bool nexus_virgl_encode_triangles_rgba32(
     uint32_t *stream, size_t capacity,
     uint32_t target_resource_id, uint32_t vertex_resource_id,
-    uint32_t width, uint32_t height, const uint32_t rgba[4],
-    size_t *stream_dwords) {
+    uint32_t vertex_count, uint32_t width, uint32_t height,
+    const uint32_t rgba[4], size_t *stream_dwords) {
     if (stream == NULL || rgba == NULL || stream_dwords == NULL ||
         target_resource_id == 0U || vertex_resource_id == 0U ||
         target_resource_id == vertex_resource_id ||
+        vertex_count < 3U || (vertex_count % 3U) != 0U ||
+        vertex_count > (4U * 1024U * 1024U) / 12U ||
         width == 0U || height == 0U ||
         width > 16384U || height > 16384U) return false;
 
@@ -267,7 +269,7 @@ bool nexus_virgl_encode_triangle_rgba32(
                             NEXUS_VIRGL_OBJECT_DSA, 16U))
         return false;
 
-    /* Bind framebuffer, viewport, vertex buffer and draw three vertices. */
+    /* Bind framebuffer, viewport, vertex buffer and draw a triangle list. */
     const uint32_t half_width_bits = float32_bits_u32_half(width);
     const uint32_t half_height_bits = float32_bits_u32_half(height);
     if (!append_dword(stream, capacity, &cursor,
@@ -287,13 +289,13 @@ bool nexus_virgl_encode_triangle_rgba32(
         !append_dword(stream, capacity, &cursor,
             command_header(NEXUS_VIRGL_CMD_SET_VERTEX_BUFFERS, 0U, 3U)) ||
         !append_dword(stream, capacity, &cursor,
-                      NEXUS_VIRGL_TRIANGLE_VERTEX_BYTES / 3U) ||
+                      12U) ||
         !append_dword(stream, capacity, &cursor, 0U) ||
         !append_dword(stream, capacity, &cursor, vertex_resource_id) ||
         !append_dword(stream, capacity, &cursor,
             command_header(NEXUS_VIRGL_CMD_DRAW_VBO, 0U, 12U)) ||
         !append_dword(stream, capacity, &cursor, 0U) ||
-        !append_dword(stream, capacity, &cursor, 3U) ||
+        !append_dword(stream, capacity, &cursor, vertex_count) ||
         !append_dword(stream, capacity, &cursor,
                       NEXUS_VIRGL_PIPE_PRIM_TRIANGLES) ||
         !append_dword(stream, capacity, &cursor, 0U) ||
@@ -303,12 +305,22 @@ bool nexus_virgl_encode_triangle_rgba32(
         !append_dword(stream, capacity, &cursor, 0U) ||
         !append_dword(stream, capacity, &cursor, 0U) ||
         !append_dword(stream, capacity, &cursor, 0U) ||
-        !append_dword(stream, capacity, &cursor, 2U) ||
+        !append_dword(stream, capacity, &cursor, vertex_count - 1U) ||
         !append_dword(stream, capacity, &cursor, 0U))
         return false;
 
     *stream_dwords = cursor;
     return true;
+}
+
+bool nexus_virgl_encode_triangle_rgba32(
+    uint32_t *stream, size_t capacity,
+    uint32_t target_resource_id, uint32_t vertex_resource_id,
+    uint32_t width, uint32_t height, const uint32_t rgba[4],
+    size_t *stream_dwords) {
+    return nexus_virgl_encode_triangles_rgba32(
+        stream, capacity, target_resource_id, vertex_resource_id,
+        3U, width, height, rgba, stream_dwords);
 }
 
 bool nexus_virgl_encode_triangle_red(
@@ -318,9 +330,9 @@ bool nexus_virgl_encode_triangle_red(
     static const uint32_t opaque_red[4] = {
         0x3F800000U, 0U, 0U, 0x3F800000U
     };
-    return nexus_virgl_encode_triangle_rgba32(
+    return nexus_virgl_encode_triangles_rgba32(
         stream, capacity, target_resource_id, vertex_resource_id,
-        width, height, opaque_red, stream_dwords);
+        3U, width, height, opaque_red, stream_dwords);
 }
 
 bool nexus_virgl_convert_bgra8_to_rgba8(

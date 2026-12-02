@@ -72,4 +72,9 @@ void nexus_linux_user_context_end(void);
 int64_t nexus_linux_syscall_dispatch(
     const struct nexus_linux_syscall_frame *frame);
 
+#ifdef NEXUS_LINUX_SYSCALL_HOST_TEST
+uint64_t nexus_linux_test_read_msr(uint32_t msr);
+void nexus_linux_test_write_msr(uint32_t msr, uint64_t value);
+#endif
+
 #endif

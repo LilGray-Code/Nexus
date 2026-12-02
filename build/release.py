@@ -155,7 +155,9 @@ REQUIRED_KERNEL_SYMBOLS = {
     "virtio_gpu_3d_readback_rgba8",
     "virtio_gpu_3d_resource_upload",
     "virtio_gpu_3d_draw_triangle_rgba32",
+    "virtio_gpu_3d_draw_triangles_rgba32",
     "nexus_virgl_encode_triangle_rgba32",
+    "nexus_virgl_encode_triangles_rgba32",
     "nexus_virgl_encode_triangle_red",
 }
 

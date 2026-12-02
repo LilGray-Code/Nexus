@@ -336,11 +336,11 @@ static enum nexus_ac97_submit_result ac97_start_prepared_pcm(
 
 enum nexus_ac97_submit_result ac97_write_pcm_s16_stereo_48k(
     const int16_t *interleaved_samples, uint32_t sample_frames) {
-    if (interleaved_samples == NULL)
-        return NEXUS_AC97_SUBMIT_INVALID;
     const enum nexus_ac97_submit_result state =
         ac97_check_submit_state(sample_frames);
     if (state != NEXUS_AC97_SUBMIT_OK) return state;
+    if (interleaved_samples == NULL)
+        return NEXUS_AC97_SUBMIT_INVALID;
 
     const size_t sample_count = (size_t)sample_frames * 2U;
     for (size_t i = 0U; i < sample_count; ++i)

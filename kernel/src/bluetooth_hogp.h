@@ -42,7 +42,6 @@ struct nexus_bt_hogp_client {
     bool keyboard_layout_valid;
     bool mouse_layout_valid;
     bool gamepad_layout_valid;
-    bool gamepad_state_valid;
     struct nexus_usb_hid_generic_multi_layout keyboard_layout;
     struct nexus_usb_hid_generic_multi_layout mouse_layout;
     struct nexus_usb_gamepad_multi_layout gamepad_layout;

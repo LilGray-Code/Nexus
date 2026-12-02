@@ -1,4 +1,5 @@
 #include "ac97.h"
+#include "audio_mixer.h"
 
 #include "memory.h"
 #include "pci.h"
@@ -331,4 +332,17 @@ enum nexus_ac97_submit_result ac97_write_pcm_s16_stereo_48k(
     playback_timeout_ticks = ((uint64_t)sample_frames + 479ULL) /
                              480ULL + 2ULL;
     return NEXUS_AC97_SUBMIT_OK;
+}
+
+enum nexus_ac97_submit_result ac97_write_pcm_mixed_s16_stereo_48k(
+    const struct nexus_audio_mix_stream *streams, size_t stream_count,
+    uint32_t sample_frames) {
+    if (sample_frames == 0U || sample_frames > NEXUS_AC97_MAX_FRAMES)
+        return NEXUS_AC97_SUBMIT_INVALID;
+
+    int16_t mixed[NEXUS_AC97_MAX_FRAMES * NEXUS_AC97_CHANNELS];
+    if (!nexus_audio_mix_s16_stereo(
+            streams, stream_count, mixed, sample_frames))
+        return NEXUS_AC97_SUBMIT_INVALID;
+    return ac97_write_pcm_s16_stereo_48k(mixed, sample_frames);
 }

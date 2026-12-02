@@ -14,6 +14,9 @@
 #define NEXUS_LINUX_SYS_READ          0U
 #define NEXUS_LINUX_SYS_WRITE         1U
 #define NEXUS_LINUX_SYS_CLOSE         3U
+#define NEXUS_LINUX_SYS_FSTAT         5U
+#define NEXUS_LINUX_SYS_LSEEK         8U
+#define NEXUS_LINUX_SYS_NANOSLEEP    35U
 #define NEXUS_LINUX_SYS_MMAP          9U
 #define NEXUS_LINUX_SYS_MPROTECT     10U
 #define NEXUS_LINUX_SYS_MUNMAP       11U

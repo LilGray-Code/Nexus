@@ -259,6 +259,30 @@ void interrupt_dispatch(const struct interrupt_frame *frame) {
                 syscall_frame_trace("return", mutable_frame);
                 return;
 
+            case NEXUS_SYS_RENDER_DEVICE_QUERY:
+                mutable_frame->rax = (uint64_t)
+                    usermode_sys_render_device_query(frame->rdi);
+                syscall_frame_trace("return", mutable_frame);
+                return;
+
+            case NEXUS_SYS_RENDER_RESOURCE_CREATE:
+                mutable_frame->rax = (uint64_t)
+                    usermode_sys_render_resource_create(frame->rdi);
+                syscall_frame_trace("return", mutable_frame);
+                return;
+
+            case NEXUS_SYS_RENDER_RESOURCE_DESTROY:
+                mutable_frame->rax = (uint64_t)
+                    usermode_sys_render_resource_destroy(frame->rdi);
+                syscall_frame_trace("return", mutable_frame);
+                return;
+
+            case NEXUS_SYS_RENDER_RESOURCE_CLEAR:
+                mutable_frame->rax = (uint64_t)
+                    usermode_sys_render_resource_clear(frame->rdi);
+                syscall_frame_trace("return", mutable_frame);
+                return;
+
             case NEXUS_SYS_GAMEPAD_POLL:
                 mutable_frame->rax = (uint64_t)
                     usermode_sys_gamepad_poll(frame->rdi);

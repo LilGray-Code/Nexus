@@ -163,7 +163,7 @@ static void test_multi_report_gamepad_merges_partial_state(void) {
         &(struct nexus_usb_gamepad_layout){0}));
 
     struct nexus_usb_gamepad_event state = {0};
-    state.hat = NEXUS_USB_GAMEPAD_EVENT_DISCONNECTED;
+    state.hat = NEXUS_USB_GAMEPAD_HAT_NEUTRAL;
     const uint8_t report_two[4] = {2U, 0x00U, 0x7FU, 0x25U};
     assert(usb_hid_gamepad_update_state(
         &layout, report_two, sizeof(report_two),

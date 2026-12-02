@@ -173,6 +173,13 @@ static bool allocate_and_map_page(struct linux_vm_process *context,
         (void)memory_free_page(physical);
         return false;
     }
+    const bool user_accessible = protection != NEXUS_LINUX_PROT_NONE;
+    if (!user_accessible &&
+        !paging_protect_user_page(context->address_space, virtual_address,
+                                  false, false, false)) {
+        (void)paging_unmap_user_page(context->address_space, virtual_address);
+        return false;
+    }
     ++context->mapped_pages;
     return true;
 }
@@ -369,6 +376,7 @@ int64_t nexus_linux_vm_mprotect(uint64_t address, uint64_t length,
         for (uint64_t page = region->start; page < region->end;
              page += LINUX_VM_PAGE_SIZE) {
             if (!paging_protect_user_page(context->address_space, page,
+                                          protection != NEXUS_LINUX_PROT_NONE,
                                           writable, executable))
                 return -LINUX_VM_EFAULT;
         }

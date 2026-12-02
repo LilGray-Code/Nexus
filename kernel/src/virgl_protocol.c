@@ -251,8 +251,8 @@ bool nexus_virgl_encode_triangles_tgsi_layout_rgba32(
         vertex_count > (4U * 1024U * 1024U) / vertex_stride ||
         width == 0U || height == 0U ||
         width > 16384U || height > 16384U ||
-        !tgsi_has_prefix(vertex_shader, "VERT\\n") ||
-        !tgsi_has_prefix(fragment_shader, "FRAG\\n") ||
+        !tgsi_has_prefix(vertex_shader, "VERT\n") ||
+        !tgsi_has_prefix(fragment_shader, "FRAG\n") ||
         !rgba32_is_finite(rgba)) return false;
 
     for (uint32_t i = 0U; i < element_count; ++i) {

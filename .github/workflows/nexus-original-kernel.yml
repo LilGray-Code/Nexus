@@ -12,6 +12,7 @@ on:
       - "userland/**"
       - ".github/workflows/nexus-original-kernel.yml"
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches:
       - nexus-original-kernel-roadmap
   workflow_dispatch:
@@ -35,7 +36,7 @@ jobs:
       - name: Install build and emulator dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential binutils curl git xorriso qemu-system-x86 ovmf file dosfstools mtools
+          sudo apt-get install -y build-essential binutils curl git xorriso qemu-system-x86 qemu-system-gui qemu-system-modules-opengl ovmf file dosfstools mtools xvfb libvirglrenderer1 libgl1-mesa-dri libegl1 libgbm1
 
       - name: Test durable installer recovery journal (host-only mock disk)
         run: |
@@ -229,6 +230,23 @@ jobs:
             -o /tmp/nexus-ac97-format-test
           /tmp/nexus-ac97-format-test
 
+      - name: Test fixed-point multi-stream S16 stereo audio mixer
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/audio_mixer.c \
+            kernel/tests/audio_mixer_test.c \
+            -o /tmp/nexus-audio-mixer-test
+          /tmp/nexus-audio-mixer-test
+
+      - name: Test queued per-application audio streams and AC97 backpressure
+        run: |
+          set -euo pipefail
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/audio_mixer.c kernel/src/audio_service.c \
+            kernel/tests/audio_service_test.c \
+            -o /tmp/nexus-audio-service-test
+          /tmp/nexus-audio-service-test
+
       - name: Test SuperSpeed hub class request builders
         run: |
           cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
@@ -335,6 +353,32 @@ jobs:
             kernel/tests/usb_gamepad_input_test.c \
             -o /tmp/nexus-usb-gamepad-input-test
           /tmp/nexus-usb-gamepad-input-test
+
+      - name: Test Nexus game capability discovery and compatibility gates
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/gaming.c kernel/tests/gaming_test.c \
+            -o /tmp/nexus-gaming-test
+          /tmp/nexus-gaming-test
+
+      - name: Test checksummed persistent native game library and launch policy
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/sha256.c kernel/src/game_library.c \
+            kernel/tests/game_library_test.c \
+            -o /tmp/nexus-game-library-test
+          /tmp/nexus-game-library-test
+
+      - name: Test game frame pacing and performance report calculations
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/gaming_perf.c \
+            kernel/tests/gaming_perf_test.c \
+            -o /tmp/nexus-gaming-perf-test
+          /tmp/nexus-gaming-perf-test
+
+      - name: Verify gaming expansion release manifest and bundled Breakout
+        run: python3 kernel/tests/gaming_release_test.py
 
       - name: Test USB mouse desktop input queue
         run: |
@@ -626,7 +670,7 @@ jobs:
           grep -q "NEXUS STORAGE DISCOVERY READY" uefi-serial.log
           grep -q "NEXUS E1000 TX READY" uefi-serial.log
           grep -Eq "NEXUS VIRTIO-NET TX/RX READY|VIRTIO NET: RX/TX virtqueue setup failed" uefi-serial.log
-          grep -Eq "VIRTIO GPU: 2D resource attached; CPU raster buffer now drives GPU scanout|DESKTOP: using firmware framebuffer backend" uefi-serial.log
+          grep -Eq "VIRTIO GPU: 2D resource attached; CPU raster buffer now drives GPU scanout|VIRTIO GPU: shared desktop framebuffer attached to discovered scanouts|DESKTOP: using firmware framebuffer backend" uefi-serial.log
           grep -q "NEXUS DHCP READY" uefi-serial.log
           grep -q "PCI: functions discovered:" uefi-serial.log
           grep -q "NEXUS IOAPIC PROBE READY" uefi-serial.log
@@ -828,6 +872,42 @@ jobs:
           ))
           PY
           fi
+
+      - name: Virgl render-target readback boot test (Mesa software renderer)
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Use the modern PCI interface: Nexus negotiates VirtIO modern
+          # capabilities and does not support the legacy/transitional queue
+          # layout exposed by the VGA compatibility interface.
+          qemu-system-x86_64 -display help | grep -q sdl
+          cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/nexus-virgl-vars.fd
+          rm -f virgl-serial.log /tmp/nexus-virgl-qemu.log
+          set +e
+          xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+            timeout -k 2s 30s qemu-system-x86_64 \
+              -machine q35 -cpu qemu64 -smp 2 -m 512M \
+              -device virtio-gpu-gl-pci,disable-legacy=on \
+              -audiodev none,id=audio0 \
+              -device AC97,audiodev=audio0 \
+              -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
+              -drive if=pflash,format=raw,file=/tmp/nexus-virgl-vars.fd \
+              -cdrom release/NexusOS-OriginalKernel-x86_64.iso \
+              -boot d -display sdl,gl=on \
+              -serial file:virgl-serial.log -monitor none \
+              -no-reboot -no-shutdown >/tmp/nexus-virgl-qemu.log 2>&1
+          status=$?
+          set -e
+          echo "Virgl QEMU exit status: $status"
+          if [[ -f virgl-serial.log ]]; then cat virgl-serial.log; else echo "Virgl guest serial log was not created"; fi
+          cat /tmp/nexus-virgl-qemu.log
+          if [[ "$status" -ne 124 && "$status" -ne 137 && "$status" -ne 0 ]]; then
+            echo "Virgl QEMU boot exited unexpectedly: $status"
+            exit "$status"
+          fi
+          grep -q "Virgl clear/triangle readback pixels verified" virgl-serial.log
+          grep -q "physical GPU execution is not established" virgl-serial.log
+          grep -q "desktop still uses CPU rasterization" virgl-serial.log
 
       - name: Boot test - legacy BIOS (SeaBIOS)
         shell: bash

@@ -27,22 +27,29 @@
 #define VIRTIO_QUEUE_DEVICE 48U
 #define VIRTIO_DMA_LIMIT 0x100000000ULL
 
+/*
+ * VirtIO PCI common-config fields are MMIO registers, not ordinary byte
+ * arrays. Access the 16/32-bit registers with one naturally aligned
+ * transaction. In particular Q_DESCLO/Q_DESCHI, Q_DRIVERLO/Q_DRIVERHI and
+ * Q_DEVICELO/Q_DEVICEHI are separate 32-bit registers; byte stores to the
+ * upper bytes are ignored by many implementations.
+ *
+ * Nexus targets little-endian x86-64, so naturally aligned volatile scalar
+ * accesses have the required little-endian representation. 64-bit queue
+ * addresses are deliberately split into their two 32-bit common-config
+ * registers because the modern VirtIO PCI common region is 32-bit accessed.
+ */
 static uint16_t read_le16(const volatile uint8_t *p) {
-    return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
+    return *(const volatile uint16_t *)(const volatile void *)p;
 }
 static uint32_t read_le32(const volatile uint8_t *p) {
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
-           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+    return *(const volatile uint32_t *)(const volatile void *)p;
 }
 static void write_le16(volatile uint8_t *p, uint16_t value) {
-    p[0] = (uint8_t)value;
-    p[1] = (uint8_t)(value >> 8);
+    *(volatile uint16_t *)(volatile void *)p = value;
 }
 static void write_le32(volatile uint8_t *p, uint32_t value) {
-    p[0] = (uint8_t)value;
-    p[1] = (uint8_t)(value >> 8);
-    p[2] = (uint8_t)(value >> 16);
-    p[3] = (uint8_t)(value >> 24);
+    *(volatile uint32_t *)(volatile void *)p = value;
 }
 static void write_le64(volatile uint8_t *p, uint64_t value) {
     write_le32(p, (uint32_t)value);
@@ -248,6 +255,15 @@ bool virtio_pci_open(const struct nexus_pci_device *pci,
         return false;
     }
     device->features = ((uint64_t)1U << 32) | accepted_low;
+    serial_write("VIRTIO PCI: accepted feature mask=");
+    serial_write_hex(device->features);
+    serial_write(" notify BAR/cap/multiplier=");
+    serial_write_hex(device->notify_bar_physical);
+    serial_write("/");
+    serial_write_hex(device->notify_cap_offset);
+    serial_write("/");
+    serial_write_hex(device->notify_multiplier);
+    serial_write("\r\n");
     device->opened = true;
     return true;
 }
@@ -265,8 +281,18 @@ bool virtio_pci_queue_init(struct nexus_virtio_pci *device,
         requested_size < 2U) return false;
     volatile uint8_t *common = device->common;
     write_le16(common + VIRTIO_QUEUE_SELECT, queue_index);
-
+    /* Common-config selector writes precede queue_count/queue_size reads. */
+    memory_barrier();
+    const uint16_t selected_queue = read_le16(common + VIRTIO_QUEUE_SELECT);
     const uint16_t queue_count = read_le16(common + 18U);
+    if (selected_queue != queue_index) {
+        serial_write("VIRTIO PCI: queue selector readback mismatch requested/selected=");
+        serial_write_hex(queue_index);
+        serial_write("/");
+        serial_write_hex(selected_queue);
+        serial_write("\r\n");
+        return false;
+    }
     if (queue_count == 0U || queue_index >= queue_count) {
         serial_write("VIRTIO PCI: requested queue is outside device queue count index/count=");
         serial_write_hex(queue_index);
@@ -278,10 +304,14 @@ bool virtio_pci_queue_init(struct nexus_virtio_pci *device,
 
     const uint16_t maximum = read_le16(common + VIRTIO_QUEUE_SIZE);
     if (maximum < 2U) {
-        serial_write("VIRTIO PCI: device reports unavailable queue index/max=");
-        serial_write_hex(queue_index);
+        serial_write("VIRTIO PCI: selected queue has no usable descriptors index/count/max/status=");
+        serial_write_hex(selected_queue);
+        serial_write("/");
+        serial_write_hex(queue_count);
         serial_write("/");
         serial_write_hex(maximum);
+        serial_write("/");
+        serial_write_hex(device->common[20]);
         serial_write("\r\n");
         return false;
     }
@@ -373,17 +403,34 @@ bool virtio_pci_queue_init(struct nexus_virtio_pci *device,
     serial_write("/");
     serial_write_hex(pages);
     serial_write("\r\n");
+    serial_write("VIRTIO PCI: queue ring physical desc/avail/used=");
+    serial_write_hex(physical);
+    serial_write("/");
+    serial_write_hex(physical + layout.available_offset);
+    serial_write("/");
+    serial_write_hex(physical + layout.used_offset);
+    serial_write(" bytes=");
+    serial_write_hex(layout.total_bytes);
+    serial_write("\r\n");
     return true;
 }
 
 bool virtio_pci_finish(struct nexus_virtio_pci *device) {
     if (device == NULL || !device->opened) return false;
+    const uint8_t before_status = device->common[20];
     memory_barrier();
     set_status(device, NEXUS_VIRTIO_STATUS_ACKNOWLEDGE |
                        NEXUS_VIRTIO_STATUS_DRIVER |
                        NEXUS_VIRTIO_STATUS_FEATURES_OK |
                        NEXUS_VIRTIO_STATUS_DRIVER_OK);
-    if ((device->common[20] & NEXUS_VIRTIO_STATUS_DRIVER_OK) == 0U) {
+    memory_barrier();
+    const uint8_t after_status = device->common[20];
+    serial_write("VIRTIO PCI: DRIVER_OK status transition before/after=");
+    serial_write_hex(before_status);
+    serial_write("/");
+    serial_write_hex(after_status);
+    serial_write("\r\n");
+    if ((after_status & NEXUS_VIRTIO_STATUS_DRIVER_OK) == 0U) {
         virtio_pci_fail(device);
         return false;
     }
@@ -461,6 +508,15 @@ bool virtio_pci_queue_notify(struct nexus_virtio_queue *queue) {
         }
         queue->notify_address = (volatile uint16_t *)
             ((volatile uint8_t *)page + (physical & 0xFFFU));
+        serial_write("VIRTIO PCI: notify BAR/base/len/multiplier=");
+        serial_write_hex(queue->device->notify_bar_physical);
+        serial_write("/");
+        serial_write_hex(queue->device->notify_cap_offset);
+        serial_write("/");
+        serial_write_hex(queue->device->notify_cap_length);
+        serial_write("/");
+        serial_write_hex(queue->device->notify_multiplier);
+        serial_write("\r\n");
         serial_write("VIRTIO PCI: queue notify index/off/address=");
         serial_write_hex(queue->index);
         serial_write("/");
@@ -525,6 +581,10 @@ bool virtio_pci_queue_submit_pair(struct nexus_virtio_queue *queue,
             serial_write_hex(*queue->available_index_ptr);
             serial_write(" used=");
             serial_write_hex(*queue->used_index_ptr);
+            serial_write(" status=");
+            serial_write_hex(queue->device->common[20]);
+            serial_write(" notify=");
+            serial_write_hex((uint64_t)(uintptr_t)queue->notify_address);
             serial_write(" spins=");
             serial_write_hex(spins);
             serial_write("\r\n");

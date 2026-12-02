@@ -45,6 +45,10 @@ SOURCE_GROUPS = (
         "kernel/src/scheduler.c", "kernel/src/smp.c", "kernel/src/paging.c",
         "kernel/src/interrupts.c", "kernel/src/timer.c",
     )),
+    ("GAMING AND APPLICATION COMPATIBILITY", (
+        "kernel/src/gaming.c", "kernel/src/game_library.c",
+        "kernel/src/gaming_perf.c",
+    )),
     ("DESKTOP GRAPHICS DISPLAY INPUT AND SETTINGS", (
         "kernel/src/desktop.c", "kernel/src/graphics.c",
         "kernel/src/settings.c", "kernel/src/display.c",
@@ -70,7 +74,8 @@ SOURCE_GROUPS = (
     )),
     ("USB AUDIO AND GPU DRIVERS", (
         "kernel/src/xhci.c", "kernel/src/usb_hid.c",
-        "kernel/src/usb_msc.c", "kernel/src/ac97.c",
+        "kernel/src/usb_msc.c", "kernel/src/audio_service.c",
+        "kernel/src/audio_mixer.c", "kernel/src/ac97.c",
         "kernel/src/ac97_format.c", "kernel/src/gpu.c",
         "kernel/src/virtio_pci.c", "kernel/src/virtio_gpu.c",
         "kernel/src/virtio_net.c", "kernel/src/virgl_protocol.c",
@@ -98,7 +103,8 @@ SOURCE_GROUPS = (
 
 REQUIRED_PACK_ENTRIES = {
     "SYSTEM.MAN", "NEXUS-README.TXT", "NEXUS-APPS.TXT",
-    "KINETIC.ELF", "GAMEPAD.ELF", "AUDIO.ELF", "PIE.ELF", "ARCADE.ELF",
+    "KINETIC.ELF", "GAMEPAD.ELF", "AUDIO.ELF", "AUDIO_MIX.ELF",
+    "PIE.ELF", "ARCADE.ELF",
 }
 
 REQUIRED_KERNEL_SYMBOLS = {
@@ -140,6 +146,35 @@ REQUIRED_KERNEL_SYMBOLS = {
     "nexus_bt_classic_hid_handle_l2cap",
     "ehci_controller_init_all",
     "ehci_controller_control_transfer",
+    "nexus_gaming_query_system",
+    "nexus_gaming_assess",
+    "nexus_game_library_load",
+    "nexus_game_library_launch",
+    "nexus_gaming_perf_report",
+    "nexus_audio_mix_s16_stereo",
+    "nexus_audio_stream_open",
+    "nexus_audio_stream_write",
+    "nexus_audio_stream_set_gain",
+    "nexus_audio_stream_set_paused",
+    "nexus_audio_stream_close",
+    "nexus_audio_stream_get_status",
+    "usermode_sys_audio_set_gain",
+    "usermode_sys_audio_set_paused",
+    "nexus_audio_service_poll",
+    "ac97_write_pcm_mixed_s16_stereo_48k",
+    "usermode_sys_audio_mix_write",
+    "virtio_gpu_3d_readback_rgba8",
+    "virtio_gpu_3d_resource_upload",
+    "virtio_gpu_3d_draw_mesh_tgsi_rgba32",
+    "virtio_gpu_3d_draw_indexed_mesh_tgsi_rgba32",
+    "virtio_gpu_3d_draw_triangle_rgba32",
+    "virtio_gpu_3d_draw_triangles_rgba32",
+    "nexus_virgl_encode_triangle_rgba32",
+    "nexus_virgl_encode_triangles_rgba32",
+    "nexus_virgl_encode_triangles_tgsi_rgba32",
+    "nexus_virgl_encode_triangles_tgsi_layout_rgba32",
+    "nexus_virgl_encode_indexed_triangles_tgsi_layout_rgba32",
+    "nexus_virgl_encode_triangle_red",
 }
 
 
@@ -271,7 +306,8 @@ def parse_pack(path: Path) -> dict[str, bytes]:
         if zlib.crc32(contents) & 0xFFFFFFFF != expected_crc:
             raise RuntimeError(f"system pack entry checksum mismatch: {name}")
         entries[name] = contents
-    for name in ("KINETIC.ELF", "GAMEPAD.ELF", "AUDIO.ELF", "PIE.ELF", "ARCADE.ELF"):
+    for name in ("KINETIC.ELF", "GAMEPAD.ELF", "AUDIO.ELF", "AUDIO_MIX.ELF",
+                 "PIE.ELF", "ARCADE.ELF"):
         elf = entries.get(name)
         if elf is None or len(elf) < 64 or elf[:6] != b"\x7fELF\x02\x01":
             raise RuntimeError(f"system pack is missing a valid ELF64 application: {name}")

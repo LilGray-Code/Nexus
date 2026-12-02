@@ -85,5 +85,7 @@ bool gpu_hardware_acceleration_available(void);
 void gpu_set_firmware_framebuffer_active(bool active);
 void gpu_set_virtio_display_active(bool active);
 void gpu_set_virtio_3d_submission_ready(bool ready, uint32_t capset_id);
+/* Records a verified Virgl clear/readback result; never enables acceleration. */
+void gpu_set_virtio_3d_render_readback_verified(bool verified);
 
 #endif

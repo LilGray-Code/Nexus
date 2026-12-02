@@ -116,8 +116,18 @@ static void test_nvidia_and_virtio_adapter_names(void) {
     assert(!gpu_hardware_acceleration_available());
     gpu_set_virtio_display_active(true);
     assert(strcmp(gpu_render_path_name(),
-                  "GPU: VIRTIO HOST SCANOUT / CPU RASTER / VIRGL QUEUE READY") == 0);
+                  "GPU: VIRTIO HOST SCANOUT / CPU RASTER / VIRGL QUEUE READY / RENDER OUTPUT UNVERIFIED") == 0);
+    gpu_set_virtio_3d_render_readback_verified(true);
+    assert(strcmp(gpu_render_path_name(),
+                  "GPU: VIRTIO HOST SCANOUT / CPU RASTER / VIRGL TRIANGLE READBACK VERIFIED") == 0);
+    /* Readback proves a rendered result, not use of a physical GPU. */
+    assert(!gpu_primary_info()->hardware_2d_acceleration);
+    assert(!gpu_primary_info()->hardware_3d_acceleration);
+    assert(!gpu_hardware_acceleration_available());
     gpu_set_virtio_3d_submission_ready(false, 0U);
+    gpu_set_virtio_3d_render_readback_verified(true);
+    assert(strcmp(gpu_render_path_name(),
+                  "GPU: VIRTIO HOST SCANOUT / CPU RASTER") == 0);
     assert(!gpu_primary_info()->virgl_command_submission_ready);
     gpu_set_virtio_display_active(false);
     device_count = 0U;

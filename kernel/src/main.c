@@ -5,6 +5,7 @@
 
 #include "acpi.h"
 #include "ac97.h"
+#include "audio_service.h"
 #include "cpu.h"
 #include "fpu.h"
 #include "blockdev.h"
@@ -315,8 +316,14 @@ static bool service_input_start(void *c) {
     return true;
 }
 static bool service_audio_start(void *c) {
-    (void)c; if (ac97_init()) return true;
-    serial_write("AUDIO: no supported AC97 device initialized\r\n"); return false;
+    (void)c;
+    if (!ac97_init()) {
+        serial_write("AUDIO: no supported AC97 device initialized\r\n");
+        return false;
+    }
+    nexus_audio_service_init();
+    serial_write("NEXUS AUDIO STREAM SERVICE READY: eight independent queued streams\r\n");
+    return true;
 }
 static bool service_desktop_start(void *c) {
     (void)c;
@@ -1023,6 +1030,7 @@ void kmain(void) {
         (void)input_poll_ps2();
         xhci_poll();
         ac97_poll();
+        (void)nexus_audio_service_poll();
         struct nexus_input_event event;
         while (input_pop_event(&event)) {
             desktop_handle_input(&event);

@@ -257,9 +257,9 @@ framebuffer desktop; it is not a Linux, Debian, or FreeBSD distribution.
   browser compatibility layer.
 
 The dual-mode ISO now carries a deterministic, checksummed `NEXUS/SYSTEM.NXP`
-boot pack. It contains a system manifest, quick-start/index text, and the four
-first-party SDK examples (`KINETIC.ELF`, `GAMEPAD.ELF`, `AUDIO.ELF`, and
-`PIE.ELF`). The installer copies the pack to the EFI System Partition and
+boot pack. It contains a system manifest, quick-start/index text, and the first-party
+SDK examples (`KINETIC.ELF`, `GAMEPAD.ELF`, `AUDIO.ELF`,
+`AUDIO_MIX.ELF`, and `PIE.ELF`) plus the bundled `ARCADE.ELF` game. The installer copies the pack to the EFI System Partition and
 adds it as a Limine boot module, so the installed desktop can use the same
 built-in apps after reboot. The boot pack uses `NEXUS-`-prefixed documentation filenames so bundled
 resources cannot shadow common user-volume names such as the FAT32 test
@@ -283,7 +283,8 @@ with freestanding samples and build targets under `sdk/`. Its additive v1
 syscall ABI exposes keyboard/mouse event polling, separate gamepad polling,
 display information, monotonic timer ticks, interruptible timer sleep,
 root-file I/O, bounded XRGB8888 framebuffer blits, and optional AC'97 48 kHz
-S16 stereo PCM playback in bounded chunks. Blits are copied through a bounded kernel staging
+S16 stereo PCM playback. The audio API supports both one-source blocks and an
+eight-source fixed-point mix with independent left/right Q15 gain per source. Blits are copied through a bounded kernel staging
 buffer and presented as partial updates through the existing VirtIO 2D
 scanout when available. The foreground app gets an isolated x87/SSE2 state
 context for floating-point/vector math; AVX remains disabled until XSAVE
@@ -306,9 +307,24 @@ certification remain unsupported or unverified. A first single-buffer AC'97
 playback path is available; neither is a full SDL/audio stack. The renderer
 remains CPU-side rasterization, not a 3D API or GPU renderer. The current process launcher is foreground and
 synchronous, and the ABI does not yet provide shared-library dynamic linking,
-multiple concurrent user processes, audio capture/mixing, or a full window manager. The ELF loader accepts ET_EXEC and a constrained static-PIE ET_DYN subset with only symbol-free R_X86_64_RELATIVE relocations; it is not a general-purpose dynamic linker. See
+multiple concurrent user processes, audio capture, a real-time cross-application audio
+server, or a full window manager. Multiple audio sources can currently be mixed
+within one submitted block; independent concurrent app streams are not yet scheduled. The ELF loader accepts ET_EXEC and a constrained static-PIE ET_DYN subset with only symbol-free R_X86_64_RELATIVE relocations; it is not a general-purpose dynamic linker. See
 [`docs/development/NATIVE-APP-SDK.md`](docs/development/NATIVE-APP-SDK.md)
 for the SDK and compatibility limits.
+
+The Gaming and Desktop Expansion adds a persistent native game library and
+compatibility assessment. In the desktop Terminal, `games` lists registered
+titles and their actual status; `game NEXUS_BREAKOUT` launches the bundled
+Breakout ELF through the existing Nexus process loader. Profiles are stored in
+checksummed `GAMES.NXL` metadata on writable NXFS; a damaged library is not
+silently overwritten. The frame-pacing/performance-report module is included
+and host-tested, but live per-game samples are not yet connected to the
+foreground process or compositor. The current renderer remains 2D CPU-side
+rasterization: this update does not add OpenGL, Vulkan, DirectX, Steam, Wine,
+Proton, Win32, or anti-cheat support. See
+[`docs/architecture/GAMING-DESKTOP-EXPANSION.md`](docs/architecture/GAMING-DESKTOP-EXPANSION.md)
+for the supported native path and the staged compatibility roadmap.
 
 The software distribution layer now has a preview native `.NUP` package
 format, a signed catalog parser, and an NXFS-backed installer that writes

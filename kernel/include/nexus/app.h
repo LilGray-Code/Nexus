@@ -8,6 +8,7 @@
  * initial runtime is single-foreground-process and has no POSIX/libc or
  * dynamic-linker guarantee. All syscall pointers must reference app memory.
  */
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -29,6 +30,9 @@
 #define NEXUS_APP_SYS_GAMEPAD_POLL 13ULL
 #define NEXUS_APP_SYS_AUDIO_WRITE 14ULL
 #define NEXUS_APP_SYS_CPU_INFO 15ULL
+#define NEXUS_APP_SYS_AUDIO_MIX_WRITE 16ULL
+#define NEXUS_APP_SYS_AUDIO_SET_GAIN 17ULL
+#define NEXUS_APP_SYS_AUDIO_SET_PAUSED 18ULL
 
 #define NEXUS_APP_INPUT_KEYBOARD 1U
 #define NEXUS_APP_INPUT_MOUSE 2U
@@ -69,6 +73,20 @@ struct nexus_app_input_event {
 #define NEXUS_APP_AUDIO_SAMPLE_RATE_HZ 48000U
 #define NEXUS_APP_AUDIO_CHANNELS 2U
 #define NEXUS_APP_AUDIO_MAX_FRAMES 1024U
+#define NEXUS_APP_AUDIO_MAX_STREAMS 8U
+#define NEXUS_APP_AUDIO_GAIN_Q15_ONE 32768U
+
+/*
+ * One independent 48 kHz signed-16 stereo source for a single mixed block.
+ * Frames beyond frame_count are silence; gains use unsigned Q15 [0, 32768].
+ * The pointer and all samples remain in the calling app's address space.
+ */
+struct nexus_app_audio_mix_stream {
+    const int16_t *interleaved_s16_stereo;
+    uint32_t frame_count;
+    uint16_t gain_left_q15;
+    uint16_t gain_right_q15;
+};
 
 struct nexus_app_gamepad_event {
     uint16_t device_id;
@@ -209,15 +227,47 @@ static inline uint8_t nexus_app_gamepad_button_pressed(
         (event->buttons & (UINT32_C(1) << button)) != 0U ? 1U : 0U;
 }
 
-/* Queue up to 1024 interleaved signed 16-bit stereo frames at 48 kHz.
- * Returns 0 when accepted, -NEXUS_APP_EAGAIN when the single DMA buffer is
- * still busy, -NEXUS_APP_ENODEV when no audio device is present, -EFAULT for
- * an invalid pointer, or -NEXUS_APP_EINVAL for an invalid frame count.
+/* Queue up to 1024 interleaved signed 16-bit stereo frames at 48 kHz
+ * into this process's bounded audio stream. Returns the number of frames
+ * accepted (which may be partial), -NEXUS_APP_EAGAIN when that stream queue
+ * is full, -NEXUS_APP_ENODEV when no audio device/service is present, or a
+ * negative errno for an invalid pointer or frame count. Queued audio is mixed
+ * with other process streams and drained after the process exits.
  */
 static inline int64_t nexus_app_audio_write_48k_s16_stereo(
     const int16_t *interleaved_samples, uint32_t sample_frames) {
     return nexus_app_syscall3(NEXUS_APP_SYS_AUDIO_WRITE,
         (uint64_t)(uintptr_t)interleaved_samples, sample_frames, 0U);
+}
+
+/*
+ * Mix up to eight independent stereo sources into one queued block
+ * owned by the calling process. Returns the number of frames accepted
+ * (possibly partial), -NEXUS_APP_EAGAIN when the process stream queue is full,
+ * -NEXUS_APP_ENODEV when no audio device is ready, or a negative errno for
+ * bad pointers, descriptors, gains or frame counts.
+ */
+static inline int64_t nexus_app_audio_mix_write_48k_s16_stereo(
+    const struct nexus_app_audio_mix_stream *streams, uint32_t stream_count,
+    uint32_t output_frames) {
+    return nexus_app_syscall3(NEXUS_APP_SYS_AUDIO_MIX_WRITE,
+        (uint64_t)(uintptr_t)streams, stream_count, output_frames);
+}
+
+/*
+ * Set the calling process's output gain. Each channel uses unsigned Q15
+ * [0, 32768]. This does not change any other process's stream.
+ */
+static inline int64_t nexus_app_audio_set_gain_q15(
+    uint16_t left_gain_q15, uint16_t right_gain_q15) {
+    return nexus_app_syscall3(NEXUS_APP_SYS_AUDIO_SET_GAIN,
+        left_gain_q15, right_gain_q15, 0U);
+}
+
+/* Pause/resume only the calling process's queued audio stream (0 or 1). */
+static inline int64_t nexus_app_audio_set_paused(bool paused) {
+    return nexus_app_syscall3(NEXUS_APP_SYS_AUDIO_SET_PAUSED,
+        paused ? 1U : 0U, 0U, 0U);
 }
 
 static inline int64_t nexus_app_get_display(

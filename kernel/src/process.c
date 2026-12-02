@@ -170,9 +170,11 @@ bool process_run(uint32_t pid, uint64_t *exit_status) {
     const uint64_t kernel_stack_top = (uint64_t)(uintptr_t)
         (process->kernel_stack + sizeof(process->kernel_stack));
     uint64_t status = UINT64_MAX;
+    usermode_process_audio_begin(pid);
     const bool executed =
         usermode_execute(process->address_space, process->entry_point,
                          process->stack_pointer, kernel_stack_top, &status);
+    usermode_process_audio_end(pid);
     const bool reclaimed =
         paging_destroy_user_address_space(process->address_space);
     process->address_space = 0U;

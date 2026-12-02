@@ -10,10 +10,15 @@ GAMEPAD.ELF
 AUDIO.ELF
   Demonstrates one bounded AC'97 48 kHz stereo PCM submission at a time.
 
+AUDIO_MIX.ELF
+  Demonstrates mixing two independent stereo sources with per-channel gain.
+
 PIE.ELF
   Demonstrates the static-PIE loader and symbol-free relative relocations.
 
 To build your own native app, use kernel/include/nexus/app.h and run:
   make -C sdk CC=gcc
-\nARCADE.ELF
+
+
+ARCADE.ELF
   Play Nexus Breakout with keyboard arrows or a supported USB HID gamepad.

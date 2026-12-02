@@ -3,6 +3,8 @@
 
 #include "elf64.h"
 #include "ac97.h"
+#include "audio_mixer.h"
+#include "audio_service.h"
 #include "cpu.h"
 #include "smp.h"
 #include "fpu.h"
@@ -22,6 +24,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
+_Static_assert(NEXUS_APP_AUDIO_MAX_STREAMS == NEXUS_AUDIO_MIX_MAX_STREAMS,
+               "native SDK and kernel audio stream limits must match");
+_Static_assert(NEXUS_APP_AUDIO_MAX_FRAMES == NEXUS_AC97_MAX_FRAMES,
+               "native SDK and AC97 audio frame limits must match");
+_Static_assert(NEXUS_APP_AUDIO_CHANNELS == NEXUS_AC97_CHANNELS,
+               "native SDK and AC97 channel counts must match");
+
 #define USER_CODE_VA 0x00400000ULL
 #define USER_EXIT_STATUS 42U
 #define TEST_ELF_FILE_CAPACITY 8192U
@@ -29,6 +38,60 @@
 #define USERMODE_FD_BASE 3U
 
 static uint8_t audio_staging[NEXUS_AC97_MAX_BYTES];
+static struct nexus_app_audio_mix_stream
+    audio_mix_user_streams[NEXUS_AUDIO_MIX_MAX_STREAMS];
+static struct nexus_audio_mix_stream
+    audio_mix_kernel_streams[NEXUS_AUDIO_MIX_MAX_STREAMS];
+static int16_t audio_mix_samples[NEXUS_AUDIO_MIX_MAX_STREAMS]
+                                 [NEXUS_AC97_MAX_FRAMES * NEXUS_AC97_CHANNELS];
+static int16_t audio_mix_output[NEXUS_AC97_MAX_FRAMES * NEXUS_AC97_CHANNELS];
+static uint32_t audio_mix_process_id;
+static uint32_t audio_mix_process_stream_id;
+static volatile uint32_t audio_mix_syscall_lock;
+
+static void audio_mix_syscall_lock_acquire(void) {
+    while (__atomic_exchange_n(&audio_mix_syscall_lock, 1U,
+                               __ATOMIC_ACQUIRE) != 0U)
+        __asm__ volatile ("pause");
+}
+
+static void audio_mix_syscall_lock_release(void) {
+    __atomic_store_n(&audio_mix_syscall_lock, 0U, __ATOMIC_RELEASE);
+}
+
+static uint32_t audio_stream_for_current_process(void) {
+    if (audio_mix_process_id == 0U) return 0U;
+    if (audio_mix_process_stream_id != 0U) return audio_mix_process_stream_id;
+
+    uint32_t stream_id = 0U;
+    if (!nexus_audio_stream_open(
+            audio_mix_process_id, NEXUS_AUDIO_GAIN_Q15_ONE,
+            NEXUS_AUDIO_GAIN_Q15_ONE, &stream_id))
+        return 0U;
+    audio_mix_process_stream_id = stream_id;
+    return stream_id;
+}
+
+void usermode_process_audio_begin(uint32_t pid) {
+    audio_mix_syscall_lock_acquire();
+    if (audio_mix_process_stream_id != 0U)
+        (void)nexus_audio_stream_close(audio_mix_process_stream_id);
+    audio_mix_process_stream_id = 0U;
+    audio_mix_process_id = pid;
+    audio_mix_syscall_lock_release();
+}
+
+void usermode_process_audio_end(uint32_t pid) {
+    audio_mix_syscall_lock_acquire();
+    if (audio_mix_process_id == pid) {
+        if (audio_mix_process_stream_id != 0U)
+            (void)nexus_audio_stream_close(audio_mix_process_stream_id);
+        audio_mix_process_stream_id = 0U;
+        audio_mix_process_id = 0U;
+    }
+    audio_mix_syscall_lock_release();
+}
+
 
 struct test_elf_header {
     uint8_t ident[16];
@@ -479,18 +542,118 @@ int64_t usermode_sys_audio_write(uint64_t user_samples,
         sample_frames > NEXUS_AC97_MAX_FRAMES)
         return -NEXUS_EINVAL;
     const size_t bytes = (size_t)sample_frames * 4U;
-    if (!paging_copy_from_user(audio_staging, user_samples, bytes))
+
+    audio_mix_syscall_lock_acquire();
+    if (!paging_copy_from_user(audio_staging, user_samples, bytes)) {
+        audio_mix_syscall_lock_release();
         return -NEXUS_EFAULT;
-    const enum nexus_ac97_submit_result result =
-        ac97_write_pcm_s16_stereo_48k(
-            (const int16_t *)audio_staging, (uint32_t)sample_frames);
-    switch (result) {
-        case NEXUS_AC97_SUBMIT_OK: return 0;
-        case NEXUS_AC97_SUBMIT_BUSY: return -NEXUS_EAGAIN;
-        case NEXUS_AC97_SUBMIT_NOT_READY: return -NEXUS_ENODEV;
-        case NEXUS_AC97_SUBMIT_INVALID: return -NEXUS_EINVAL;
-        default: return -NEXUS_EIO;
     }
+    const uint32_t stream_id = audio_stream_for_current_process();
+    if (stream_id == 0U) {
+        audio_mix_syscall_lock_release();
+        return -NEXUS_ENODEV;
+    }
+    const uint32_t accepted = nexus_audio_stream_write(
+        stream_id, (const int16_t *)audio_staging, (uint32_t)sample_frames);
+    audio_mix_syscall_lock_release();
+    return accepted != 0U ? (int64_t)accepted : -NEXUS_EAGAIN;
+}
+
+
+int64_t usermode_sys_audio_mix_write(uint64_t user_streams,
+                                     uint64_t stream_count,
+                                     uint64_t output_frames) {
+    if (stream_count > NEXUS_AUDIO_MIX_MAX_STREAMS ||
+        output_frames == 0U ||
+        output_frames > NEXUS_AC97_MAX_FRAMES ||
+        (stream_count != 0U && user_streams == 0U))
+        return -NEXUS_EINVAL;
+
+    audio_mix_syscall_lock_acquire();
+    const size_t count = (size_t)stream_count;
+    if (count != 0U) {
+        const size_t descriptor_bytes =
+            count * sizeof(audio_mix_user_streams[0]);
+        if (user_streams > UINT64_MAX - descriptor_bytes ||
+            !paging_copy_from_user(audio_mix_user_streams, user_streams,
+                                   descriptor_bytes)) {
+            audio_mix_syscall_lock_release();
+            return -NEXUS_EFAULT;
+        }
+    }
+
+    for (size_t i = 0U; i < count; ++i) {
+        const struct nexus_app_audio_mix_stream *source =
+            &audio_mix_user_streams[i];
+        if (source->frame_count > NEXUS_AC97_MAX_FRAMES ||
+            source->gain_left_q15 > NEXUS_APP_AUDIO_GAIN_Q15_ONE ||
+            source->gain_right_q15 > NEXUS_APP_AUDIO_GAIN_Q15_ONE ||
+            (source->frame_count != 0U &&
+             source->interleaved_s16_stereo == NULL)) {
+            audio_mix_syscall_lock_release();
+            return -NEXUS_EINVAL;
+        }
+        if (source->frame_count != 0U) {
+            const size_t sample_bytes =
+                (size_t)source->frame_count *
+                NEXUS_AC97_CHANNELS * sizeof(int16_t);
+            const uint64_t sample_address =
+                (uint64_t)(uintptr_t)source->interleaved_s16_stereo;
+            if (sample_address > UINT64_MAX - sample_bytes ||
+                !paging_copy_from_user(audio_mix_samples[i], sample_address,
+                                       sample_bytes)) {
+                audio_mix_syscall_lock_release();
+                return -NEXUS_EFAULT;
+            }
+        }
+        audio_mix_kernel_streams[i] = (struct nexus_audio_mix_stream){
+            .interleaved_s16_stereo = source->frame_count != 0U
+                ? audio_mix_samples[i] : NULL,
+            .frame_count = source->frame_count,
+            .gain_left_q15 = source->gain_left_q15,
+            .gain_right_q15 = source->gain_right_q15
+        };
+    }
+
+    if (!nexus_audio_mix_s16_stereo(
+            audio_mix_kernel_streams, count, audio_mix_output,
+            (uint32_t)output_frames)) {
+        audio_mix_syscall_lock_release();
+        return -NEXUS_EINVAL;
+    }
+    const uint32_t stream_id = audio_stream_for_current_process();
+    if (stream_id == 0U) {
+        audio_mix_syscall_lock_release();
+        return -NEXUS_ENODEV;
+    }
+    const uint32_t accepted = nexus_audio_stream_write(
+        stream_id, audio_mix_output, (uint32_t)output_frames);
+    audio_mix_syscall_lock_release();
+    return accepted != 0U ? (int64_t)accepted : -NEXUS_EAGAIN;
+}
+
+int64_t usermode_sys_audio_set_gain(uint64_t left_q15,
+                                          uint64_t right_q15) {
+    if (left_q15 > NEXUS_AUDIO_GAIN_Q15_ONE ||
+        right_q15 > NEXUS_AUDIO_GAIN_Q15_ONE)
+        return -NEXUS_EINVAL;
+    audio_mix_syscall_lock_acquire();
+    const uint32_t stream_id = audio_stream_for_current_process();
+    const bool updated = stream_id != 0U &&
+        nexus_audio_stream_set_gain(stream_id, (uint16_t)left_q15,
+                                    (uint16_t)right_q15);
+    audio_mix_syscall_lock_release();
+    return updated ? 0 : -NEXUS_ENODEV;
+}
+
+int64_t usermode_sys_audio_set_paused(uint64_t paused) {
+    if (paused > 1U) return -NEXUS_EINVAL;
+    audio_mix_syscall_lock_acquire();
+    const uint32_t stream_id = audio_stream_for_current_process();
+    const bool updated = stream_id != 0U &&
+        nexus_audio_stream_set_paused(stream_id, paused != 0U);
+    audio_mix_syscall_lock_release();
+    return updated ? 0 : -NEXUS_ENODEV;
 }
 
 int64_t usermode_sys_gamepad_poll(uint64_t user_event) {

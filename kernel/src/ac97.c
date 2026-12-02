@@ -1,4 +1,5 @@
 #include "ac97.h"
+#include "audio_mixer.h"
 
 #include "memory.h"
 #include "pci.h"
@@ -293,11 +294,10 @@ void ac97_poll(void) {
     }
 }
 
-enum nexus_ac97_submit_result ac97_write_pcm_s16_stereo_48k(
-    const int16_t *interleaved_samples, uint32_t sample_frames) {
+static enum nexus_ac97_submit_result ac97_check_submit_state(
+    uint32_t sample_frames) {
     if (!initialized) return NEXUS_AC97_SUBMIT_NOT_READY;
-    if (interleaved_samples == NULL || sample_frames == 0U ||
-        sample_frames > NEXUS_AC97_MAX_FRAMES)
+    if (sample_frames == 0U || sample_frames > NEXUS_AC97_MAX_FRAMES)
         return NEXUS_AC97_SUBMIT_INVALID;
 
     ac97_poll();
@@ -306,11 +306,12 @@ enum nexus_ac97_submit_result ac97_write_pcm_s16_stereo_48k(
         playback_failed = false;
         if (!reset_pcm_output()) return NEXUS_AC97_SUBMIT_IO_ERROR;
     }
+    return NEXUS_AC97_SUBMIT_OK;
+}
 
-    const size_t sample_count = (size_t)sample_frames * 2U;
-    for (size_t i = 0U; i < sample_count; ++i)
-        audio_buffer[i] = interleaved_samples[i];
-
+/* Start DMA from the already-prepared audio_buffer without an extra copy. */
+static enum nexus_ac97_submit_result ac97_start_prepared_pcm(
+    uint32_t sample_frames) {
     if (!nexus_ac97_build_bdl_entry(audio_physical, sample_frames, &bdl[0]))
         return NEXUS_AC97_SUBMIT_INVALID;
     __asm__ volatile ("" : : : "memory");
@@ -331,4 +332,30 @@ enum nexus_ac97_submit_result ac97_write_pcm_s16_stereo_48k(
     playback_timeout_ticks = ((uint64_t)sample_frames + 479ULL) /
                              480ULL + 2ULL;
     return NEXUS_AC97_SUBMIT_OK;
+}
+
+enum nexus_ac97_submit_result ac97_write_pcm_s16_stereo_48k(
+    const int16_t *interleaved_samples, uint32_t sample_frames) {
+    const enum nexus_ac97_submit_result state =
+        ac97_check_submit_state(sample_frames);
+    if (state != NEXUS_AC97_SUBMIT_OK) return state;
+    if (interleaved_samples == NULL)
+        return NEXUS_AC97_SUBMIT_INVALID;
+
+    const size_t sample_count = (size_t)sample_frames * 2U;
+    for (size_t i = 0U; i < sample_count; ++i)
+        audio_buffer[i] = interleaved_samples[i];
+    return ac97_start_prepared_pcm(sample_frames);
+}
+
+enum nexus_ac97_submit_result ac97_write_pcm_mixed_s16_stereo_48k(
+    const struct nexus_audio_mix_stream *streams, size_t stream_count,
+    uint32_t sample_frames) {
+    const enum nexus_ac97_submit_result state =
+        ac97_check_submit_state(sample_frames);
+    if (state != NEXUS_AC97_SUBMIT_OK) return state;
+    if (!nexus_audio_mix_s16_stereo(
+            streams, stream_count, audio_buffer, sample_frames))
+        return NEXUS_AC97_SUBMIT_INVALID;
+    return ac97_start_prepared_pcm(sample_frames);
 }

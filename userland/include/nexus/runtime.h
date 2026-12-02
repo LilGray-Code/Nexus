@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdbool.h>
 
 
 #include "nexus/syscall.h"
@@ -17,6 +18,11 @@ int nexus_strncmp(const char *left, const char *right, size_t maximum);
 void *nexus_memcpy(void *destination, const void *source, size_t length);
 void *nexus_memset(void *destination, int value, size_t length);
 int nexus_memcmp(const void *left, const void *right, size_t length);
+
+/* Per-process AC97 audio controls. Q15 channel gains are in [0, 32768]. */
+int64_t nexus_audio_set_gain_q15(uint16_t left_gain_q15,
+                                 uint16_t right_gain_q15);
+int64_t nexus_audio_set_paused(bool paused);
 
 /* Complete-write loop; returns bytes written or a negative Nexus errno. */
 int64_t nexus_write_all(int descriptor, const void *buffer, size_t length);

@@ -253,8 +253,26 @@ void interrupt_dispatch(const struct interrupt_frame *frame) {
                 syscall_frame_trace("return", mutable_frame);
                 return;
 
+            case NEXUS_SYS_AUDIO_MIX_WRITE:
+                mutable_frame->rax = (uint64_t)usermode_sys_audio_mix_write(
+                    frame->rdi, frame->rsi, frame->rdx);
+                syscall_frame_trace("return", mutable_frame);
+                return;
+
             case NEXUS_SYS_CPU_INFO:
                 mutable_frame->rax = (uint64_t)usermode_sys_cpu_info(
+                    frame->rdi);
+                syscall_frame_trace("return", mutable_frame);
+                return;
+
+            case NEXUS_SYS_AUDIO_SET_GAIN:
+                mutable_frame->rax = (uint64_t)usermode_sys_audio_set_gain(
+                    frame->rdi, frame->rsi);
+                syscall_frame_trace("return", mutable_frame);
+                return;
+
+            case NEXUS_SYS_AUDIO_SET_PAUSED:
+                mutable_frame->rax = (uint64_t)usermode_sys_audio_set_paused(
                     frame->rdi);
                 syscall_frame_trace("return", mutable_frame);
                 return;

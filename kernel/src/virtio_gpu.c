@@ -2701,6 +2701,46 @@ static bool gpu_virgl_triangle_readback_test(void) {
         pixels[centre + 1U] == 0U &&
         pixels[centre + 2U] == 255U &&
         pixels[centre + 3U] == 255U;
+    if (!pixels_match) goto cleanup;
+
+    /* Repeat the same position+color mesh through the 16-bit index path. */
+    if (!virtio_gpu_3d_draw_indexed_mesh_tgsi_rgba32(
+            target_id, interleaved_vertex_id, index16_id, 3U, 28U,
+            interleaved_elements, 2U,
+            interleaved_vertex_shader, interleaved_fragment_shader,
+            interleaved_constant, NULL))
+        goto cleanup;
+    result = (struct nexus_virtio_gpu_3d_readback_result){0};
+    if (!virtio_gpu_3d_readback_rgba8(
+            target_id, pixels, sizeof(pixels), &result) ||
+        result.width != 16U || result.height != 16U ||
+        result.pixels_read != 256U || result.row_stride_bytes != 64U)
+        goto cleanup;
+    pixels_match =
+        pixels[centre + 0U] == 0U &&
+        pixels[centre + 1U] == 0U &&
+        pixels[centre + 2U] == 255U &&
+        pixels[centre + 3U] == 255U;
+    if (!pixels_match) goto cleanup;
+
+    /* And exercise the 32-bit index path with that same interleaved layout. */
+    if (!virtio_gpu_3d_draw_indexed_mesh_tgsi_rgba32(
+            target_id, interleaved_vertex_id, index32_id, 3U, 28U,
+            interleaved_elements, 2U,
+            interleaved_vertex_shader, interleaved_fragment_shader,
+            interleaved_constant, NULL))
+        goto cleanup;
+    result = (struct nexus_virtio_gpu_3d_readback_result){0};
+    if (!virtio_gpu_3d_readback_rgba8(
+            target_id, pixels, sizeof(pixels), &result) ||
+        result.width != 16U || result.height != 16U ||
+        result.pixels_read != 256U || result.row_stride_bytes != 64U)
+        goto cleanup;
+    pixels_match =
+        pixels[centre + 0U] == 0U &&
+        pixels[centre + 1U] == 0U &&
+        pixels[centre + 2U] == 255U &&
+        pixels[centre + 3U] == 255U;
 
 cleanup:
     if (interleaved_vertex_id != 0U &&

@@ -83,6 +83,7 @@ enum desktop_settings_page {
     SETTINGS_SECURITY,
     SETTINGS_APPS,
     SETTINGS_ABOUT,
+    SETTINGS_BLUETOOTH,
     SETTINGS_PAGE_COUNT
 };
 #define SETTINGS_VISIBLE_TABS 5U
@@ -105,6 +106,15 @@ static struct nexus_bt_hci_classic_device desktop_bt_classic_devices[
 static uint8_t desktop_bt_classic_device_count;
 static const char *desktop_bt_status_message =
     "Bluetooth scan results appear here when a USB HCI adapter is available.";
+
+#define DESKTOP_WIFI_VISIBLE_NETWORKS 5U
+static size_t desktop_wifi_selected_network;
+static bool desktop_wifi_network_selected;
+static char desktop_wifi_passphrase[NEXUS_WIFI_PASSPHRASE_MAX + 1U];
+static size_t desktop_wifi_passphrase_length;
+static bool desktop_wifi_password_focus;
+static const char *desktop_wifi_status_message =
+    "Scan for nearby networks, then select one to connect.";
 
 static void desktop_bluetooth_refresh_cache(void) {
     struct nexus_bt_hci_advertisement advertisement;
@@ -1149,6 +1159,36 @@ static void desktop_wifi_format_scan_result(
             ? (char)value : '.';
         hardware_append_text(output, 96U, &length, character);
     }
+}
+
+static void desktop_wifi_clear_passphrase(void) {
+    volatile char *bytes = desktop_wifi_passphrase;
+    for (size_t i = 0U; i < sizeof(desktop_wifi_passphrase); ++i)
+        bytes[i] = '\0';
+    desktop_wifi_passphrase_length = 0U;
+    desktop_wifi_password_focus = false;
+}
+
+static bool desktop_wifi_connect_selected(void) {
+    struct nexus_wifi_network network;
+    if (!desktop_wifi_network_selected ||
+        !wifi_scan_result_at(desktop_wifi_selected_network, &network)) {
+        desktop_wifi_status_message = "Select a network from the scan results first.";
+        return false;
+    }
+    if (wifi_get_state() == NEXUS_WIFI_CONNECTING) {
+        desktop_wifi_status_message = "A Wi-Fi connection request is already active.";
+        desktop_wifi_clear_passphrase();
+        return false;
+    }
+    const char *credential = network.security == NEXUS_WIFI_SECURITY_OPEN
+        ? NULL : desktop_wifi_passphrase;
+    const bool accepted = wifi_connect(&network, credential);
+    desktop_wifi_clear_passphrase();
+    desktop_wifi_status_message = accepted
+        ? "Connection request sent; waiting for the radio and network link."
+        : "Connection request rejected; check the password and radio status.";
+    return accepted;
 }
 
 static void hardware_append_hex(char *output, size_t capacity,
@@ -2880,7 +2920,8 @@ static void draw_shell(void) {
     } else if (active_view == DESKTOP_SETTINGS) {
         static const char *const tab_labels[SETTINGS_PAGE_COUNT] = {
             "LOOK", "DISPLAY", "INPUT", "ACCESS", "SYSTEM", "DEVICES",
-            "NETWORK", "STORAGE", "POWER", "SECURITY", "APPS", "ABOUT"
+            "NETWORK", "STORAGE", "POWER", "SECURITY", "APPS", "ABOUT",
+            "BLUETOOTH"
         };
         const uint64_t tab_y = text_y - 2U;
         if ((size_t)settings_page < settings_tab_first_page)
@@ -3417,25 +3458,65 @@ static void draw_shell(void) {
                 graphics_draw_text(text_x, content_y + 230U,
                     "NO WI-FI SCAN RESULTS YET.",
                     1U, 171U, 191U, 211U);
+                desktop_wifi_network_selected = false;
             } else {
-                const size_t visible_results = wifi_scan_result_count() < 2U
-                    ? wifi_scan_result_count() : 2U;
+                const size_t visible_results =
+                    wifi_scan_result_count() < DESKTOP_WIFI_VISIBLE_NETWORKS
+                        ? wifi_scan_result_count()
+                        : DESKTOP_WIFI_VISIBLE_NETWORKS;
+                if (desktop_wifi_selected_network >= wifi_scan_result_count()) {
+                    desktop_wifi_selected_network = 0U;
+                    desktop_wifi_network_selected = false;
+                }
                 for (size_t i = 0U; i < visible_results; ++i) {
                     struct nexus_wifi_network result;
                     char result_line[96];
                     if (!wifi_scan_result_at(i, &result)) continue;
+                    if (desktop_wifi_network_selected &&
+                        i == desktop_wifi_selected_network) {
+                        graphics_fill_rect(text_x - 4U,
+                            content_y + 226U + i * 23U, 494U, 21U,
+                            34U, 78U, 105U);
+                    }
                     desktop_wifi_format_scan_result(&result, result_line);
-                    graphics_draw_text(text_x, content_y + 228U + i * 18U,
+                    graphics_draw_text(text_x, content_y + 230U + i * 23U,
                         result_line, 1U, 225U, 235U, 245U);
                 }
                 if (wifi_scan_result_count() > visible_results) {
                     format_labeled_u64("MORE NETWORKS: ",
                         wifi_scan_result_count() - visible_results, line);
-                    graphics_draw_text(text_x, content_y + 264U, line,
-                        1U, 171U, 191U, 211U);
+                    graphics_draw_text(text_x + 310U, content_y + 230U,
+                        line, 1U, 171U, 191U, 211U);
                 }
             }
-            desktop_bluetooth_draw(text_x, content_y + 278U);
+
+            graphics_draw_text(text_x, content_y + 354U, "PASSWORD",
+                               1U, 142U, 174U, 199U);
+            graphics_fill_rect(text_x + 90U, content_y + 342U,
+                               246U, 27U, 15U, 27U, 43U);
+            graphics_draw_rect(text_x + 90U, content_y + 342U,
+                               246U, 27U,
+                desktop_wifi_password_focus ? 108U : 63U,
+                desktop_wifi_password_focus ? 216U : 98U,
+                desktop_wifi_password_focus ? 229U : 130U);
+            char masked_password[NEXUS_WIFI_PASSPHRASE_MAX + 1U];
+            for (size_t i = 0U; i < desktop_wifi_passphrase_length; ++i)
+                masked_password[i] = '*';
+            masked_password[desktop_wifi_passphrase_length] = '\0';
+            graphics_draw_text(text_x + 98U, content_y + 350U,
+                masked_password[0] != '\0' ? masked_password : "TYPE PASSWORD",
+                1U, 225U, 235U, 245U);
+            desktop_settings_draw_button(text_x + 354U, content_y + 342U,
+                132U, 27U, "CONNECT", desktop_wifi_network_selected);
+            graphics_draw_text(text_x, content_y + 382U,
+                desktop_wifi_status_message, 1U, 108U, 216U, 229U);
+            graphics_draw_text(text_x, content_y + 405U,
+                "PASSWORD IS USED FOR THIS REQUEST ONLY; IT IS NOT SAVED.",
+                1U, 171U, 191U, 211U);
+        } else if (settings_page == SETTINGS_BLUETOOTH) {
+            desktop_settings_draw_heading(text_x, content_y,
+                "BLUETOOTH", "Pair keyboards, mice and other supported Bluetooth devices.");
+            desktop_bluetooth_draw(text_x, content_y + 70U);
         } else if (settings_page == SETTINGS_STORAGE) {
             char line[96], number[24];
             desktop_settings_draw_heading(text_x, content_y,
@@ -7779,9 +7860,57 @@ void desktop_handle_input(const struct nexus_input_event *event) {
                     }
                 }
             } else if (settings_page == SETTINGS_NETWORK) {
+                if (wifi_band_scan_available() &&
+                    py >= content_y + 190U && py < content_y + 222U &&
+                    px >= sx && px < sx + 136U) {
+                    desktop_wifi_network_selected = false;
+                    desktop_wifi_clear_passphrase();
+                    desktop_wifi_status_message =
+                        wifi_scan_band(NEXUS_WIFI_BAND_2GHZ)
+                            ? "Scanning the 2.4 GHz band."
+                            : "The 2.4 GHz scan could not be started.";
+                } else if (wifi_available() &&
+                    py >= content_y + 190U && py < content_y + 222U &&
+                    px >= sx + 145U && px < sx + 249U) {
+                    desktop_wifi_network_selected = false;
+                    desktop_wifi_clear_passphrase();
+                    desktop_wifi_status_message = wifi_scan()
+                        ? "Scanning available Wi-Fi bands."
+                        : "The Wi-Fi scan could not be started.";
+                } else if (py >= content_y + 226U &&
+                           py < content_y + 226U +
+                               (uint64_t)(wifi_scan_result_count() <
+                                   DESKTOP_WIFI_VISIBLE_NETWORKS
+                                   ? wifi_scan_result_count()
+                                   : DESKTOP_WIFI_VISIBLE_NETWORKS) * 23U &&
+                           px >= sx && px < sx + 494U) {
+                    desktop_wifi_selected_network =
+                        (size_t)((py - (content_y + 226U)) / 23U);
+                    desktop_wifi_network_selected =
+                        desktop_wifi_selected_network < wifi_scan_result_count();
+                    desktop_wifi_clear_passphrase();
+                    desktop_wifi_status_message = desktop_wifi_network_selected
+                        ? "Network selected. Enter its password when required."
+                        : "Select a valid network from the scan results.";
+                } else if (desktop_wifi_network_selected &&
+                    py >= content_y + 342U && py < content_y + 369U &&
+                    px >= sx + 90U && px < sx + 336U) {
+                    desktop_wifi_password_focus = true;
+                    desktop_wifi_status_message =
+                        "Password entry is active; press Enter to connect.";
+                } else if (desktop_wifi_network_selected &&
+                    py >= content_y + 342U && py < content_y + 369U &&
+                    px >= sx + 354U && px < sx + 486U) {
+                    (void)desktop_wifi_connect_selected();
+                } else {
+                    desktop_wifi_password_focus = false;
+                }
+            } else if (settings_page == SETTINGS_BLUETOOTH) {
                 struct nexus_bt_pairing_request pairing = {0};
+                const uint64_t bluetooth_y = content_y + 70U;
                 if (xhci_bluetooth_get_pairing_request(&pairing) &&
-                    py >= content_y + 390U && py < content_y + 417U &&
+                    py >= bluetooth_y + 112U &&
+                    py < bluetooth_y + 139U &&
                     px >= sx + 260U && px < sx + 484U) {
                     const uint64_t relative_x = px - (sx + 260U);
                     if (relative_x < 104U) {
@@ -7803,27 +7932,19 @@ void desktop_handle_input(const struct nexus_input_event *event) {
                             desktop_bt_status_message =
                                 "Pairing request expired or could not be rejected.";
                     }
-                } else if (wifi_band_scan_available() &&
-                    py >= content_y + 190U && py < content_y + 222U &&
-                    px >= sx && px < sx + 136U) {
-                    (void)wifi_scan_band(NEXUS_WIFI_BAND_2GHZ);
-                } else if (wifi_available() &&
-                    py >= content_y + 190U && py < content_y + 222U &&
-                    px >= sx + 145U && px < sx + 249U) {
-                    (void)wifi_scan();
-                } else if (py >= content_y + 274U &&
-                           py < content_y + 303U &&
+                } else if (py >= bluetooth_y - 4U &&
+                           py < bluetooth_y + 23U &&
                            px >= sx + 360U && px < sx + 488U) {
                     if (xhci_bluetooth_start_scan())
                         desktop_bt_status_message = "Bluetooth LE scan is active.";
                     else
                         desktop_bt_status_message = "No ready USB Bluetooth HCI adapter.";
                 } else if (px >= sx + 360U && px < sx + 488U &&
-                           py >= content_y + 328U &&
-                           py < content_y + 328U +
-                               (uint64_t)desktop_bt_device_count * 31U) {
+                    py >= bluetooth_y + 50U &&
+                    py < bluetooth_y + 54U +
+                        (uint64_t)desktop_bt_device_count * 31U) {
                     const uint64_t row =
-                        (py - (content_y + 328U)) / 31U;
+                        (py - (bluetooth_y + 50U)) / 31U;
                     if (row < desktop_bt_device_count) {
                         const struct nexus_bt_hci_advertisement *peer =
                             &desktop_bt_devices[row].advertisement;
@@ -7834,34 +7955,35 @@ void desktop_handle_input(const struct nexus_input_event *event) {
                             desktop_bt_status_message =
                                 "Could not start connection; adapter may be busy.";
                     }
-                } else if (px >= sx + 360U && px < sx + 488U &&
-                    py >= content_y + 406U +
-                        (uint64_t)desktop_bt_device_count * 31U &&
-                    py < content_y + 433U +
-                        (uint64_t)desktop_bt_device_count * 31U) {
-                    if (xhci_bluetooth_start_classic_inquiry())
-                        desktop_bt_status_message =
-                            "Classic BR/EDR inquiry is active.";
-                    else
-                        desktop_bt_status_message =
-                            "Classic inquiry unavailable; adapter may be busy.";
-                } else if (px >= sx + 360U && px < sx + 488U &&
-                    py >= content_y + 457U +
-                        (uint64_t)desktop_bt_device_count * 31U &&
-                    py < content_y + 457U +
-                        (uint64_t)desktop_bt_device_count * 31U +
-                        (uint64_t)desktop_bt_classic_device_count * 29U) {
-                    const uint64_t row = (py -
-                        (content_y + 457U +
-                         (uint64_t)desktop_bt_device_count * 31U)) / 29U;
-                    if (row < desktop_bt_classic_device_count &&
-                        xhci_bluetooth_connect_classic((size_t)row))
-                        desktop_bt_status_message =
-                            "BR/EDR connection requested; HIDP requires controller-reported encryption.";
-                    else
-                        desktop_bt_status_message =
-                            "Classic connection could not be started.";
+                } else {
+                    const uint64_t classic_y = bluetooth_y + 132U +
+                        (uint64_t)desktop_bt_device_count * 31U;
+                    if (px >= sx + 360U && px < sx + 488U &&
+                        py >= classic_y - 4U && py < classic_y + 23U) {
+                        if (xhci_bluetooth_start_classic_inquiry())
+                            desktop_bt_status_message =
+                                "Classic BR/EDR inquiry is active.";
+                        else
+                            desktop_bt_status_message =
+                                "Classic inquiry unavailable; adapter may be busy.";
+                    } else if (px >= sx + 360U && px < sx + 488U &&
+                        py >= classic_y + 47U +
+                            (uint64_t)desktop_bt_classic_device_count * 0U &&
+                        py < classic_y + 47U +
+                            (uint64_t)desktop_bt_classic_device_count * 29U +
+                            29U) {
+                        const uint64_t row = (py -
+                            (classic_y + 47U)) / 29U;
+                        if (row < desktop_bt_classic_device_count &&
+                            xhci_bluetooth_connect_classic((size_t)row))
+                            desktop_bt_status_message =
+                                "BR/EDR connection requested; HIDP requires controller-reported encryption.";
+                        else
+                            desktop_bt_status_message =
+                                "Classic connection could not be started.";
+                    }
                 }
+            }
             }
             if (changed) desktop_preferences_save();
             else desktop_settings_apply();
@@ -8490,6 +8612,30 @@ void desktop_handle_input(const struct nexus_input_event *event) {
     }
     if (active_view == DESKTOP_SETTINGS) {
         if ((event->scancode & 0x80U) != 0U) return;
+        if (settings_page == SETTINGS_NETWORK && desktop_wifi_password_focus) {
+            if (event->scancode == 0x01U) {
+                desktop_wifi_password_focus = false;
+            } else if (event->scancode == 0x0EU) {
+                if (desktop_wifi_passphrase_length != 0U)
+                    desktop_wifi_passphrase[--desktop_wifi_passphrase_length] = '\0';
+            } else if (event->scancode == 0x1CU) {
+                (void)desktop_wifi_connect_selected();
+            } else {
+                const char value = terminal_scancode_char(
+                    (uint8_t)(event->scancode & 0x7FU));
+                if (value >= 0x20 && value <= 0x7E &&
+                    desktop_wifi_passphrase_length <
+                        NEXUS_WIFI_PASSPHRASE_MAX) {
+                    desktop_wifi_passphrase[desktop_wifi_passphrase_length++] =
+                        value;
+                    desktop_wifi_passphrase[desktop_wifi_passphrase_length] =
+                        '\0';
+                }
+            }
+            draw_shell();
+            draw_pointer();
+            return;
+        }
         if (event->scancode == 0x01U) {
             desktop_open_view(DESKTOP_HOME);
         } else if (event->scancode == 0x4BU) {

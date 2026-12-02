@@ -3,6 +3,7 @@
 
 #include "paging.h"
 #include "process.h"
+#include "random.h"
 #include "scheduler.h"
 #include "usermode.h"
 
@@ -184,6 +185,34 @@ bool nexus_linux_syscall_set_kernel_stack(uint64_t stack_top) {
 }
 
 
+
+#define LINUX_GRND_NONBLOCK 0x1U
+#define LINUX_GRND_RANDOM   0x2U
+#define LINUX_GETRANDOM_MAX 256U
+
+static int64_t linux_sys_getrandom(uint64_t user_buffer,
+                                   uint64_t length, uint64_t flags) {
+    static uint8_t staging[LINUX_GETRANDOM_MAX];
+    if ((flags & ~(uint64_t)(LINUX_GRND_NONBLOCK |
+                             LINUX_GRND_RANDOM)) != 0U)
+        return -NEXUS_LINUX_EINVAL;
+    if (length == 0U) return 0;
+    if (!nexus_rng_available()) return -NEXUS_LINUX_EAGAIN;
+
+    const size_t amount = length > sizeof(staging)
+        ? sizeof(staging) : (size_t)length;
+    if (!nexus_rng_fill(staging, amount)) {
+        volatile uint8_t *wipe = staging;
+        for (size_t i = 0U; i < sizeof(staging); ++i) wipe[i] = 0U;
+        return -NEXUS_LINUX_EAGAIN;
+    }
+
+    const bool copied = paging_copy_to_user(user_buffer, staging, amount);
+    volatile uint8_t *wipe = staging;
+    for (size_t i = 0U; i < sizeof(staging); ++i) wipe[i] = 0U;
+    return copied ? (int64_t)amount : -NEXUS_LINUX_EFAULT;
+}
+
 #define LINUX_ARCH_SET_GS 0x1001U
 #define LINUX_ARCH_SET_FS 0x1002U
 #define LINUX_ARCH_GET_FS 0x1003U
@@ -294,6 +323,8 @@ int64_t nexus_linux_syscall_dispatch(
 
         case NEXUS_LINUX_SYS_ARCH_PRCTL:
             return linux_sys_arch_prctl(frame->rdi, frame->rsi);
+        case NEXUS_LINUX_SYS_GETRANDOM:
+            return linux_sys_getrandom(frame->rdi, frame->rsi, frame->rdx);
 
         case NEXUS_LINUX_SYS_UNAME:
             return linux_sys_uname(frame->rdi);

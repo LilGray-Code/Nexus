@@ -1536,6 +1536,81 @@ bool virtio_gpu_3d_resource_upload(uint32_t resource_id,
     return true;
 }
 
+bool virtio_gpu_3d_resource_upload_indices(
+    uint32_t resource_id, const void *indices,
+    uint32_t index_count, uint32_t index_size) {
+    if (resource_id <= VIRTIO_GPU_RESOURCE_ID || indices == NULL ||
+        index_count < 3U || (index_count % 3U) != 0U ||
+        (index_size != 2U && index_size != 4U) ||
+        index_count > VIRTIO_GPU_MAX_BUFFER_BYTES / index_size)
+        return false;
+
+    const size_t data_length = (size_t)index_count * index_size;
+    const uint8_t *bytes = (const uint8_t *)indices;
+    uint32_t maximum_index = 0U;
+    for (uint32_t i = 0U; i < index_count; ++i) {
+        const size_t offset = (size_t)i * index_size;
+        uint32_t value = (uint32_t)bytes[offset] |
+                         ((uint32_t)bytes[offset + 1U] << 8U);
+        if (index_size == 4U) {
+            value |= ((uint32_t)bytes[offset + 2U] << 16U) |
+                     ((uint32_t)bytes[offset + 3U] << 24U);
+        }
+        if (value > maximum_index) maximum_index = value;
+    }
+
+    /* Check the intended resource role and invalidate stale index metadata. */
+    gpu_resource_table_lock();
+    const size_t initial_slot = gpu_find_tracked_resource(resource_id);
+    if (initial_slot == VIRTIO_GPU_MAX_3D_RESOURCES) {
+        gpu_resource_table_unlock();
+        return false;
+    }
+    struct virtio_gpu_tracked_resource *resource =
+        &tracked_resources[initial_slot];
+    const struct nexus_virtio_gpu_3d_resource_desc *description =
+        &resource->description;
+    const bool valid_resource =
+        resource->attached &&
+        description->target == NEXUS_VIRGL_PIPE_BUFFER &&
+        (description->bind & NEXUS_VIRGL_PIPE_BIND_INDEX_BUFFER) != 0U &&
+        description->width == data_length &&
+        description->height == 1U && description->depth == 1U &&
+        description->array_size == 1U &&
+        description->last_level == 0U && description->nr_samples == 0U;
+    resource->index_data_valid = false;
+    gpu_resource_table_unlock();
+    if (!valid_resource) return false;
+
+    if (!virtio_gpu_3d_resource_upload(resource_id, indices, data_length))
+        return false;
+
+    /*
+     * Publish the validated maximum only after the fenced upload succeeded.
+     * A concurrent destroy/reset makes the second lookup fail closed.
+     */
+    gpu_resource_table_lock();
+    const size_t final_slot = gpu_find_tracked_resource(resource_id);
+    if (final_slot == VIRTIO_GPU_MAX_3D_RESOURCES) {
+        gpu_resource_table_unlock();
+        return false;
+    }
+    resource = &tracked_resources[final_slot];
+    if (!resource->attached ||
+        resource->description.target != NEXUS_VIRGL_PIPE_BUFFER ||
+        (resource->description.bind & NEXUS_VIRGL_PIPE_BIND_INDEX_BUFFER) == 0U ||
+        resource->description.width != data_length) {
+        gpu_resource_table_unlock();
+        return false;
+    }
+    resource->index_count = index_count;
+    resource->index_size = index_size;
+    resource->maximum_index = maximum_index;
+    resource->index_data_valid = true;
+    gpu_resource_table_unlock();
+    return true;
+}
+
 bool virtio_gpu_3d_draw_triangles_rgba32(
     uint32_t render_target_resource_id, uint32_t vertex_resource_id,
     uint32_t vertex_count, const uint32_t rgba[4],

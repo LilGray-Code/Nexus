@@ -12,6 +12,7 @@
 #include "nexus/app.h"
 #include "paging.h"
 #include "process.h"
+#include "render_service.h"
 #include "serial.h"
 #include "syscall.h"
 #include "timer.h"
@@ -574,6 +575,72 @@ int64_t usermode_sys_cpu_info(uint64_t user_info) {
         return -NEXUS_EFAULT;
     return paging_copy_to_user(user_info, &info, sizeof(info))
         ? 0 : -NEXUS_EFAULT;
+}
+
+int64_t usermode_sys_render_device_query(uint64_t user_info) {
+    const uint32_t pid = process_current_pid();
+    if (pid == 0U) return -NEXUS_ENODEV;
+    struct nexus_render_device_info info;
+    if (!paging_user_range_writable(
+            user_info, sizeof(struct nexus_render_device_info)))
+        return -NEXUS_EFAULT;
+    if (nexus_render_device_query(pid, &info) < 0)
+        return -NEXUS_ENODEV;
+    return paging_copy_to_user(user_info, &info, sizeof(info))
+        ? 0 : -NEXUS_EFAULT;
+}
+
+int64_t usermode_sys_render_resource_create(uint64_t user_request) {
+    struct nexus_app_render_resource request;
+    if (!paging_copy_from_user(&request, user_request, sizeof(request)))
+        return -NEXUS_EFAULT;
+    if (request.structure_size != sizeof(request) ||
+        request.abi_version != NEXUS_APP_ABI_VERSION ||
+        request.resource_id != 0U || request.reserved != 0U)
+        return -NEXUS_EINVAL;
+
+    const struct nexus_render_resource_desc description = {
+        .width = request.width,
+        .height = request.height,
+        .format = request.format,
+        .usage = request.usage
+    };
+    uint32_t resource_id = 0U;
+    const int64_t result = nexus_render_resource_create(
+        process_current_pid(), &description, &resource_id);
+    if (result < 0) return result;
+
+    request.resource_id = resource_id;
+    if (!paging_copy_to_user(user_request, &request, sizeof(request))) {
+        (void)nexus_render_resource_destroy(process_current_pid(), resource_id);
+        return -NEXUS_EFAULT;
+    }
+    return 0;
+}
+
+int64_t usermode_sys_render_resource_destroy(uint64_t resource_id) {
+    return nexus_render_resource_destroy(process_current_pid(),
+                                         (uint32_t)resource_id);
+}
+
+int64_t usermode_sys_render_resource_clear(uint64_t user_request) {
+    struct nexus_app_render_clear request;
+    if (!paging_copy_from_user(&request, user_request, sizeof(request)))
+        return -NEXUS_EFAULT;
+    if (request.structure_size != sizeof(request) ||
+        request.abi_version != NEXUS_APP_ABI_VERSION ||
+        request.reserved != 0U)
+        return -NEXUS_EINVAL;
+
+    uint64_t completed_fence = 0U;
+    const int64_t result = nexus_render_resource_clear(
+        process_current_pid(), request.resource_id, request.rgba,
+        &completed_fence);
+    if (result < 0) return result;
+    request.completed_fence = completed_fence;
+    if (!paging_copy_to_user(user_request, &request, sizeof(request)))
+        return -NEXUS_EFAULT;
+    return 0;
 }
 
 int64_t usermode_sys_clock_ticks(void) {

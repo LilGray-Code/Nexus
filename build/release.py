@@ -158,6 +158,8 @@ REQUIRED_KERNEL_SYMBOLS = {
     "nexus_audio_stream_set_paused",
     "nexus_audio_stream_close",
     "nexus_audio_stream_get_status",
+    "usermode_sys_audio_set_gain",
+    "usermode_sys_audio_set_paused",
     "nexus_audio_service_poll",
     "ac97_write_pcm_mixed_s16_stereo_48k",
     "usermode_sys_audio_mix_write",

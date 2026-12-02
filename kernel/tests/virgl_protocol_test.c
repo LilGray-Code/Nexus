@@ -333,11 +333,11 @@ static void test_interleaved_vertex_layout_encodes_multiple_attributes(void) {
     uint32_t stream[768U];
     size_t dwords = 0U;
     const char vertex[] =
-        "VERT\\nDCL IN[0]\nDCL IN[1]\nDCL OUT[0], POSITION\n"
+        "VERT\nDCL IN[0]\nDCL IN[1]\nDCL OUT[0], POSITION\n"
         "DCL OUT[1], COLOR\nMOV OUT[0], IN[0]\nMOV OUT[1], IN[1]\nEND\n";
     const char fragment[] =
-        "FRAG\\nDCL IN[0], COLOR\\nDCL OUT[0], COLOR\\n"
-        "MOV OUT[0], IN[0]\\nEND\\n";
+        "FRAG\nDCL IN[0], COLOR\nDCL OUT[0], COLOR\n"
+        "MOV OUT[0], IN[0]\nEND\n";
     const uint32_t rgba[4] = {
         0x3F800000U, 0x3F800000U, 0x3F800000U, 0x3F800000U
     };
@@ -408,8 +408,8 @@ static void test_interleaved_vertex_layout_encodes_multiple_attributes(void) {
 static void test_interleaved_vertex_layout_rejects_invalid_attributes(void) {
     uint32_t stream[768U];
     size_t dwords = 0U;
-    const char vertex[] = "VERT\\nDCL IN[0]\\nEND\\n";
-    const char fragment[] = "FRAG\\nDCL CONST[0]\\nEND\\n";
+    const char vertex[] = "VERT\nDCL IN[0]\nEND\n";
+    const char fragment[] = "FRAG\nDCL CONST[0]\nEND\n";
     const uint32_t rgba[4] = {0x3F800000U, 0U, 0U, 0x3F800000U};
     struct nexus_virgl_vertex_element element = {
         .src_offset = 0U,

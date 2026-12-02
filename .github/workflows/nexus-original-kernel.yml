@@ -884,7 +884,7 @@ jobs:
             exit "$status"
           fi
           cat virgl-serial.log
-          grep -q "Virgl clear/readback pixels verified" virgl-serial.log
+          grep -q "Virgl clear/triangle readback pixels verified" virgl-serial.log
           grep -q "physical GPU execution is not established" virgl-serial.log
           grep -q "desktop still uses CPU rasterization" virgl-serial.log
 

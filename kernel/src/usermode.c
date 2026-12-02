@@ -32,6 +32,12 @@
 
 static uint8_t audio_staging[NEXUS_AC97_MAX_BYTES];
 
+struct nexus_linux_iovec {
+    uint64_t base;
+    uint64_t length;
+};
+#define NEXUS_LINUX_IOV_MAX 16U
+
 struct test_elf_header {
     uint8_t ident[16];
     uint16_t type;
@@ -541,6 +547,8 @@ int64_t usermode_sys_writev(uint64_t descriptor, uint64_t user_iov,
     uint64_t total = 0U;
     for (uint64_t i = 0U; i < iov_count; ++i) {
         const struct nexus_linux_iovec *vector = &vectors[i];
+        if (vector->length > (uint64_t)INT64_MAX - total)
+            return total != 0U ? (int64_t)total : -NEXUS_EINVAL;
         if (vector->base > UINT64_MAX - vector->length)
             return total != 0U ? (int64_t)total : -NEXUS_EFAULT;
         uint64_t copied = 0U;
@@ -632,11 +640,6 @@ int64_t usermode_sys_read(uint64_t descriptor, uint64_t user_buffer,
 }
 
 
-struct nexus_linux_iovec {
-    uint64_t base;
-    uint64_t length;
-};
-#define NEXUS_LINUX_IOV_MAX 16U
 
 int64_t usermode_sys_readv(uint64_t descriptor, uint64_t user_iov,
                            uint64_t iov_count) {
@@ -650,6 +653,8 @@ int64_t usermode_sys_readv(uint64_t descriptor, uint64_t user_iov,
     uint64_t total = 0U;
     for (uint64_t i = 0U; i < iov_count; ++i) {
         const struct nexus_linux_iovec *vector = &vectors[i];
+        if (vector->length > (uint64_t)INT64_MAX - total)
+            return total != 0U ? (int64_t)total : -NEXUS_EINVAL;
         if (vector->base > UINT64_MAX - vector->length)
             return total != 0U ? (int64_t)total : -NEXUS_EFAULT;
         uint64_t copied = 0U;

@@ -46,10 +46,15 @@ sets a fragment constant buffer for the chosen color, and submits the draw with
 a completion fence. The render target can then be read back separately for
 pixel verification.
 
+A bounded TGSI-text variant also accepts caller-supplied vertex and fragment
+shader text (up to 4 KiB per shader), while retaining the same fixed float3
+vertex-element and fragment-constant layout. This is a low-level Virgl/Gallium
+shader-text interface, not a GLSL compiler or an OpenGL/Vulkan userspace API.
+
 This is a first reusable primitive, not a full rendering engine: it currently
 supports non-indexed triangle lists with tightly packed float3 vertices and one fragment color constant,
-not indexed or instanced drawing, general vertex layouts, arbitrary shaders,
-textures, depth/stencil, blending modes, pipeline caching, or a userspace
+not indexed or instanced drawing, general vertex layouts, arbitrary pipeline
+state, textures, depth/stencil, blending modes, pipeline caching, or a userspace
 graphics API. The desktop continues to render through its CPU rasterizer.
 
 ### Virgl render-target readback verification

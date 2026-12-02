@@ -6,11 +6,15 @@ on:
       - nexus-linux-syscall-compat-20261202
     paths:
       - "kernel/src/linux_syscall*"
+      - "kernel/src/linux_vm*"
+      - "kernel/src/paging.c"
+      - "kernel/src/paging.h"
       - "kernel/src/usermode*"
       - "kernel/src/process*"
       - "kernel/src/main.c"
       - "kernel/Makefile"
       - "kernel/tests/linux_syscall_test.c"
+      - "kernel/tests/linux_vm_test.c"
       - "build/release.py"
       - ".github/workflows/nexus-linux-syscall-tests.yml"
   pull_request:
@@ -18,11 +22,15 @@ on:
       - nexus-original-kernel-roadmap
     paths:
       - "kernel/src/linux_syscall*"
+      - "kernel/src/linux_vm*"
+      - "kernel/src/paging.c"
+      - "kernel/src/paging.h"
       - "kernel/src/usermode*"
       - "kernel/src/process*"
       - "kernel/src/main.c"
       - "kernel/Makefile"
       - "kernel/tests/linux_syscall_test.c"
+      - "kernel/tests/linux_vm_test.c"
       - "build/release.py"
       - ".github/workflows/nexus-linux-syscall-tests.yml"
   workflow_dispatch:

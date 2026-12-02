@@ -17,6 +17,14 @@ static uint64_t mock_seek_offset;
 static uint64_t mock_seek_whence;
 static uint64_t mock_sleep_request;
 static uint64_t mock_sleep_remainder;
+static uint64_t mock_getcwd_buffer;
+static uint64_t mock_getcwd_size;
+static uint64_t mock_access_path;
+static uint64_t mock_access_mode;
+static uint64_t mock_statat_dirfd;
+static uint64_t mock_statat_path;
+static uint64_t mock_statat_buffer;
+static uint64_t mock_statat_flags;
 static uint64_t mock_write_fd;
 static uint64_t mock_write_buffer;
 static uint64_t mock_write_length;
@@ -96,6 +104,26 @@ int64_t usermode_sys_lseek(uint64_t descriptor, uint64_t offset,
 int64_t usermode_sys_nanosleep(uint64_t request, uint64_t remainder) {
     mock_sleep_request = request;
     mock_sleep_remainder = remainder;
+    return 0;
+}
+
+int64_t usermode_sys_getcwd(uint64_t buffer, uint64_t size) {
+    mock_getcwd_buffer = buffer;
+    mock_getcwd_size = size;
+    return (int64_t)buffer;
+}
+int64_t usermode_sys_access(uint64_t path, uint64_t mode) {
+    mock_access_path = path;
+    mock_access_mode = mode;
+    return 0;
+}
+int64_t usermode_sys_newfstatat(uint64_t directory_fd,
+                                uint64_t path, uint64_t stat_buffer,
+                                uint64_t flags) {
+    mock_statat_dirfd = directory_fd;
+    mock_statat_path = path;
+    mock_statat_buffer = stat_buffer;
+    mock_statat_flags = flags;
     return 0;
 }
 int64_t usermode_sys_clock_ticks(void) { return mock_ticks; }
@@ -258,6 +286,33 @@ static void test_linux_memory_syscalls_forward_linux_registers(void) {
     assert(mock_brk_request == frame.rdi);
 }
 
+static void test_linux_getcwd_access_and_newfstatat_dispatch(void) {
+    struct nexus_linux_syscall_frame frame =
+        make_frame(NEXUS_LINUX_SYS_GETCWD);
+    frame.rdi = 0x730000U;
+    frame.rsi = 64U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 0x730000);
+    assert(mock_getcwd_buffer == frame.rdi &&
+           mock_getcwd_size == frame.rsi);
+
+    frame = make_frame(NEXUS_LINUX_SYS_ACCESS);
+    frame.rdi = 0x740000U;
+    frame.rsi = 4U; /* R_OK */
+    assert(nexus_linux_syscall_dispatch(&frame) == 0);
+    assert(mock_access_path == frame.rdi && mock_access_mode == 4U);
+
+    frame = make_frame(NEXUS_LINUX_SYS_NEWFSTATAT);
+    frame.rdi = (uint64_t)(int64_t)-100; /* AT_FDCWD */
+    frame.rsi = 0x750000U;
+    frame.rdx = 0x760000U;
+    frame.r10 = 0U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 0);
+    assert(mock_statat_dirfd == frame.rdi &&
+           mock_statat_path == frame.rsi &&
+           mock_statat_buffer == frame.rdx &&
+           mock_statat_flags == 0U);
+}
+
 static void test_linux_fstat_lseek_and_nanosleep_dispatch(void) {
     struct nexus_linux_syscall_frame frame =
         make_frame(NEXUS_LINUX_SYS_FSTAT);
@@ -373,6 +428,7 @@ int main(void) {
     test_arch_prctl_fs_and_gs_thread_bases();
     test_getrandom_is_hardware_gated_and_bounded();
     test_linux_fstat_lseek_and_nanosleep_dispatch();
+    test_linux_getcwd_access_and_newfstatat_dispatch();
     test_exit_uses_kernel_return_sentinel();
     puts("NEXUS LINUX X86-64 SYSCALL ABI TESTS PASSED");
     return 0;

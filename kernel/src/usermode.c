@@ -582,6 +582,127 @@ int64_t usermode_sys_close(uint64_t descriptor) {
     return 0;
 }
 
+struct linux_x86_64_stat {
+    uint64_t device;
+    uint64_t inode;
+    uint64_t link_count;
+    uint32_t mode;
+    uint32_t user_id;
+    uint32_t group_id;
+    uint32_t pad0;
+    uint64_t special_device;
+    int64_t size;
+    int64_t block_size;
+    int64_t blocks;
+    int64_t access_seconds;
+    uint64_t access_nanoseconds;
+    int64_t modify_seconds;
+    uint64_t modify_nanoseconds;
+    int64_t change_seconds;
+    uint64_t change_nanoseconds;
+    int64_t reserved[3];
+};
+_Static_assert(sizeof(struct linux_x86_64_stat) == 144U,
+               "Linux x86-64 struct stat ABI must be 144 bytes");
+
+int64_t usermode_sys_fstat(uint64_t descriptor, uint64_t user_stat) {
+    if (descriptor < USERMODE_FD_BASE ||
+        descriptor >= USERMODE_FD_BASE + USERMODE_FILE_SLOTS)
+        return -NEXUS_EBADF;
+    const size_t slot = (size_t)(descriptor - USERMODE_FD_BASE);
+    if (!usermode_file_used[slot]) return -NEXUS_EBADF;
+
+    uint32_t size = 0U;
+    if (!vfs_file_size(&usermode_files[slot], &size))
+        return -NEXUS_EIO;
+
+    /* All currently exposed VFS handles are regular, read-only files. */
+    const struct linux_x86_64_stat value = {
+        .device = 1U,
+        .inode = (uint64_t)slot + 1U,
+        .link_count = 1U,
+        .mode = 0100444U, /* S_IFREG | 0444 */
+        .user_id = 0U,
+        .group_id = 0U,
+        .special_device = 0U,
+        .size = (int64_t)size,
+        .block_size = 4096,
+        .blocks = ((int64_t)size + 511LL) / 512LL
+    };
+    return paging_copy_to_user(user_stat, &value, sizeof(value))
+        ? 0 : -NEXUS_EFAULT;
+}
+
+int64_t usermode_sys_lseek(uint64_t descriptor, uint64_t raw_offset,
+                           uint64_t whence) {
+    if (descriptor < USERMODE_FD_BASE ||
+        descriptor >= USERMODE_FD_BASE + USERMODE_FILE_SLOTS)
+        return -NEXUS_EBADF;
+    const size_t slot = (size_t)(descriptor - USERMODE_FD_BASE);
+    if (!usermode_file_used[slot]) return -NEXUS_EBADF;
+
+    uint32_t file_size = 0U;
+    if (!vfs_file_size(&usermode_files[slot], &file_size))
+        return -NEXUS_EIO;
+
+    uint64_t base = 0U;
+    if (whence == 1U) {
+        base = usermode_files[slot].offset;
+    } else if (whence == 2U) {
+        base = file_size;
+    } else if (whence != 0U) {
+        return -NEXUS_EINVAL;
+    }
+
+    const int64_t offset = (int64_t)raw_offset;
+    uint64_t target = base;
+    if (offset < 0) {
+        const uint64_t magnitude = (uint64_t)(-(offset + 1LL)) + 1U;
+        if (magnitude > base) return -NEXUS_EINVAL;
+        target = base - magnitude;
+    } else {
+        if ((uint64_t)offset > UINT64_MAX - base)
+            return -NEXUS_EINVAL;
+        target = base + (uint64_t)offset;
+    }
+
+    /* This VFS is read-only through the Linux descriptor interface. */
+    if (target > file_size || target > UINT32_MAX)
+        return -NEXUS_EINVAL;
+    usermode_files[slot].offset = (uint32_t)target;
+    return (int64_t)target;
+}
+
+struct linux_user_timespec {
+    int64_t seconds;
+    int64_t nanoseconds;
+};
+_Static_assert(sizeof(struct linux_user_timespec) == 16U,
+               "Linux timespec ABI must be 16 bytes");
+
+int64_t usermode_sys_nanosleep(uint64_t user_request,
+                               uint64_t user_remainder) {
+    (void)user_remainder; /* No signals exist yet, so sleeps complete in full. */
+    struct linux_user_timespec request;
+    if (!paging_copy_from_user(&request, user_request, sizeof(request)))
+        return -NEXUS_EFAULT;
+    if (request.seconds < 0 || request.nanoseconds < 0 ||
+        request.nanoseconds >= 1000000000LL)
+        return -NEXUS_EINVAL;
+    if (request.seconds == 0 && request.nanoseconds == 0) return 0;
+
+    const uint64_t seconds = (uint64_t)request.seconds;
+    if (seconds > UINT64_MAX / 100U) return -NEXUS_EINVAL;
+    uint64_t ticks = seconds * 100U;
+    const uint64_t fraction_ticks =
+        ((uint64_t)request.nanoseconds + 9999999ULL) / 10000000ULL;
+    if (fraction_ticks > UINT64_MAX - ticks) return -NEXUS_EINVAL;
+    ticks += fraction_ticks;
+    if (ticks == 0U) ticks = 1U;
+    return scheduler_sleep_ticks(ticks) ? 0 : -NEXUS_EINVAL;
+}
+
+
 int64_t usermode_sys_input_poll(uint64_t user_event) {
     if (!paging_user_range_writable(user_event,
                                     sizeof(struct nexus_app_input_event))) {

@@ -48,7 +48,7 @@ jobs:
       - name: Test Linux syscall dispatch, errno, and structure copying
         run: |
           set -euo pipefail
-          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+          cc -DNEXUS_LINUX_SYSCALL_HOST_TEST -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
             -Ikernel/src -Ikernel/include kernel/src/linux_syscall.c \
             kernel/tests/linux_syscall_test.c \
             -o /tmp/nexus-linux-syscall-test

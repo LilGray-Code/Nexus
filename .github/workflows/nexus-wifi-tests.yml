@@ -12,6 +12,8 @@ on:
       - "kernel/src/wifi_channel.h"
       - "kernel/src/wifi_80211.c"
       - "kernel/src/wifi_80211.h"
+      - "kernel/src/wifi_station.c"
+      - "kernel/src/wifi_station.h"
       - "kernel/src/wifi_pci.c"
       - "kernel/src/wifi_pci.h"
       - "kernel/src/win_driver_inf.c"
@@ -26,6 +28,7 @@ on:
       - "kernel/tests/wifi_test.c"
       - "kernel/tests/wifi_channel_test.c"
       - "kernel/tests/wifi_80211_test.c"
+      - "kernel/tests/wifi_station_test.c"
       - "kernel/tests/wifi_pci_test.c"
       - "kernel/tests/win_driver_inf_test.c"
       - "kernel/tests/win_driver_pe_test.c"
@@ -41,6 +44,8 @@ on:
       - "kernel/src/wifi_channel.h"
       - "kernel/src/wifi_80211.c"
       - "kernel/src/wifi_80211.h"
+      - "kernel/src/wifi_station.c"
+      - "kernel/src/wifi_station.h"
       - "kernel/src/wifi_pci.c"
       - "kernel/src/wifi_pci.h"
       - "kernel/src/win_driver_inf.c"
@@ -55,6 +60,7 @@ on:
       - "kernel/tests/wifi_test.c"
       - "kernel/tests/wifi_channel_test.c"
       - "kernel/tests/wifi_80211_test.c"
+      - "kernel/tests/wifi_station_test.c"
       - "kernel/tests/wifi_pci_test.c"
       - "kernel/tests/win_driver_inf_test.c"
       - "kernel/tests/win_driver_pe_test.c"
@@ -89,6 +95,12 @@ jobs:
             kernel/tests/wifi_80211_test.c -o /tmp/nexus-wifi-80211-test
       - name: Run 802.11 beacon parser tests
         run: /tmp/nexus-wifi-80211-test
+      - name: Compile and run 802.11 station association tests
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/wifi_station.c \
+            kernel/tests/wifi_station_test.c -o /tmp/nexus-wifi-station-test
+          /tmp/nexus-wifi-station-test
       - name: Compile Wi-Fi PCI and Windows INF integration tests
         run: |
           cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \

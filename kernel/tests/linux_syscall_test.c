@@ -18,6 +18,25 @@ static uint64_t mock_vm_args[6];
 static int64_t mock_vm_result = 0x1000000000LL;
 static uint64_t mock_brk_request;
 static uint64_t mock_brk_result = 0x00402000ULL;
+static uint64_t mock_msr_fs_base;
+static uint64_t mock_msr_gs_base;
+static uint64_t mock_msr_kernel_gs_base;
+#define TEST_MSR_FS_BASE 0xC0000100U
+#define TEST_MSR_GS_BASE 0xC0000101U
+#define TEST_MSR_KERNEL_GS_BASE 0xC0000102U
+
+uint64_t nexus_linux_test_read_msr(uint32_t msr) {
+    if (msr == TEST_MSR_FS_BASE) return mock_msr_fs_base;
+    if (msr == TEST_MSR_GS_BASE) return mock_msr_gs_base;
+    if (msr == TEST_MSR_KERNEL_GS_BASE) return mock_msr_kernel_gs_base;
+    return 0U;
+}
+void nexus_linux_test_write_msr(uint32_t msr, uint64_t value) {
+    if (msr == TEST_MSR_FS_BASE) mock_msr_fs_base = value;
+    else if (msr == TEST_MSR_GS_BASE) mock_msr_gs_base = value;
+    else if (msr == TEST_MSR_KERNEL_GS_BASE)
+        mock_msr_kernel_gs_base = value;
+}
 static int32_t mock_yields;
 static int64_t mock_ticks = 12345;
 volatile uint64_t usermode_exit_status;
@@ -205,6 +224,43 @@ static void test_linux_memory_syscalls_forward_linux_registers(void) {
     assert(mock_brk_request == frame.rdi);
 }
 
+static void test_arch_prctl_fs_and_gs_thread_bases(void) {
+    struct nexus_linux_syscall_frame frame =
+        make_frame(NEXUS_LINUX_SYS_ARCH_PRCTL);
+    const uint64_t fs = 0x0000000070001000ULL;
+    const uint64_t gs = 0x0000000070002000ULL;
+
+    frame.rdi = 0x1002U; /* ARCH_SET_FS */
+    frame.rsi = fs;
+    assert(nexus_linux_syscall_dispatch(&frame) == 0);
+    assert(mock_msr_fs_base == fs);
+
+    uint64_t output = 0U;
+    frame.rdi = 0x1003U; /* ARCH_GET_FS */
+    frame.rsi = (uint64_t)(uintptr_t)&output;
+    assert(nexus_linux_syscall_dispatch(&frame) == 0);
+    assert(output == fs);
+
+    frame.rdi = 0x1001U; /* ARCH_SET_GS */
+    frame.rsi = gs;
+    assert(nexus_linux_syscall_dispatch(&frame) == 0);
+    assert(mock_msr_kernel_gs_base == gs);
+
+    output = 0U;
+    frame.rdi = 0x1004U; /* ARCH_GET_GS */
+    frame.rsi = (uint64_t)(uintptr_t)&output;
+    assert(nexus_linux_syscall_dispatch(&frame) == 0);
+    assert(output == gs);
+
+    frame.rdi = 0x1002U;
+    frame.rsi = NEXUS_LINUX_USER_TOP;
+    assert(nexus_linux_syscall_dispatch(&frame) ==
+           -NEXUS_LINUX_EINVAL);
+    frame.rdi = 0x77U;
+    assert(nexus_linux_syscall_dispatch(&frame) ==
+           -NEXUS_LINUX_EINVAL);
+}
+
 static void test_exit_uses_kernel_return_sentinel(void) {
     struct nexus_linux_syscall_frame frame = make_frame(
         NEXUS_LINUX_SYS_EXIT);
@@ -228,6 +284,7 @@ int main(void) {
     test_read_openat_and_close_dispatch();
     test_getpid_yield_uname_and_monotonic_clock();
     test_linux_memory_syscalls_forward_linux_registers();
+    test_arch_prctl_fs_and_gs_thread_bases();
     test_exit_uses_kernel_return_sentinel();
     puts("NEXUS LINUX X86-64 SYSCALL ABI TESTS PASSED");
     return 0;

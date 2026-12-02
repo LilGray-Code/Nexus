@@ -59,7 +59,7 @@ breakout_source = (ROOT / "sdk" / "examples" / "breakout_game.c").read_text(enco
 sdk_makefile = (ROOT / "sdk" / "Makefile").read_text(encoding="utf-8")
 iso_builder = (ROOT / "build" / "build-iso.sh").read_text(encoding="utf-8")
 assert "NEXUS_APP_SYS_FRAME_PRESENT 16ULL" in app_header
-assert "nexus_app_frame_present()" in app_header
+assert "nexus_app_frame_present(void)" in app_header
 assert "nexus_app_frame_present()" in breakout_source
 assert "$(ARCADE_APP)" in sdk_makefile
 assert "sdk/build/breakout_game.elf" in iso_builder

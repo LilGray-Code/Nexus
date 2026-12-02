@@ -1,6 +1,7 @@
 #ifndef NEXUS_TIMER_H
 #define NEXUS_TIMER_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 void timer_init(uint32_t frequency_hz);

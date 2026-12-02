@@ -11,7 +11,7 @@ The first Nexus-owned native application ABI targets x86-64 **static ELF64 ET_EX
 - display size, pixel format, and byte stride;
 - monotonic timer ticks and interruptible sleep;
 - bounded XRGB8888 framebuffer blits;
-- optional AC'97 48 kHz, signed 16-bit stereo output through a bounded per-process queue. A process can submit single-source blocks or mix up to eight app-provided S16 stereo sources per block, apply independent left/right unsigned Q15 gains, sum in a wider integer type, saturate to S16, and queue up to 1,024 frames per syscall. Each process has an independent 4,096-frame kernel ring with partial-write/backpressure reporting; the kernel audio service mixes up to eight process streams into each hardware DMA block. The process's final queued audio is drained after exit.
+- optional AC'97 48 kHz, signed 16-bit stereo output through a bounded per-process queue. A process can submit single-source blocks or mix up to eight app-provided S16 stereo sources per block, apply independent left/right unsigned Q15 gains, sum in a wider integer type, saturate to S16, and queue up to 1,024 frames per syscall. Each process has an independent 4,096-frame kernel ring with partial-write/backpressure reporting; the kernel audio service mixes up to eight process streams into each hardware DMA block. The calling app can set its own left/right output gain and pause/resume its own stream. The process's final queued audio is drained after exit.
 
 The kernel checks user pointers before copying data. Frame submission is capped at 16,384 source pixels per call. Input events and all SDK structures have fixed layout assertions in `kernel/tests/app_abi_layout_test.c`.
 

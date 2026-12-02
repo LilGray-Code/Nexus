@@ -30,4 +30,4 @@
 5. Validate DHCP, DNS, HTTPS, disconnect/reconnect and sleep/resume on the selected physical adapter before listing it as a functional path.
 6. Add a separate tested adapter entry for each additional chipset family. Do not infer support for another device from a shared vendor name or similar marketing model.
 
-The regulatory channel plan does not replace the regulatory-domain database, country/board policy, transmit-power constraints or vendor-specific calibration data. A driver must fail safely when these are unavailable.
+The FCC list is a conservative 1-11 baseline, not an exhaustive low-power/conditional authorization database. The regulatory channel plan does not replace the regulatory-domain database, country/board policy, transmit-power constraints or vendor-specific calibration data. Japan channel 14 is allowed only in legacy 802.11b mode; it is not a passive-only channel. A driver must fail safely when these are unavailable.

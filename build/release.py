@@ -52,6 +52,7 @@ SOURCE_GROUPS = (
     ("GAMING AND APPLICATION COMPATIBILITY", (
         "kernel/src/gaming.c", "kernel/src/game_library.c",
         "kernel/src/gaming_perf.c",
+        "kernel/src/gaming_runtime.c",
     )),
     ("DESKTOP GRAPHICS DISPLAY INPUT AND SETTINGS", (
         "kernel/src/desktop.c", "kernel/src/graphics.c",
@@ -166,6 +167,10 @@ REQUIRED_KERNEL_SYMBOLS = {
     "nexus_game_library_load",
     "nexus_game_library_launch",
     "nexus_gaming_perf_report",
+    "nexus_gaming_runtime_arm",
+    "nexus_gaming_runtime_process_start",
+    "nexus_gaming_runtime_record_present",
+    "nexus_gaming_runtime_get_last_report",
 }
 
 

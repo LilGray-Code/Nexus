@@ -20,6 +20,7 @@
 #include "app_store.h"
 #include "gaming.h"
 #include "game_library.h"
+#include "gaming_runtime.h"
 #include "boot_pack.h"
 #include "nxfs.h"
 
@@ -6663,7 +6664,7 @@ static void terminal_execute(void) {
     if (terminal_input[0] == 'h' && terminal_input[1] == 'e' &&
         terminal_input[2] == 'l' && terminal_input[3] == 'p' &&
         terminal_input[4] == '\0') {
-        const char *s = "help about games game ID diag cpu pci drivers driverlist drivererrors driverrescan driverload NAME driverunload NAME netdiag storage logs trace debug sdk mem uptime net dns HOST http HOST ls cat FILE run FILE ps touch write save rm clear";
+        const char *s = "help about games gameperf game ID diag cpu pci drivers driverlist drivererrors driverrescan driverload NAME driverunload NAME netdiag storage logs trace debug sdk mem uptime net dns HOST http HOST ls cat FILE run FILE ps touch write save rm clear";
         size_t i = 0; while (s[i] != '\0' && i < sizeof(terminal_output)-1U) { terminal_output[i]=s[i]; ++i; }
         terminal_output[i]='\0';
     } else if (terminal_input[0] == 'g' && terminal_input[1] == 'a' &&
@@ -6706,6 +6707,77 @@ static void terminal_execute(void) {
                     : "no games registered");
         else
             terminal_output[out] = '\0';
+    } else if (terminal_input[0] == 'g' && terminal_input[1] == 'a' &&
+               terminal_input[2] == 'm' && terminal_input[3] == 'e' &&
+               terminal_input[4] == 'p' && terminal_input[5] == 'e' &&
+               terminal_input[6] == 'r' && terminal_input[7] == 'f' &&
+               terminal_input[8] == '\0') {
+        char game_id[NEXUS_GAME_ID_MAX + 1U];
+        struct nexus_gaming_perf_report report;
+        if (!nexus_gaming_runtime_get_last_report(
+                game_id, sizeof(game_id), &report)) {
+            desktop_terminal_copy_message("no completed game telemetry report");
+        } else {
+            size_t out = 0U;
+            const char *prefix = "game ";
+            while (prefix[out] != '\0' && out < sizeof(terminal_output)-1U)
+                terminal_output[out] = prefix[out], ++out;
+            for (size_t i = 0U; game_id[i] != '\0' &&
+                 out < sizeof(terminal_output)-1U; ++i)
+                terminal_output[out++] = game_id[i];
+
+            const char *frames = " frames=";
+            for (size_t i = 0U; frames[i] != '\0' &&
+                 out < sizeof(terminal_output)-1U; ++i)
+                terminal_output[out++] = frames[i];
+            char number[21];
+            format_u64(report.frame_count, number);
+            for (size_t i = 0U; number[i] != '\0' &&
+                 out < sizeof(terminal_output)-1U; ++i)
+                terminal_output[out++] = number[i];
+
+            const char *fps = " avg-fps=";
+            for (size_t i = 0U; fps[i] != '\0' &&
+                 out < sizeof(terminal_output)-1U; ++i)
+                terminal_output[out++] = fps[i];
+            format_u64(report.average_fps_milli / 1000U, number);
+            for (size_t i = 0U; number[i] != '\0' &&
+                 out < sizeof(terminal_output)-1U; ++i)
+                terminal_output[out++] = number[i];
+            const char *dot = ".";
+            if (out < sizeof(terminal_output)-1U)
+                terminal_output[out++] = dot[0];
+            format_u64((report.average_fps_milli % 1000U) / 100U, number);
+            for (size_t i = 0U; number[i] != '\0' &&
+                 out < sizeof(terminal_output)-1U; ++i)
+                terminal_output[out++] = number[i];
+
+            const char *frame_time = " frame-ms=";
+            for (size_t i = 0U; frame_time[i] != '\0' &&
+                 out < sizeof(terminal_output)-1U; ++i)
+                terminal_output[out++] = frame_time[i];
+            format_u64(report.average_frame_time_ns / 1000000ULL, number);
+            for (size_t i = 0U; number[i] != '\0' &&
+                 out < sizeof(terminal_output)-1U; ++i)
+                terminal_output[out++] = number[i];
+
+            const char *cpu = report.cpu_utilization_valid
+                ? " cpu-busy-bp=" : " cpu-busy=UNAVAILABLE";
+            for (size_t i = 0U; cpu[i] != '\0' &&
+                 out < sizeof(terminal_output)-1U; ++i)
+                terminal_output[out++] = cpu[i];
+            if (report.cpu_utilization_valid) {
+                format_u64(report.cpu_utilization_basis_points, number);
+                for (size_t i = 0U; number[i] != '\0' &&
+                     out < sizeof(terminal_output)-1U; ++i)
+                    terminal_output[out++] = number[i];
+            }
+            const char *gpu = " GPU=NOT-MEASURED INPUT=NOT-MEASURED";
+            for (size_t i = 0U; gpu[i] != '\0' &&
+                 out < sizeof(terminal_output)-1U; ++i)
+                terminal_output[out++] = gpu[i];
+            terminal_output[out] = '\0';
+        }
     } else if (terminal_input[0] == 'g' && terminal_input[1] == 'a' &&
                terminal_input[2] == 'm' && terminal_input[3] == 'e' &&
                terminal_input[4] == ' ') {

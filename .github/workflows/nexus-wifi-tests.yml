@@ -98,8 +98,8 @@ jobs:
       - name: Compile and run 802.11 station association tests
         run: |
           cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
-            -Ikernel/src kernel/src/wifi_station.c \
-            kernel/tests/wifi_station_test.c -o /tmp/nexus-wifi-station-test
+            -Ikernel/src kernel/src/wifi_station.c kernel/src/wpa2_ccmp.c \
+            kernel/src/aes_ccm.c kernel/tests/wifi_station_test.c -o /tmp/nexus-wifi-station-test
           /tmp/nexus-wifi-station-test
       - name: Compile Wi-Fi PCI and Windows INF integration tests
         run: |

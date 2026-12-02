@@ -71,6 +71,7 @@ int main(void) {
     assert(wifi_band_scan_available());
     assert(wifi_get_state() == NEXUS_WIFI_READY);
     assert(wifi_get_regulatory_domain() == NEXUS_WIFI_REGDOMAIN_UNKNOWN);
+    assert(!wifi_scan());
     struct nexus_wifi_channel channels[NEXUS_WIFI_24GHZ_MAX_CHANNELS];
     size_t channel_count = 0U;
     assert(!wifi_get_24ghz_channel_plan(
@@ -171,6 +172,7 @@ int main(void) {
     assert(wifi_get_state() == NEXUS_WIFI_CONNECTING);
     wifi_report_connected();
     assert(wifi_get_state() == NEXUS_WIFI_CONNECTED);
+    assert(!wifi_set_regulatory_domain(NEXUS_WIFI_REGDOMAIN_ETSI));
     wifi_disconnect();
     assert(mock.disconnects == 1U);
     assert(wifi_get_state() == NEXUS_WIFI_READY);

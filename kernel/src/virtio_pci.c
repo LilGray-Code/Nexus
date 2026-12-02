@@ -248,6 +248,15 @@ bool virtio_pci_open(const struct nexus_pci_device *pci,
         return false;
     }
     device->features = ((uint64_t)1U << 32) | accepted_low;
+    serial_write("VIRTIO PCI: accepted feature mask=");
+    serial_write_hex(device->features);
+    serial_write(" notify BAR/cap/multiplier=");
+    serial_write_hex(device->notify_bar_physical);
+    serial_write("/");
+    serial_write_hex(device->notify_cap_offset);
+    serial_write("/");
+    serial_write_hex(device->notify_multiplier);
+    serial_write("\r\n");
     device->opened = true;
     return true;
 }
@@ -387,6 +396,15 @@ bool virtio_pci_queue_init(struct nexus_virtio_pci *device,
     serial_write("/");
     serial_write_hex(pages);
     serial_write("\r\n");
+    serial_write("VIRTIO PCI: queue ring physical desc/avail/used=");
+    serial_write_hex(physical);
+    serial_write("/");
+    serial_write_hex(physical + layout.available_offset);
+    serial_write("/");
+    serial_write_hex(physical + layout.used_offset);
+    serial_write(" bytes=");
+    serial_write_hex(layout.total_bytes);
+    serial_write("\r\n");
     return true;
 }
 
@@ -475,6 +493,15 @@ bool virtio_pci_queue_notify(struct nexus_virtio_queue *queue) {
         }
         queue->notify_address = (volatile uint16_t *)
             ((volatile uint8_t *)page + (physical & 0xFFFU));
+        serial_write("VIRTIO PCI: notify BAR/base/len/multiplier=");
+        serial_write_hex(queue->device->notify_bar_physical);
+        serial_write("/");
+        serial_write_hex(queue->device->notify_cap_offset);
+        serial_write("/");
+        serial_write_hex(queue->device->notify_cap_length);
+        serial_write("/");
+        serial_write_hex(queue->device->notify_multiplier);
+        serial_write("\r\n");
         serial_write("VIRTIO PCI: queue notify index/off/address=");
         serial_write_hex(queue->index);
         serial_write("/");

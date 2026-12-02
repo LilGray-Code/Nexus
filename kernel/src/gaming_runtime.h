@@ -29,6 +29,11 @@ bool nexus_gaming_runtime_get_active(char *game_id, size_t game_id_capacity,
                                      uint32_t *pid,
                                      uint64_t *cpu_busy_ns,
                                      uint64_t *present_events);
+/* A process may query only its own live telemetry snapshot. */
+bool nexus_gaming_runtime_get_live_report(
+    uint32_t caller_pid, uint64_t now_ns,
+    struct nexus_gaming_perf_report *report,
+    uint64_t *present_events);
 bool nexus_gaming_runtime_get_last_report(
     char *game_id, size_t game_id_capacity,
     struct nexus_gaming_perf_report *report);

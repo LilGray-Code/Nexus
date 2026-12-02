@@ -294,9 +294,12 @@ separate stick, button, and hat reports are merged into one full controller
 snapshot instead of overwriting one another. Bluetooth LE notifications are
 matched to their Report Reference handles and the xHCI Bluetooth bridge
 delivers snapshots and disconnect events through the same app input queue.
-The app SDK exposes named D-pad directions, a stick-deadzone helper, and
-button helpers. The bundled Breakout sample supports keyboard, left-stick,
-D-pad, and primary-button controls. This targets standard USB HID and BLE
+The shared gamepad queue coalesces unread snapshots per controller to
+retain the latest stick/button/hat state, preserves disconnect-before-reconnect
+ordering, and keeps USB slot IDs separate from Bluetooth HCI handle IDs. The
+app SDK exposes named D-pad directions, a stick-deadzone helper, and button
+helpers. The bundled Breakout sample supports keyboard, left-stick, D-pad,
+and primary-button controls. This targets standard USB HID and BLE
 HOGP joystick/gamepad collections only: proprietary XInput protocols,
 Bluetooth BR/EDR gamepad HIDP, rumble/force feedback, and physical controller
 certification remain unsupported or unverified. A first single-buffer AC'97

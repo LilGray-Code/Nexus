@@ -69,7 +69,7 @@ jobs:
       - name: Test native Nexus render service ownership and capability gates
         run: |
           set -euo pipefail
-          cc -std=gnu11 -O2 -Wall -Wextra -Werror \
+          cc -DNEXUS_RENDER_SERVICE_HOST_TEST -std=gnu11 -O2 -Wall -Wextra -Werror \
             -Ikernel/src kernel/src/render_service.c \
             kernel/tests/render_service_test.c \
             -o /tmp/nexus-render-service-test

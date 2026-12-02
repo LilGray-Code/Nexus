@@ -25,6 +25,7 @@ struct nexus_process {
 
 static struct nexus_process processes[NEXUS_PROCESS_MAX];
 static uint32_t next_pid = 1U;
+static uint32_t running_pid;
 static uint8_t process_image[PROCESS_MAX_IMAGE_SIZE]
     __attribute__((aligned(16)));
 
@@ -116,6 +117,11 @@ static bool copy_process_name(char destination[NEXUS_PROCESS_NAME_MAX],
 void process_init(void) {
     for (size_t i = 0; i < NEXUS_PROCESS_MAX; ++i) clear_slot(&processes[i]);
     next_pid = 1U;
+    running_pid = 0U;
+}
+
+uint32_t process_current_pid(void) {
+    return running_pid;
 }
 
 bool process_spawn_elf(const char *name, const void *image, size_t image_size,
@@ -170,9 +176,11 @@ bool process_run(uint32_t pid, uint64_t *exit_status) {
     const uint64_t kernel_stack_top = (uint64_t)(uintptr_t)
         (process->kernel_stack + sizeof(process->kernel_stack));
     uint64_t status = UINT64_MAX;
+    running_pid = pid;
     const bool executed =
         usermode_execute(process->address_space, process->entry_point,
                          process->stack_pointer, kernel_stack_top, &status);
+    running_pid = 0U;
     const bool reclaimed =
         paging_destroy_user_address_space(process->address_space);
     process->address_space = 0U;

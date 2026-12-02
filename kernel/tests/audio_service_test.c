@@ -141,17 +141,22 @@ static void test_pause_and_resume(void) {
     assert(nexus_audio_stream_open(5U, NEXUS_AUDIO_GAIN_Q15_ONE,
                                   NEXUS_AUDIO_GAIN_Q15_ONE, &id));
     const int16_t samples[] = {777, -777, 888, -888};
+    const int16_t additional[] = {999, -999};
     assert(nexus_audio_stream_write(id, samples, 2U) == 2U);
     assert(nexus_audio_stream_set_paused(id, true));
+    assert(nexus_audio_stream_write(id, additional, 1U) == 1U);
     assert(!nexus_audio_service_poll());
 
     struct nexus_audio_stream_status status;
     assert(nexus_audio_stream_get_status(id, &status));
-    assert(status.paused && status.queued_frames == 2U);
+    assert(status.paused && status.queued_frames == 3U);
     assert(nexus_audio_stream_set_paused(id, false));
     assert(nexus_audio_service_poll());
     assert(nexus_audio_stream_get_status(id, &status));
     assert(!status.paused && status.queued_frames == 0U);
+    assert(last_output[0] == 777 && last_output[1] == -777);
+    assert(last_output[2] == 888 && last_output[3] == -888);
+    assert(last_output[4] == 999 && last_output[5] == -999);
 }
 
 static void test_process_exit_drains_final_audio_tail(void) {

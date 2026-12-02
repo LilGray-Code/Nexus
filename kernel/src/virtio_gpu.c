@@ -441,6 +441,87 @@ static bool submit_command(const void *command, size_t command_length) {
     return response_length >= sizeof(struct virtio_gpu_header);
 }
 
+/*
+ * Submit a control-queue operation whose host-side completion must be
+ * explicitly fenced (not merely acknowledged as accepted). The queue lock
+ * serializes fence IDs with SUBMIT_3D and other fenced transfers.
+ */
+static bool submit_command_fenced(const void *command,
+                                  size_t command_length) {
+    if (!active || command == NULL ||
+        command_length < sizeof(struct virtio_gpu_header) ||
+        command_length > VIRTIO_GPU_COMMAND_BYTES ||
+        command_memory == NULL) return false;
+
+    gpu_command_queue_lock();
+    if (!active || virgl_next_fence == UINT64_MAX) {
+        gpu_command_queue_unlock();
+        return false;
+    }
+
+    const uint64_t fence = virgl_next_fence++;
+    struct virtio_gpu_header request_header;
+    const struct virtio_gpu_header *source_header =
+        (const struct virtio_gpu_header *)command;
+    request_header = *source_header;
+    request_header.flags |= VIRTIO_GPU_FLAG_FENCE;
+    request_header.fence_id = fence;
+
+    zero_bytes(command_memory, command_length);
+    copy_bytes(command_memory, (const uint8_t *)command, command_length);
+    copy_bytes(command_memory, (const uint8_t *)&request_header,
+               sizeof(request_header));
+    zero_bytes(command_memory + VIRTIO_GPU_RESPONSE_OFFSET,
+               VIRTIO_GPU_RESPONSE_CAPACITY);
+    virgl_last_submitted_fence = fence;
+
+    uint32_t response_length = 0U;
+    if (!virtio_pci_queue_submit_pair(
+            &control_queue, command_physical, (uint32_t)command_length,
+            command_physical + VIRTIO_GPU_RESPONSE_OFFSET,
+            VIRTIO_GPU_RESPONSE_CAPACITY, VIRTIO_GPU_COMMAND_TIMEOUT,
+            &response_length) ||
+        response_length < sizeof(struct virtio_gpu_header)) {
+        if (virgl_failed_submissions != UINT32_MAX)
+            ++virgl_failed_submissions;
+        virgl_command_submission_ready = false;
+        virgl_render_readback_verified = false;
+        gpu_set_virtio_3d_submission_ready(false, 0U);
+        gpu_set_virtio_3d_render_readback_verified(false);
+        gpu_command_queue_unlock();
+        return false;
+    }
+
+    const volatile uint8_t *response =
+        command_memory + VIRTIO_GPU_RESPONSE_OFFSET;
+    const uint32_t response_type = read_le32(response);
+    const uint32_t response_flags = read_le32(response + 4U);
+    const uint64_t response_fence = read_le64(response + 8U);
+    if (response_type != VIRTIO_GPU_RESP_OK_NODATA ||
+        (response_flags & VIRTIO_GPU_FLAG_FENCE) == 0U ||
+        response_fence != fence) {
+        if (virgl_failed_submissions != UINT32_MAX)
+            ++virgl_failed_submissions;
+        serial_write("VIRTIO GPU: fenced transfer response mismatch type/fence=");
+        serial_write_hex(response_type);
+        serial_write("/");
+        serial_write_hex(response_fence);
+        serial_write("\r\n");
+        if (response_type == VIRTIO_GPU_RESP_OK_NODATA) {
+            virgl_command_submission_ready = false;
+            virgl_render_readback_verified = false;
+            gpu_set_virtio_3d_submission_ready(false, 0U);
+            gpu_set_virtio_3d_render_readback_verified(false);
+        }
+        gpu_command_queue_unlock();
+        return false;
+    }
+
+    virgl_last_completed_fence = response_fence;
+    gpu_command_queue_unlock();
+    return true;
+}
+
 static void gpu_read_device_configuration(void) {
     device_scanout_count = 0U;
     device_capset_count = 0U;
@@ -1728,8 +1809,11 @@ bool virtio_gpu_3d_readback_rgba8(
         .stride = (uint32_t)row_bytes,
         .layer_stride = (uint32_t)total_bytes
     };
-    if (!submit_command(&transfer, sizeof(transfer))) {
-        /* Keep the DMA backing attached: the timed-out transfer may still run. */
+    if (!submit_command_fenced(&transfer, sizeof(transfer))) {
+        /*
+         * Keep the DMA backing attached: on a timeout or fence mismatch the
+         * host may still be writing it, so neither read nor free it yet.
+         */
         gpu_resource_table_unlock();
         return false;
     }

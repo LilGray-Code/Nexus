@@ -463,6 +463,10 @@ int64_t nexus_linux_syscall_dispatch(
             return nexus_linux_socket_connect(frame->rdi, frame->rsi,
                                                frame->rdx);
 
+        case NEXUS_LINUX_SYS_BIND:
+            return nexus_linux_socket_bind(frame->rdi, frame->rsi,
+                                           frame->rdx);
+
         case NEXUS_LINUX_SYS_SENDTO:
             return nexus_linux_socket_sendto(frame->rdi, frame->rsi,
                 frame->rdx, frame->r10, frame->r8, frame->r9);

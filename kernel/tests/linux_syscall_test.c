@@ -33,6 +33,7 @@ static uint64_t mock_statat_dirfd;
 static uint64_t mock_statat_path;
 static uint64_t mock_statat_buffer;
 static uint64_t mock_statat_flags;
+static uint64_t mock_statx_args[5];
 static uint64_t mock_write_fd;
 static uint64_t mock_write_buffer;
 static uint64_t mock_write_length;
@@ -178,6 +179,14 @@ int64_t usermode_sys_newfstatat(uint64_t directory_fd,
     mock_statat_buffer = stat_buffer;
     mock_statat_flags = flags;
     return 0;
+}
+int64_t usermode_sys_statx(uint64_t directory_fd,
+                           uint64_t path, uint64_t flags,
+                           uint64_t mask, uint64_t stat_buffer) {
+    mock_statx_args[0] = directory_fd; mock_statx_args[1] = path;
+    mock_statx_args[2] = flags; mock_statx_args[3] = mask;
+    mock_statx_args[4] = stat_buffer;
+    return 29;
 }
 int64_t usermode_sys_clock_ticks(void) { return mock_ticks; }
 uint64_t timer_monotonic_ns(void) { return mock_monotonic_ns; }
@@ -482,6 +491,21 @@ static void test_getrandom_is_hardware_gated_and_bounded(void) {
     mock_rng_fill_ok = true;
 }
 
+static void test_linux_statx_dispatch_registers(void) {
+    struct nexus_linux_syscall_frame frame =
+        make_frame(NEXUS_LINUX_SYS_STATX);
+    frame.rdi = (uint64_t)(int64_t)-100;
+    frame.rsi = 0x510000U;
+    frame.rdx = 0U;
+    frame.r10 = 0x7FFU;
+    frame.r8 = 0x520000U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 29);
+    assert(mock_statx_args[0] == frame.rdi &&
+           mock_statx_args[1] == frame.rsi &&
+           mock_statx_args[2] == frame.rdx &&
+           mock_statx_args[3] == frame.r10 &&
+           mock_statx_args[4] == frame.r8);
+}
 static void test_linux_pread_vectored_io_and_dup_dispatch(void) {
     struct nexus_linux_syscall_frame frame =
         make_frame(NEXUS_LINUX_SYS_PREAD64);
@@ -662,6 +686,7 @@ int main(void) {
     test_gettid_and_set_tid_address_lifecycle();
     test_linux_memory_syscalls_forward_linux_registers();
     test_linux_fcntl_dispatch();
+    test_linux_statx_dispatch_registers();
     test_linux_pread_vectored_io_and_dup_dispatch();
     test_linux_file_private_mmap_and_rollback();
     test_arch_prctl_fs_and_gs_thread_bases();

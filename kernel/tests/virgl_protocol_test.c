@@ -121,7 +121,7 @@ static void test_triangle_stream_encodes_shader_pipeline_and_draw(void) {
     assert(stream[i] == (1U | (NEXUS_VIRGL_OBJECT_SHADER << 8) |
                          (uint32_t)(5U + vertex_shader_dwords) << 16));
     assert(stream[i + 1U] == 11U && stream[i + 2U] == 0U);
-    assert(stream[i + 3U] != 0U && stream[i + 4U] == 5U);
+    assert(stream[i + 3U] != 0U && stream[i + 4U] == 64U);
     i += 1U + (size_t)((stream[i] >> 16) & 0xFFFFU);
     assert(stream[i] == (NEXUS_VIRGL_CMD_BIND_SHADER | (2U << 16)));
     assert(stream[i + 1U] == 11U && stream[i + 2U] == 0U);

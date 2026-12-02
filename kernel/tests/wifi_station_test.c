@@ -416,6 +416,45 @@ static void test_wpa2_ccmp_ethernet_data_and_replay_protection(void) {
         &station, protected_frame, protected_length,
         received, sizeof(received), &received_length)); /* Replay. */
 
+    /*
+     * Station-originated broadcast traffic must use GTK and its negotiated
+     * key ID, not the pairwise TK. Decode it with the GTK to verify both.
+     */
+    copy(ethernet, broadcast_mac, 6U);
+    assert(nexus_wifi_station_build_ethernet_mpdu(
+        &station, ethernet, sizeof(ethernet),
+        outgoing, sizeof(outgoing), &outgoing_length));
+    assert(nexus_wpa2_ccmp_header_decode(
+        outgoing + NEXUS_WIFI_STATION_MAC_HEADER_BYTES,
+        &key_id, &packet_number));
+    assert(key_id == 1U && packet_number == 2U);
+    struct nexus_wpa2_ccmp_replay_state transmit_group_replay = {0};
+    uint8_t decoded[NEXUS_WIFI_STATION_FRAME_MAX_BYTES];
+    size_t decoded_length = 0U;
+    assert(nexus_wpa2_ccmp_unprotect_frame(
+        group_tk, 1U, &transmit_group_replay,
+        outgoing, outgoing_length, NEXUS_WIFI_STATION_MAC_HEADER_BYTES,
+        decoded, sizeof(decoded), &decoded_length));
+    assert(decoded_length == NEXUS_WIFI_STATION_MAC_HEADER_BYTES +
+           8U + sizeof(ethernet) - 14U);
+    assert(decoded[24] == 0xAAU && decoded[29] == 0U);
+    assert(decoded[30] == 0x08U && decoded[31] == 0x00U);
+
+    /* Station-originated multicast uses the GTK as well as broadcast. */
+    const uint8_t multicast_mac[6] = {0x01U,0x00U,0x5EU,0x00U,0x00U,0x01U};
+    copy(ethernet, multicast_mac, 6U);
+    assert(nexus_wifi_station_build_ethernet_mpdu(
+        &station, ethernet, sizeof(ethernet),
+        outgoing, sizeof(outgoing), &outgoing_length));
+    assert(nexus_wpa2_ccmp_header_decode(
+        outgoing + NEXUS_WIFI_STATION_MAC_HEADER_BYTES,
+        &key_id, &packet_number));
+    assert(key_id == 1U && packet_number == 3U);
+    assert(nexus_wpa2_ccmp_unprotect_frame(
+        group_tk, 1U, &transmit_group_replay,
+        outgoing, outgoing_length, NEXUS_WIFI_STATION_MAC_HEADER_BYTES,
+        decoded, sizeof(decoded), &decoded_length));
+
     /* AP group traffic uses the negotiated GTK and GTK key ID. */
     copy(incoming_header + 4U, broadcast_mac, 6U);
     assert(nexus_wpa2_ccmp_protect_frame(

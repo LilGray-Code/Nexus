@@ -12,6 +12,7 @@ _Static_assert((NEXUS_AUDIO_SERVICE_RING_FRAMES &
 struct nexus_audio_stream_slot {
     bool active;
     bool paused;
+    bool closing;
     uint32_t stream_id;
     uint32_t owner_id;
     uint32_t head;
@@ -70,6 +71,7 @@ void nexus_audio_service_init(void) {
     for (size_t i = 0U; i < NEXUS_AUDIO_SERVICE_MAX_STREAMS; ++i) {
         streams[i].active = false;
         streams[i].paused = false;
+        streams[i].closing = false;
         streams[i].stream_id = 0U;
         streams[i].owner_id = 0U;
         streams[i].head = 0U;
@@ -114,6 +116,7 @@ bool nexus_audio_stream_open(uint32_t owner_id,
     struct nexus_audio_stream_slot *stream = &streams[free_slot];
     stream->active = true;
     stream->paused = false;
+    stream->closing = false;
     stream->stream_id = id;
     stream->owner_id = owner_id;
     stream->head = 0U;
@@ -134,7 +137,8 @@ uint32_t nexus_audio_stream_write(uint32_t stream_id,
 
     audio_lock();
     const size_t slot = find_stream(stream_id);
-    if (slot == NEXUS_AUDIO_SERVICE_MAX_STREAMS || streams[slot].paused) {
+    if (slot == NEXUS_AUDIO_SERVICE_MAX_STREAMS ||
+        streams[slot].paused || streams[slot].closing) {
         audio_unlock();
         return 0U;
     }
@@ -165,7 +169,7 @@ bool nexus_audio_stream_set_gain(uint32_t stream_id,
         gain_right_q15 > NEXUS_AUDIO_GAIN_Q15_ONE) return false;
     audio_lock();
     const size_t slot = find_stream(stream_id);
-    if (slot == NEXUS_AUDIO_SERVICE_MAX_STREAMS) {
+    if (slot == NEXUS_AUDIO_SERVICE_MAX_STREAMS || streams[slot].closing) {
         audio_unlock();
         return false;
     }
@@ -178,7 +182,7 @@ bool nexus_audio_stream_set_gain(uint32_t stream_id,
 bool nexus_audio_stream_set_paused(uint32_t stream_id, bool paused) {
     audio_lock();
     const size_t slot = find_stream(stream_id);
-    if (slot == NEXUS_AUDIO_SERVICE_MAX_STREAMS) {
+    if (slot == NEXUS_AUDIO_SERVICE_MAX_STREAMS || streams[slot].closing) {
         audio_unlock();
         return false;
     }
@@ -195,15 +199,22 @@ bool nexus_audio_stream_close(uint32_t stream_id) {
         return false;
     }
     struct nexus_audio_stream_slot *stream = &streams[slot];
-    stream->active = false;
+    stream->closing = true;
     stream->paused = false;
-    stream->stream_id = 0U;
-    stream->owner_id = 0U;
-    stream->head = 0U;
-    stream->tail = 0U;
-    stream->queued_frames = 0U;
-    stream->gain_left_q15 = 0U;
-    stream->gain_right_q15 = 0U;
+    /*
+     * A process may exit with its final audio block still queued. Stop
+     * accepting writes, but let the service drain that tail before releasing
+     * the slot so the final samples are not cut off at process exit.
+     */
+    if (stream->queued_frames == 0U) {
+        stream->active = false;
+        stream->stream_id = 0U;
+        stream->owner_id = 0U;
+        stream->head = 0U;
+        stream->tail = 0U;
+        stream->gain_left_q15 = 0U;
+        stream->gain_right_q15 = 0U;
+    }
     audio_unlock();
     return true;
 }
@@ -224,7 +235,8 @@ bool nexus_audio_stream_get_status(
         .queued_frames = stream->queued_frames,
         .gain_left_q15 = stream->gain_left_q15,
         .gain_right_q15 = stream->gain_right_q15,
-        .paused = stream->paused
+        .paused = stream->paused,
+        .closing = stream->closing
     };
     audio_unlock();
     return true;
@@ -292,6 +304,16 @@ bool nexus_audio_service_poll(void) {
         const uint32_t consumed = consume_frames[view];
         stream->head = (stream->head + consumed) & AUDIO_SERVICE_RING_MASK;
         stream->queued_frames -= consumed;
+        if (stream->closing && stream->queued_frames == 0U) {
+            stream->active = false;
+            stream->stream_id = 0U;
+            stream->owner_id = 0U;
+            stream->head = 0U;
+            stream->tail = 0U;
+            stream->gain_left_q15 = 0U;
+            stream->gain_right_q15 = 0U;
+            stream->closing = false;
+        }
     }
     audio_unlock();
     return true;

@@ -172,7 +172,7 @@ bool nexus_gaming_runtime_get_active(char *game_id, size_t game_id_capacity,
 bool nexus_gaming_runtime_get_live_report(
     uint32_t caller_pid, uint64_t now_ns,
     struct nexus_gaming_perf_report *report,
-    uint64_t *present_events) {
+    uint64_t *present_events, uint64_t *cpu_busy_ns) {
     if (caller_pid == 0U || report == NULL ||
         active_runtime.state != RUNTIME_RUNNING ||
         active_runtime.pid != caller_pid ||
@@ -189,6 +189,8 @@ bool nexus_gaming_runtime_get_live_report(
 
     if (present_events != NULL)
         *present_events = active_runtime.present_events;
+    if (cpu_busy_ns != NULL)
+        *cpu_busy_ns = active_runtime.cpu_busy_ns;
     return nexus_gaming_perf_report(&snapshot, report);
 }
 

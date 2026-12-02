@@ -336,6 +336,29 @@ jobs:
             -o /tmp/nexus-usb-gamepad-input-test
           /tmp/nexus-usb-gamepad-input-test
 
+      - name: Test Nexus game capability discovery and compatibility gates
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/gaming.c kernel/tests/gaming_test.c \
+            -o /tmp/nexus-gaming-test
+          /tmp/nexus-gaming-test
+
+      - name: Test checksummed persistent native game library and launch policy
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/sha256.c kernel/src/game_library.c \
+            kernel/tests/game_library_test.c \
+            -o /tmp/nexus-game-library-test
+          /tmp/nexus-game-library-test
+
+      - name: Test game frame pacing and performance report calculations
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/gaming_perf.c \
+            kernel/tests/gaming_perf_test.c \
+            -o /tmp/nexus-gaming-perf-test
+          /tmp/nexus-gaming-perf-test
+
       - name: Test USB mouse desktop input queue
         run: |
           cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \

@@ -10,6 +10,13 @@ static uint64_t mock_read_buffer;
 static uint64_t mock_read_length;
 static uint64_t mock_open_path;
 static uint64_t mock_close_fd;
+static uint64_t mock_fstat_fd;
+static uint64_t mock_fstat_buffer;
+static uint64_t mock_seek_fd;
+static uint64_t mock_seek_offset;
+static uint64_t mock_seek_whence;
+static uint64_t mock_sleep_request;
+static uint64_t mock_sleep_remainder;
 static uint64_t mock_write_fd;
 static uint64_t mock_write_buffer;
 static uint64_t mock_write_length;
@@ -71,6 +78,24 @@ int64_t usermode_sys_open(uint64_t path) {
 }
 int64_t usermode_sys_close(uint64_t descriptor) {
     mock_close_fd = descriptor;
+    return 0;
+}
+
+int64_t usermode_sys_fstat(uint64_t descriptor, uint64_t user_stat) {
+    mock_fstat_fd = descriptor;
+    mock_fstat_buffer = user_stat;
+    return 0;
+}
+int64_t usermode_sys_lseek(uint64_t descriptor, uint64_t offset,
+                           uint64_t whence) {
+    mock_seek_fd = descriptor;
+    mock_seek_offset = offset;
+    mock_seek_whence = whence;
+    return 123;
+}
+int64_t usermode_sys_nanosleep(uint64_t request, uint64_t remainder) {
+    mock_sleep_request = request;
+    mock_sleep_remainder = remainder;
     return 0;
 }
 int64_t usermode_sys_clock_ticks(void) { return mock_ticks; }
@@ -233,6 +258,30 @@ static void test_linux_memory_syscalls_forward_linux_registers(void) {
     assert(mock_brk_request == frame.rdi);
 }
 
+static void test_linux_fstat_lseek_and_nanosleep_dispatch(void) {
+    struct nexus_linux_syscall_frame frame =
+        make_frame(NEXUS_LINUX_SYS_FSTAT);
+    frame.rdi = 7U;
+    frame.rsi = 0x700000U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 0);
+    assert(mock_fstat_fd == 7U && mock_fstat_buffer == 0x700000U);
+
+    frame = make_frame(NEXUS_LINUX_SYS_LSEEK);
+    frame.rdi = 8U;
+    frame.rsi = (uint64_t)(int64_t)-16;
+    frame.rdx = 1U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 123);
+    assert(mock_seek_fd == 8U && mock_seek_offset == frame.rsi &&
+           mock_seek_whence == 1U);
+
+    frame = make_frame(NEXUS_LINUX_SYS_NANOSLEEP);
+    frame.rdi = 0x710000U;
+    frame.rsi = 0x720000U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 0);
+    assert(mock_sleep_request == 0x710000U &&
+           mock_sleep_remainder == 0x720000U);
+}
+
 static void test_getrandom_is_hardware_gated_and_bounded(void) {
     uint8_t output[300];
     memset(output, 0, sizeof(output));
@@ -323,6 +372,7 @@ int main(void) {
     test_linux_memory_syscalls_forward_linux_registers();
     test_arch_prctl_fs_and_gs_thread_bases();
     test_getrandom_is_hardware_gated_and_bounded();
+    test_linux_fstat_lseek_and_nanosleep_dispatch();
     test_exit_uses_kernel_return_sentinel();
     puts("NEXUS LINUX X86-64 SYSCALL ABI TESTS PASSED");
     return 0;

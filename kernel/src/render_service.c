@@ -139,7 +139,7 @@ int64_t nexus_render_device_query(
         .backend = ready ? NEXUS_RENDER_BACKEND_VIRTIO_VIRGL
                          : NEXUS_RENDER_BACKEND_NONE,
         .capabilities = ready
-            ? NEXUS_RENDER_CAP_HARDWARE_3D |
+            ? NEXUS_RENDER_CAP_VIRGL_3D_CONTEXT |
               NEXUS_RENDER_CAP_COLOR_TARGETS |
               NEXUS_RENDER_CAP_COLOR_CLEAR |
               NEXUS_RENDER_CAP_COMPLETION_FENCES

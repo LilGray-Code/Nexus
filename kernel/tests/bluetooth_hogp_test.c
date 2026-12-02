@@ -479,6 +479,6 @@ int main(void) {
     test_ble_hogp_multi_report_gamepad_notifications();
     test_combined_keyboard_mouse_report_map();
     test_single_report_id_can_deliver_keyboard_and_mouse();
-    puts("NEXUS BLE HOGP CLIENT AND KEYBOARD/MOUSE REPORT TESTS PASSED");
+    puts("NEXUS BLE HOGP CLIENT AND KEYBOARD/MOUSE/GAMEPAD REPORT TESTS PASSED");
     return 0;
 }

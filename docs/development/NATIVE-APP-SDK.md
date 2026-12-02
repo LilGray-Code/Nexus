@@ -26,6 +26,7 @@ make -C sdk inspect
 ```
 
 This produces `sdk/build/kinetic_demo.elf`, `sdk/build/gamepad_demo.elf`, `sdk/build/audio_demo.elf`, `sdk/build/pie_demo.elf`, `sdk/build/breakout_game.elf`, `sdk/build/render_service_demo.elf`, and `sdk/build/graphics2d_demo.elf`. They are freestanding static Nexus application images except the PIE demo, which is a static ET_DYN image that verifies the kernel's constrained relative-relocation handling; none requires external shared libraries or a dynamic interpreter. Put a demo on a readable Nexus volume and use the desktop Files app's Run action to launch it. Press Escape to exit the interactive demos. The gamepad demo displays normalized axis bars and button state, and clears its connected state when xHCI reports a controller disconnect. The audio demo requests one 1,024-frame AC'97 PCM chunk at a time and plays a 440 Hz stereo test tone when a supported controller is present. The graphics demo uses the Nexus software rasterizer to draw clipped rectangles, lines, filled triangles, and circles, then presents its XRGB8888 surface through the native framebuffer-blit ABI.
+The bundled Breakout game also uses the same graphics helper for its HUD, bricks, paddle, ball, and game-over overlay, so the helper is exercised by a real interactive game sample.
 
 
 The `inspect` target also reports ELF headers/program headers and a short disassembly using `file`, `readelf`, and `objdump`. It is a host-side build/inspection workflow; these tools are not yet shipped as native Nexus applications.

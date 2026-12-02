@@ -2133,16 +2133,14 @@ static bool gpu_virgl_triangle_readback_test(void) {
     if (!gpu_resource_upload_triangle_vertices(vertex_id))
         goto cleanup;
 
+    uint8_t pixels[16U * 16U * 4U];
+    struct nexus_virtio_gpu_3d_readback_result result = {0};
     if (!virtio_gpu_3d_draw_triangle_rgba32(
             target_id, vertex_id,
             (const uint32_t[4]){
                 0x3F800000U, 0U, 0U, 0x3F800000U
-            }, NULL))
-        goto cleanup;
-
-    uint8_t pixels[16U * 16U * 4U];
-    struct nexus_virtio_gpu_3d_readback_result result = {0};
-    if (!virtio_gpu_3d_readback_rgba8(
+            }, NULL) ||
+        !virtio_gpu_3d_readback_rgba8(
             target_id, pixels, sizeof(pixels), &result))
         goto cleanup;
     if (result.width != 16U || result.height != 16U ||
@@ -2152,7 +2150,7 @@ static bool gpu_virgl_triangle_readback_test(void) {
     /* Clip-space vertices: (0,.75), (-.75,-.75), (.75,-.75). */
     const size_t corner = 0U;
     const size_t centre = (8U * 16U + 8U) * 4U;
-    pixels_match =
+    const bool first_draw_matches =
         pixels[corner + 0U] == 0U &&
         pixels[corner + 1U] == 255U &&
         pixels[corner + 2U] == 0U &&
@@ -2160,6 +2158,36 @@ static bool gpu_virgl_triangle_readback_test(void) {
         pixels[centre + 0U] == 255U &&
         pixels[centre + 1U] == 0U &&
         pixels[centre + 2U] == 0U &&
+        pixels[centre + 3U] == 255U;
+    if (!first_draw_matches) goto cleanup;
+
+    /*
+     * Draw a second color with the same fixed object-handle set. The first
+     * draw must have unbound/destroyed all temporary state so the objects can
+     * be recreated cleanly in the same Virgl context.
+     */
+    if (!virtio_gpu_3d_draw_triangle_rgba32(
+            target_id, vertex_id,
+            (const uint32_t[4]){
+                0U, 0U, 0x3F800000U, 0x3F800000U
+            }, NULL))
+        goto cleanup;
+    result = (struct nexus_virtio_gpu_3d_readback_result){0};
+    if (!virtio_gpu_3d_readback_rgba8(
+            target_id, pixels, sizeof(pixels), &result))
+        goto cleanup;
+    if (result.width != 16U || result.height != 16U ||
+        result.pixels_read != 256U || result.row_stride_bytes != 64U)
+        goto cleanup;
+
+    pixels_match =
+        pixels[corner + 0U] == 0U &&
+        pixels[corner + 1U] == 255U &&
+        pixels[corner + 2U] == 0U &&
+        pixels[corner + 3U] == 255U &&
+        pixels[centre + 0U] == 0U &&
+        pixels[centre + 1U] == 0U &&
+        pixels[centre + 2U] == 255U &&
         pixels[centre + 3U] == 255U;
 
 cleanup:

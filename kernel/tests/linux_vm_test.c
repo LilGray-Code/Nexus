@@ -200,6 +200,8 @@ static void test_mmap_protection_and_unmap(void) {
     assert(nexus_linux_vm_mprotect((uint64_t)none_result, TEST_PAGE_SIZE,
                                    NEXUS_LINUX_PROT_READ) == 0);
     assert(none_mapping->user_accessible);
+    assert(nexus_linux_vm_munmap((uint64_t)none_result,
+                                 TEST_PAGE_SIZE) == 0);
 
     /* W+X is rejected and file-backed maps are not falsely supported. */
     assert(nexus_linux_vm_mmap(0U, TEST_PAGE_SIZE,

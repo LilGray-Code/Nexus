@@ -61,6 +61,12 @@ iso_builder = (ROOT / "build" / "build-iso.sh").read_text(encoding="utf-8")
 assert "NEXUS_APP_SYS_FRAME_PRESENT 16ULL" in app_header
 assert "nexus_app_frame_present(void)" in app_header
 assert "nexus_app_frame_present()" in breakout_source
+assert "NEXUS_APP_SYS_GAME_PERF_QUERY 17ULL" in app_header
+assert "nexus_app_get_game_telemetry(struct nexus_app_game_telemetry *telemetry)" in app_header
+assert "nexus_app_get_game_telemetry(&telemetry)" in breakout_source
+assert "live_fps" in breakout_source and "live_cpu_percent" in breakout_source
+assert "nexus_gaming_runtime_get_live_report" in (ROOT / "kernel" / "src" / "gaming_runtime.c").read_text(encoding="utf-8")
+assert "usermode_sys_game_perf_query" in (ROOT / "kernel" / "src" / "interrupts.c").read_text(encoding="utf-8")
 assert "$(ARCADE_APP)" in sdk_makefile
 assert "sdk/build/breakout_game.elf" in iso_builder
 

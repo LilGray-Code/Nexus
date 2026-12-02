@@ -29,6 +29,7 @@ required_symbols = {
     "nexus_game_library_launch",
     "nexus_gaming_perf_report",
     "nexus_audio_mix_s16_stereo",
+    "ac97_write_pcm_mixed_s16_stereo_48k",
     "virtio_gpu_3d_readback_rgba8",
     "virtio_gpu_3d_resource_upload",
     "virtio_gpu_3d_draw_triangle_rgba32",

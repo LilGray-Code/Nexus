@@ -2403,6 +2403,50 @@ static bool gpu_virgl_triangle_readback_test(void) {
         .height = 1U, .depth = 1U, .array_size = 1U,
         .last_level = 0U, .nr_samples = 0U, .flags = 0U
     };
+    const struct nexus_virtio_gpu_3d_resource_desc interleaved_vertex_description = {
+        .target = NEXUS_VIRGL_PIPE_BUFFER,
+        .format = 0U,
+        .bind = NEXUS_VIRGL_PIPE_BIND_VERTEX_BUFFER,
+        .width = 84U,
+        .height = 1U, .depth = 1U, .array_size = 1U,
+        .last_level = 0U, .nr_samples = 0U, .flags = 0U
+    };
+    const uint32_t interleaved_vertices[21U] = {
+        /* position.xyz, color.rgba for each vertex */
+        0U, 0x3F400000U, 0U,  0U, 0U, 0x3F800000U, 0x3F800000U,
+        0xBF400000U, 0xBF400000U, 0U,  0U, 0U, 0x3F800000U, 0x3F800000U,
+        0x3F400000U, 0xBF400000U, 0U,  0U, 0U, 0x3F800000U, 0x3F800000U
+    };
+    static const char interleaved_vertex_shader[] =
+        "VERT\\n"
+        "DCL IN[0]\\n"
+        "DCL IN[1]\\n"
+        "DCL OUT[0], POSITION\\n"
+        "DCL OUT[1], COLOR\\n"
+        "MOV OUT[0], IN[0]\\n"
+        "MOV OUT[1], IN[1]\\n"
+        "END\\n";
+    static const char interleaved_fragment_shader[] =
+        "FRAG\\n"
+        "DCL IN[0], COLOR\\n"
+        "DCL OUT[0], COLOR\\n"
+        "MOV OUT[0], IN[0]\\n"
+        "END\\n";
+    const struct nexus_virgl_vertex_element interleaved_elements[2] = {
+        {
+            .src_offset = 0U, .instance_divisor = 0U,
+            .vertex_buffer_index = 0U,
+            .src_format = NEXUS_VIRGL_FORMAT_R32G32B32_FLOAT
+        },
+        {
+            .src_offset = 12U, .instance_divisor = 0U,
+            .vertex_buffer_index = 0U,
+            .src_format = NEXUS_VIRGL_FORMAT_R32G32B32A32_FLOAT
+        }
+    };
+    const uint32_t interleaved_constant[4] = {
+        0x3F800000U, 0x3F800000U, 0x3F800000U, 0x3F800000U
+    };
     const uint32_t opaque_green[4] = {
         0x00000000U, 0x3F800000U, 0x00000000U, 0x3F800000U
     };
@@ -2410,6 +2454,7 @@ static bool gpu_virgl_triangle_readback_test(void) {
     uint32_t vertex_id = 0U;
     uint32_t index16_id = 0U;
     uint32_t index32_id = 0U;
+    uint32_t interleaved_vertex_id = 0U;
     bool pixels_match = false;
 
     if (!virtio_gpu_3d_resource_create(&target_description, &target_id))
@@ -2502,7 +2547,7 @@ static bool gpu_virgl_triangle_readback_test(void) {
         result.pixels_read != 256U || result.row_stride_bytes != 64U)
         goto cleanup;
 
-    pixels_match =
+    const bool indexed32_matches =
         pixels[corner + 0U] == 0U &&
         pixels[corner + 1U] == 255U &&
         pixels[corner + 2U] == 0U &&
@@ -2511,8 +2556,47 @@ static bool gpu_virgl_triangle_readback_test(void) {
         pixels[centre + 1U] == 255U &&
         pixels[centre + 2U] == 0U &&
         pixels[centre + 3U] == 255U;
+    if (!indexed32_matches) goto cleanup;
+
+    /*
+     * Exercise two interleaved attributes and caller-supplied TGSI. Position
+     * occupies bytes 0..11; color occupies bytes 12..27 in a 28-byte stride.
+     * All vertices are blue so the interior pixel must be blue while the
+     * exterior remains the green clear.
+     */
+    if (!virtio_gpu_3d_resource_create(
+            &interleaved_vertex_description, &interleaved_vertex_id) ||
+        !virtio_gpu_3d_resource_upload(
+            interleaved_vertex_id, interleaved_vertices,
+            sizeof(interleaved_vertices)) ||
+        !virtio_gpu_3d_draw_mesh_tgsi_rgba32(
+            target_id, interleaved_vertex_id, 3U, 28U,
+            interleaved_elements, 2U,
+            interleaved_vertex_shader, interleaved_fragment_shader,
+            interleaved_constant, NULL))
+        goto cleanup;
+    result = (struct nexus_virtio_gpu_3d_readback_result){0};
+    if (!virtio_gpu_3d_readback_rgba8(
+            target_id, pixels, sizeof(pixels), &result))
+        goto cleanup;
+    if (result.width != 16U || result.height != 16U ||
+        result.pixels_read != 256U || result.row_stride_bytes != 64U)
+        goto cleanup;
+
+    pixels_match =
+        pixels[corner + 0U] == 0U &&
+        pixels[corner + 1U] == 255U &&
+        pixels[corner + 2U] == 0U &&
+        pixels[corner + 3U] == 255U &&
+        pixels[centre + 0U] == 0U &&
+        pixels[centre + 1U] == 0U &&
+        pixels[centre + 2U] == 255U &&
+        pixels[centre + 3U] == 255U;
 
 cleanup:
+    if (interleaved_vertex_id != 0U &&
+        !virtio_gpu_3d_resource_destroy(interleaved_vertex_id))
+        pixels_match = false;
     if (index32_id != 0U &&
         !virtio_gpu_3d_resource_destroy(index32_id))
         pixels_match = false;

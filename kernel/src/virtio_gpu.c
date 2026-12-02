@@ -2303,11 +2303,29 @@ static bool gpu_virgl_triangle_readback_test(void) {
         .height = 1U, .depth = 1U, .array_size = 1U,
         .last_level = 0U, .nr_samples = 0U, .flags = 0U
     };
+    const struct nexus_virtio_gpu_3d_resource_desc index16_description = {
+        .target = NEXUS_VIRGL_PIPE_BUFFER,
+        .format = 0U,
+        .bind = NEXUS_VIRGL_PIPE_BIND_INDEX_BUFFER,
+        .width = 6U,
+        .height = 1U, .depth = 1U, .array_size = 1U,
+        .last_level = 0U, .nr_samples = 0U, .flags = 0U
+    };
+    const struct nexus_virtio_gpu_3d_resource_desc index32_description = {
+        .target = NEXUS_VIRGL_PIPE_BUFFER,
+        .format = 0U,
+        .bind = NEXUS_VIRGL_PIPE_BIND_INDEX_BUFFER,
+        .width = 12U,
+        .height = 1U, .depth = 1U, .array_size = 1U,
+        .last_level = 0U, .nr_samples = 0U, .flags = 0U
+    };
     const uint32_t opaque_green[4] = {
         0x00000000U, 0x3F800000U, 0x00000000U, 0x3F800000U
     };
     uint32_t target_id = 0U;
     uint32_t vertex_id = 0U;
+    uint32_t index16_id = 0U;
+    uint32_t index32_id = 0U;
     bool pixels_match = false;
 
     if (!virtio_gpu_3d_resource_create(&target_description, &target_id))
@@ -2352,10 +2370,44 @@ static bool gpu_virgl_triangle_readback_test(void) {
      * draw must have unbound/destroyed all temporary state so the objects can
      * be recreated cleanly in the same Virgl context.
      */
-    if (!virtio_gpu_3d_draw_triangle_rgba32(
-            target_id, vertex_id,
+    if (!virtio_gpu_3d_resource_create(&index16_description, &index16_id))
+        goto cleanup;
+    const uint16_t triangle_indices16[3] = {0U, 1U, 2U};
+    if (!virtio_gpu_3d_resource_upload_indices(
+            index16_id, triangle_indices16, 3U, 2U) ||
+        !virtio_gpu_3d_draw_indexed_triangles_rgba32(
+            target_id, vertex_id, index16_id,
             (const uint32_t[4]){
                 0U, 0U, 0x3F800000U, 0x3F800000U
+            }, NULL))
+        goto cleanup;
+    result = (struct nexus_virtio_gpu_3d_readback_result){0};
+    if (!virtio_gpu_3d_readback_rgba8(
+            target_id, pixels, sizeof(pixels), &result))
+        goto cleanup;
+    if (result.width != 16U || result.height != 16U ||
+        result.pixels_read != 256U || result.row_stride_bytes != 64U)
+        goto cleanup;
+    const bool indexed16_matches =
+        pixels[corner + 0U] == 0U &&
+        pixels[corner + 1U] == 255U &&
+        pixels[corner + 2U] == 0U &&
+        pixels[corner + 3U] == 255U &&
+        pixels[centre + 0U] == 0U &&
+        pixels[centre + 1U] == 0U &&
+        pixels[centre + 2U] == 255U &&
+        pixels[centre + 3U] == 255U;
+    if (!indexed16_matches) goto cleanup;
+
+    if (!virtio_gpu_3d_resource_create(&index32_description, &index32_id))
+        goto cleanup;
+    const uint32_t triangle_indices32[3] = {0U, 1U, 2U};
+    if (!virtio_gpu_3d_resource_upload_indices(
+            index32_id, triangle_indices32, 3U, 4U) ||
+        !virtio_gpu_3d_draw_indexed_triangles_rgba32(
+            target_id, vertex_id, index32_id,
+            (const uint32_t[4]){
+                0x3F800000U, 0x3F800000U, 0U, 0x3F800000U
             }, NULL))
         goto cleanup;
     result = (struct nexus_virtio_gpu_3d_readback_result){0};
@@ -2371,12 +2423,18 @@ static bool gpu_virgl_triangle_readback_test(void) {
         pixels[corner + 1U] == 255U &&
         pixels[corner + 2U] == 0U &&
         pixels[corner + 3U] == 255U &&
-        pixels[centre + 0U] == 0U &&
-        pixels[centre + 1U] == 0U &&
-        pixels[centre + 2U] == 255U &&
+        pixels[centre + 0U] == 255U &&
+        pixels[centre + 1U] == 255U &&
+        pixels[centre + 2U] == 0U &&
         pixels[centre + 3U] == 255U;
 
 cleanup:
+    if (index32_id != 0U &&
+        !virtio_gpu_3d_resource_destroy(index32_id))
+        pixels_match = false;
+    if (index16_id != 0U &&
+        !virtio_gpu_3d_resource_destroy(index16_id))
+        pixels_match = false;
     if (vertex_id != 0U &&
         !virtio_gpu_3d_resource_destroy(vertex_id))
         pixels_match = false;

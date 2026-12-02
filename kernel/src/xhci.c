@@ -179,7 +179,8 @@ struct xhci_hid_device {
     uint16_t max_packet;
     uint16_t vendor_id;
     uint16_t product_id;
-    struct nexus_usb_gamepad_layout gamepad_layout;
+    struct nexus_usb_gamepad_multi_layout gamepad_multi_layout;
+    struct nexus_usb_gamepad_event gamepad_state;
     struct nexus_usb_keyboard_state keyboard_state;
     struct nexus_usb_hid_generic_multi_layout generic_multi_layout;
     bool generic_report_protocol;
@@ -4355,10 +4356,19 @@ static bool xhci_enumerate_hid_port(struct xhci_controller *xhci,
                 ? XHCI_HID_KEYBOARD : XHCI_HID_MOUSE;
             if (device->generic_multi_layout.max_report_bytes > max_packet)
                 goto failed;
-        } else if (!usb_hid_gamepad_parse_descriptor(
+        } else if (!usb_hid_gamepad_parse_descriptor_multi(
                 (const uint8_t *)(uintptr_t)device->report_buffer,
-                report_descriptor_length, &device->gamepad_layout)) {
+                report_descriptor_length, &device->gamepad_multi_layout) ||
+            device->gamepad_multi_layout.max_report_bytes > max_packet) {
             goto failed;
+        } else {
+            device->gamepad_state = (struct nexus_usb_gamepad_event){0};
+            device->gamepad_state.device_id = device->slot_id;
+            device->gamepad_state.vendor_id = device->vendor_id;
+            device->gamepad_state.product_id = device->product_id;
+            device->gamepad_state.axis_count =
+                device->gamepad_multi_layout.axis_count;
+            device->gamepad_state.hat = 0xFFU;
         }
     } else if (kind == XHCI_HID_MOUSE) {
         /* Prefer the mouse's Report protocol so wheel, side buttons, and
@@ -6044,12 +6054,11 @@ void xhci_poll(void) {
                         input_usb_mouse_report_sized(report, received);
                     }
                 } else if (!secondary && kind == XHCI_HID_GAMEPAD) {
-                    struct nexus_usb_gamepad_event gamepad_event;
-                    if (usb_hid_gamepad_decode(&device->gamepad_layout,
-                            report, received, device->slot_id,
-                            device->vendor_id, device->product_id,
-                            &gamepad_event))
-                        input_usb_gamepad_event(&gamepad_event);
+                    if (usb_hid_gamepad_update_state(
+                            &device->gamepad_multi_layout, report, received,
+                            device->slot_id, device->vendor_id,
+                            device->product_id, &device->gamepad_state))
+                        input_usb_gamepad_event(&device->gamepad_state);
                 }
             }
         } else {

@@ -723,9 +723,8 @@ static bool paging_get_user_leaf(uint64_t root_physical,
     }
     const unsigned int leaf_index =
         (unsigned int)((virtual_address >> 12) & 0x1FFU);
-    if ((table[leaf_index] & (PAGE_PRESENT | PAGE_USER)) !=
-        (PAGE_PRESENT | PAGE_USER))
-        return false;
+    /* A present supervisor-only leaf represents a Linux PROT_NONE page. */
+    if ((table[leaf_index] & PAGE_PRESENT) == 0U) return false;
     *leaf = &table[leaf_index];
     return true;
 }
@@ -759,13 +758,15 @@ bool paging_unmap_user_page(uint64_t root_physical, uint64_t virtual_address) {
 
 bool paging_protect_user_page(uint64_t root_physical,
                               uint64_t virtual_address,
-                              bool writable, bool executable) {
+                              bool user_accessible, bool writable,
+                              bool executable) {
     if (writable && executable) return false;
     volatile uint64_t *leaf = NULL;
     if (!paging_get_user_leaf(root_physical, virtual_address, &leaf))
         return false;
     uint64_t entry = *leaf;
-    entry &= ~(PAGE_WRITABLE | PAGE_NO_EXECUTE);
+    entry &= ~(PAGE_USER | PAGE_WRITABLE | PAGE_NO_EXECUTE);
+    if (user_accessible) entry |= PAGE_USER;
     if (writable) entry |= PAGE_WRITABLE;
     if (!executable && nx_enabled) entry |= PAGE_NO_EXECUTE;
     *leaf = entry;

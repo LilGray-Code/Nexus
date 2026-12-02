@@ -2,9 +2,50 @@
 
 **Branch:** `nexus-original-kernel-roadmap`  
 **Scope:** USB input transport, hubs, composite HID, Bluetooth, legacy host controllers, hot-plug/resume, installer/desktop testing.  
-**Status date:** 2026-11-28
+**Status date:** 2026-12-01
 
 This is an implementation ledger, not a hardware compatibility claim. A parser unit test does not prove that a USB device works through the complete controller, installer, and desktop path. Physical hardware results must be recorded separately.
+
+## Current implementation snapshot — December 1, 2026
+
+The current source tree and kernel build include the expanded xHCI USB input
+and Bluetooth code. This snapshot supersedes earlier chronological notes later
+in this file; those notes are retained as the implementation history.
+
+- **Direct USB/PS/2 input:** xHCI and PS/2 events use the common input queue.
+  The release workflow injects direct USB keyboard and mouse events through
+  both installer and installed desktop, including reconnect checks.
+- **Hubs:** xHCI recursively enumerates USB 2 and SuperSpeed hubs, schedules
+  hub interrupt-IN notifications where available, and retains bounded
+  GET_STATUS polling as a fallback. QEMU multi-tier/SuperSpeed companion
+  validation and physical hub tests remain required.
+- **Composite HID:** multiple standard keyboard/mouse interfaces can be
+  configured on one xHCI slot, bounded to 16 discovered interfaces with
+  per-endpoint state. This does not provide arbitrary USB composite-class or
+  vendor-specific protocol support.
+- **Mouse reports:** generic HID supports bounded multi-report IDs, signed
+  16-bit pointer/wheel data, horizontal AC Pan scrolling, and up to 32 standard
+  button usages. Resolution Multiplier and proprietary gaming extensions are
+  not implemented.
+- **Bluetooth:** the integrated USB HCI path supports LE scan/connect,
+  BLE GATT/HOGP notifications, encrypted HID input, Classic BR/EDR HIDP, and
+  Numeric Comparison approval for compatible peers. Just Works may be used
+  only for peers that do not request MITM and is unauthenticated. Passkey/OOB,
+  persistent bonds and IRKs, RPA resolution, and saved keys are absent.
+  Generic UART HCI transport is built and host-tested but is not automatically
+  selected or started by platform discovery.
+- **Older host controllers:** EHCI controller reset/handoff and high-speed
+  endpoint-zero control transfer foundations exist, but EHCI does not yet
+  enumerate devices or deliver HID reports. OHCI/UHCI are identification-only.
+- **Release evidence:** host protocol tests and direct-device QEMU tests are
+  part of the original-kernel workflows. A newly changed workflow is not
+  considered passing until GitHub records a successful run. No physical
+  motherboard, USB receiver, hub, Bluetooth adapter, or radio validation is
+  recorded in this branch.
+
+No row below means universal keyboard, mouse, hub, Bluetooth, or motherboard
+compatibility. Support remains restricted to the tested feature and transport
+boundaries above.
 
 ## Ordered implementation
 

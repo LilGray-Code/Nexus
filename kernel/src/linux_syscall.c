@@ -364,6 +364,10 @@ int64_t nexus_linux_syscall_dispatch(
             return usermode_sys_read(
                 frame->rdi, frame->rsi, frame->rdx);
 
+        case NEXUS_LINUX_SYS_GETDENTS64:
+            return usermode_sys_getdents64(
+                frame->rdi, frame->rsi, frame->rdx);
+
         case NEXUS_LINUX_SYS_PREAD64:
             return usermode_sys_pread64(
                 frame->rdi, frame->rsi, frame->rdx, frame->r10);
@@ -426,16 +430,20 @@ int64_t nexus_linux_syscall_dispatch(
         case NEXUS_LINUX_SYS_NANOSLEEP:
             return usermode_sys_nanosleep(frame->rdi, frame->rsi);
 
-        case NEXUS_LINUX_SYS_OPENAT:
+        case NEXUS_LINUX_SYS_OPENAT: {
             /*
-             * Root/current-directory read-only leaf open. O_CLOEXEC is kept
-             * per descriptor; file writes and other open flags are rejected.
+             * The first directory-handle implementation accepts "." only;
+             * leaf-file reads support the current directory root.
              */
-            if ((int64_t)frame->rdi != -100LL ||
-                (frame->rdx & ~0x80000ULL) != 0U || frame->r10 != 0U)
+            if ((int64_t)frame->rdi != -100LL || frame->r10 != 0U ||
+                (frame->rdx & ~(0x80000ULL | 0x10000ULL)) != 0U)
                 return -NEXUS_LINUX_EINVAL;
+            if ((frame->rdx & 0x10000ULL) != 0U)
+                return usermode_sys_open_directory(
+                    frame->rsi, (frame->rdx & 0x80000ULL) != 0U);
             return usermode_sys_open_flags(
                 frame->rsi, (frame->rdx & 0x80000ULL) != 0U);
+        }
 
         case NEXUS_LINUX_SYS_SCHED_YIELD:
             scheduler_yield();

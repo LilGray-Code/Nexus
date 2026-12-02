@@ -37,6 +37,7 @@ size_t usb_hid_keyboard_decode(const uint8_t report[8],
 #define NEXUS_USB_GAMEPAD_MAX_BUTTONS 32U
 #define NEXUS_USB_GAMEPAD_MAX_REPORT_BYTES 64U
 #define NEXUS_USB_GAMEPAD_EVENT_DISCONNECTED 0x0001U
+#define NEXUS_USB_GAMEPAD_HAT_NEUTRAL 0xFFU
 
 struct nexus_usb_gamepad_axis {
     uint16_t bit_offset;

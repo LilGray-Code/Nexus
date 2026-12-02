@@ -45,6 +45,9 @@ SOURCE_GROUPS = (
         "kernel/src/scheduler.c", "kernel/src/smp.c", "kernel/src/paging.c",
         "kernel/src/interrupts.c", "kernel/src/timer.c",
     )),
+    ("LINUX COMPATIBILITY ABI", (
+        "kernel/src/linux_syscall.c", "kernel/src/linux_syscall_entry.S",
+    )),
     ("GAMING AND APPLICATION COMPATIBILITY", (
         "kernel/src/gaming.c", "kernel/src/game_library.c",
         "kernel/src/gaming_perf.c",
@@ -144,6 +147,8 @@ REQUIRED_KERNEL_SYMBOLS = {
     "nexus_bt_classic_hid_handle_l2cap",
     "ehci_controller_init_all",
     "ehci_controller_control_transfer",
+    "nexus_linux_syscall_init",
+    "nexus_linux_syscall_dispatch",
     "nexus_gaming_query_system",
     "nexus_gaming_assess",
     "nexus_game_library_load",

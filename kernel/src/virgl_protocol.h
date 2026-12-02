@@ -33,4 +33,10 @@ bool nexus_virgl_encode_clear_rgba32(
     uint32_t format, const uint32_t rgba[4],
     size_t *stream_dwords);
 
+/* Copy a B,G,R,A 8-bit host readback into canonical R,G,B,A pixels. */
+bool nexus_virgl_convert_bgra8_to_rgba8(
+    const volatile uint8_t *source, size_t source_stride,
+    uint32_t width, uint32_t height,
+    uint8_t *destination, size_t destination_capacity);
+
 #endif

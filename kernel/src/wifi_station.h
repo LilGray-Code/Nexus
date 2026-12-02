@@ -43,8 +43,8 @@ struct nexus_wifi_station {
     uint8_t group_tk[16];
     uint8_t group_key_id;
     uint64_t next_packet_number;
-    struct nexus_wifi_ccmp_replay_state pairwise_replay;
-    struct nexus_wifi_ccmp_replay_state group_replay;
+    struct nexus_wpa2_ccmp_replay_state pairwise_replay;
+    struct nexus_wpa2_ccmp_replay_state group_replay;
     struct nexus_wifi_station_ops ops;
     void *ops_context;
 };

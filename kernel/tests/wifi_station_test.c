@@ -152,7 +152,15 @@ static void test_wpa2_assoc_has_rsn_and_waits_for_four_way_handshake(void) {
     assert(nexus_wifi_station_handle_management(
         &station, response, sizeof(response)));
     assert(station.state == NEXUS_WIFI_STATION_ASSOCIATED);
-    /* The driver calls this only after the separate WPA2 M1-M4 engine passes. */
+    assert(!nexus_wifi_station_report_wpa2_complete(&station));
+    uint8_t pairwise_tk[16], group_tk[16];
+    for (size_t i = 0U; i < sizeof(pairwise_tk); ++i) {
+        pairwise_tk[i] = (uint8_t)(i + 1U);
+        group_tk[i] = (uint8_t)(0x80U + i);
+    }
+    /* Simulates the verified M3 key-install callback from the WPA2 supplicant. */
+    assert(nexus_wifi_station_install_ccmp128_keys(
+        &station, pairwise_tk, group_tk, 1U));
     assert(nexus_wifi_station_report_wpa2_complete(&station));
     assert(station.state == NEXUS_WIFI_STATION_CONNECTED);
     assert(!nexus_wifi_station_report_wpa2_complete(&station));
@@ -250,6 +258,171 @@ static void test_eapol_data_encapsulation_and_receive(void) {
         &parsed, &parsed_length));
 }
 
+static void associate_station(
+    struct nexus_wifi_station *station, struct mock_radio *radio,
+    enum nexus_wifi_security security) {
+    static const uint8_t station_mac[6] =
+        {0x02U,0xAAU,0xBBU,0xCCU,0xDDU,0xEEU};
+    static const uint8_t bssid[6] =
+        {0x00U,0x11U,0x22U,0x33U,0x44U,0x55U};
+    uint8_t response[30];
+    fixture(station, radio, security);
+    assert(nexus_wifi_station_start(station));
+    make_management_response(response, 0xB0U, station_mac, bssid);
+    le16(response + 24U, 0U);
+    le16(response + 26U, 2U);
+    le16(response + 28U, 0U);
+    assert(nexus_wifi_station_handle_management(
+        station, response, sizeof(response)));
+    make_management_response(response, 0x10U, station_mac, bssid);
+    le16(response + 26U, 0U);
+    le16(response + 28U, 9U);
+    assert(nexus_wifi_station_handle_management(
+        station, response, sizeof(response)));
+}
+
+static void test_open_ethernet_encapsulation_and_decapsulation(void) {
+    static const uint8_t station_mac[6] =
+        {0x02U,0xAAU,0xBBU,0xCCU,0xDDU,0xEEU};
+    static const uint8_t bssid[6] =
+        {0x00U,0x11U,0x22U,0x33U,0x44U,0x55U};
+    static const uint8_t remote_mac[6] =
+        {0x02U,0x66U,0x77U,0x88U,0x99U,0xAAU};
+    struct mock_radio radio = {0};
+    struct nexus_wifi_station station;
+    associate_station(&station, &radio, NEXUS_WIFI_SECURITY_OPEN);
+
+    uint8_t ethernet[60] = {0U};
+    copy(ethernet, remote_mac, 6U);
+    copy(ethernet + 6U, station_mac, 6U);
+    ethernet[12] = 0x08U;
+    ethernet[13] = 0x00U;
+    for (size_t i = 14U; i < sizeof(ethernet); ++i)
+        ethernet[i] = (uint8_t)i;
+
+    uint8_t outgoing[NEXUS_WIFI_STATION_FRAME_MAX_BYTES];
+    size_t outgoing_length = 0U;
+    assert(nexus_wifi_station_build_ethernet_mpdu(
+        &station, ethernet, sizeof(ethernet),
+        outgoing, sizeof(outgoing), &outgoing_length));
+    assert(outgoing[0] == 0x08U && outgoing[1] == 0x01U);
+    assert(outgoing_length == 24U + 8U + sizeof(ethernet) - 14U);
+    assert(outgoing[24] == 0xAAU && outgoing[29] == 0U);
+    assert(outgoing[30] == 0x08U && outgoing[31] == 0x00U);
+
+    uint8_t incoming[NEXUS_WIFI_STATION_FRAME_MAX_BYTES] = {0U};
+    incoming[0] = 0x08U;
+    incoming[1] = 0x02U;
+    copy(incoming + 4U, station_mac, 6U);
+    copy(incoming + 10U, bssid, 6U);
+    copy(incoming + 16U, remote_mac, 6U);
+    le16(incoming + 22U, 0x10U);
+    copy(incoming + 24U, outgoing + 24U, outgoing_length - 24U);
+
+    uint8_t received[128];
+    size_t received_length = 0U;
+    assert(nexus_wifi_station_parse_ethernet_mpdu(
+        &station, incoming, outgoing_length,
+        received, sizeof(received), &received_length));
+    assert(received_length == sizeof(ethernet));
+    assert(received[12] == 0x08U && received[13] == 0x00U);
+    for (size_t i = 14U; i < received_length; ++i)
+        assert(received[i] == ethernet[i]);
+    assert(!nexus_wifi_station_parse_ethernet_mpdu(
+        &station, incoming, outgoing_length,
+        received, 8U, &received_length));
+}
+
+static void test_wpa2_ccmp_ethernet_data_and_replay_protection(void) {
+    static const uint8_t station_mac[6] =
+        {0x02U,0xAAU,0xBBU,0xCCU,0xDDU,0xEEU};
+    static const uint8_t bssid[6] =
+        {0x00U,0x11U,0x22U,0x33U,0x44U,0x55U};
+    static const uint8_t remote_mac[6] =
+        {0x02U,0x66U,0x77U,0x88U,0x99U,0xAAU};
+    static const uint8_t broadcast_mac[6] =
+        {0xFFU,0xFFU,0xFFU,0xFFU,0xFFU,0xFFU};
+    struct mock_radio radio = {0};
+    struct nexus_wifi_station station;
+    associate_station(&station, &radio, NEXUS_WIFI_SECURITY_WPA2_PSK);
+
+    uint8_t pairwise_tk[16], group_tk[16];
+    for (size_t i = 0U; i < sizeof(pairwise_tk); ++i) {
+        pairwise_tk[i] = (uint8_t)(0x10U + i);
+        group_tk[i] = (uint8_t)(0xA0U + i);
+    }
+    assert(nexus_wifi_station_install_ccmp128_keys(
+        &station, pairwise_tk, group_tk, 1U));
+    assert(nexus_wifi_station_report_wpa2_complete(&station));
+
+    uint8_t ethernet[60] = {0U};
+    copy(ethernet, remote_mac, 6U);
+    copy(ethernet + 6U, station_mac, 6U);
+    ethernet[12] = 0x08U;
+    ethernet[13] = 0x00U;
+    for (size_t i = 14U; i < sizeof(ethernet); ++i)
+        ethernet[i] = (uint8_t)(0x30U + i);
+
+    uint8_t outgoing[NEXUS_WIFI_STATION_FRAME_MAX_BYTES];
+    size_t outgoing_length = 0U;
+    assert(nexus_wifi_station_build_ethernet_mpdu(
+        &station, ethernet, sizeof(ethernet),
+        outgoing, sizeof(outgoing), &outgoing_length));
+    assert((outgoing[1] & 0x40U) != 0U); /* Protected bit. */
+    uint8_t key_id = 0U;
+    uint64_t packet_number = 0U;
+    assert(nexus_wpa2_ccmp_header_decode(
+        outgoing + NEXUS_WIFI_STATION_MAC_HEADER_BYTES,
+        &key_id, &packet_number));
+    assert(key_id == 0U && packet_number == 1U);
+
+    /* Build one authenticated AP-to-STA unicast MPDU. */
+    uint8_t incoming_header[24] = {0U};
+    incoming_header[0] = 0x08U;
+    incoming_header[1] = 0x42U; /* From-DS + Protected. */
+    copy(incoming_header + 4U, station_mac, 6U);
+    copy(incoming_header + 10U, bssid, 6U);
+    copy(incoming_header + 16U, remote_mac, 6U);
+    le16(incoming_header + 22U, 0x20U);
+    uint8_t plaintext[64] = {
+        0xAAU,0xAAU,0x03U,0U,0U,0U,0x08U,0U
+    };
+    copy(plaintext + 8U, ethernet + 14U, sizeof(ethernet) - 14U);
+    uint8_t protected_frame[NEXUS_WIFI_STATION_FRAME_MAX_BYTES];
+    size_t protected_length = 0U;
+    assert(nexus_wpa2_ccmp_protect_frame(
+        pairwise_tk, 0U, 7U, incoming_header, sizeof(incoming_header),
+        plaintext, 8U + sizeof(ethernet) - 14U,
+        protected_frame, sizeof(protected_frame), &protected_length));
+
+    uint8_t received[128];
+    size_t received_length = 0U;
+    assert(nexus_wifi_station_parse_ethernet_mpdu(
+        &station, protected_frame, protected_length,
+        received, sizeof(received), &received_length));
+    assert(received_length == sizeof(ethernet));
+    assert(received[12] == 0x08U && received[13] == 0x00U);
+    for (size_t i = 14U; i < received_length; ++i)
+        assert(received[i] == ethernet[i]);
+    assert(!nexus_wifi_station_parse_ethernet_mpdu(
+        &station, protected_frame, protected_length,
+        received, sizeof(received), &received_length)); /* Replay. */
+
+    /* AP group traffic uses the negotiated GTK and GTK key ID. */
+    copy(incoming_header + 4U, broadcast_mac, 6U);
+    assert(nexus_wpa2_ccmp_protect_frame(
+        group_tk, 1U, 3U, incoming_header, sizeof(incoming_header),
+        plaintext, 8U + sizeof(ethernet) - 14U,
+        protected_frame, sizeof(protected_frame), &protected_length));
+    assert(nexus_wifi_station_parse_ethernet_mpdu(
+        &station, protected_frame, protected_length,
+        received, sizeof(received), &received_length));
+    assert(received_length == sizeof(ethernet));
+    assert(copy /* avoid accidental pointer-based checks */ != NULL);
+    for (size_t i = 14U; i < received_length; ++i)
+        assert(received[i] == ethernet[i]);
+}
+
 static void test_invalid_frames_and_security_modes_fail_closed(void) {
     struct mock_radio radio = {0};
     struct nexus_wifi_station station;
@@ -288,6 +461,8 @@ int main(void) {
     test_wpa2_assoc_has_rsn_and_waits_for_four_way_handshake();
     test_japan_channel_14_uses_legacy_80211b_rates();
     test_eapol_data_encapsulation_and_receive();
+    test_open_ethernet_encapsulation_and_decapsulation();
+    test_wpa2_ccmp_ethernet_data_and_replay_protection();
     test_invalid_frames_and_security_modes_fail_closed();
     return 0;
 }

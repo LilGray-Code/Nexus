@@ -46,7 +46,7 @@ The workflows are split by subsystem so failures identify the relevant gate:
 | Graphics/GPU | Framebuffer, blit, adapter inventory, VirtIO queue and Virgl protocol tests | Invalid surfaces, clipping, malformed command streams and safe fallback |
 | Display | EDID, mode enumeration, topology and mode rollback | Failed set/verify/restore and invalid topology |
 | Audio | AC'97 DMA buffer/descriptor format | Invalid alignment, zero/oversized transfer and DMA address bounds |
-| Network/Wi-Fi | netdev/TCP/HTTP/TLS, 802.11, WPA2 and hardware-ID parser tests | Malformed packets/IEs, retransmission, failed key derivation, invalid IDs and certificate rejection |
+| Network/Wi-Fi | netdev/TCP/HTTP/TLS, 802.11 beacon + station authentication/association + EAPOL framing, WPA2 and hardware-ID parser tests | Malformed packets/IEs, bad BSSID/status/AID, incorrect DS direction, EAPOL length mismatch, retransmission, failed key derivation, invalid IDs and certificate rejection |
 | USB | HID keyboard/mouse/gamepad and MSC BOT/SCSI tests | Invalid descriptors, queue overflow, short transfers, bad CSW and failed BOT reset recovery |
 | Storage/installer | Block-device identity/write authorization, GPT and installer journals | Duplicate identity, out-of-range I/O, corrupted metadata, interruption and transactional recovery |
 | Applications | Native ABI/ELF and Windows PE/INF/NDIS package assessment | Malformed executables, unsupported imports and ABI drift |

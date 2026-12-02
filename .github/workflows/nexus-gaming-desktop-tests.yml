@@ -4,8 +4,19 @@ on:
   push:
     branches:
       - nexus-gaming-desktop-expansion-20261202
+      - nexus-native-platform-expansion-20261202
     paths:
       - "kernel/src/gaming*"
+      - "kernel/src/render_service.*"
+      - "kernel/src/process.c"
+      - "kernel/src/process.h"
+      - "kernel/src/usermode.c"
+      - "kernel/src/usermode.h"
+      - "kernel/src/interrupts.c"
+      - "kernel/src/syscall.h"
+      - "kernel/include/nexus/app.h"
+      - "kernel/tests/render_service_test.c"
+      - "kernel/tests/app_abi_layout_test.c"
       - "kernel/src/game_library*"
       - "kernel/src/desktop.c"
       - "kernel/Makefile"
@@ -18,6 +29,16 @@ on:
       - nexus-original-kernel-roadmap
     paths:
       - "kernel/src/gaming*"
+      - "kernel/src/render_service.*"
+      - "kernel/src/process.c"
+      - "kernel/src/process.h"
+      - "kernel/src/usermode.c"
+      - "kernel/src/usermode.h"
+      - "kernel/src/interrupts.c"
+      - "kernel/src/syscall.h"
+      - "kernel/include/nexus/app.h"
+      - "kernel/tests/render_service_test.c"
+      - "kernel/tests/app_abi_layout_test.c"
       - "kernel/src/game_library*"
       - "kernel/src/desktop.c"
       - "kernel/Makefile"
@@ -45,6 +66,23 @@ jobs:
             -o /tmp/nexus-gaming-test
           /tmp/nexus-gaming-test
 
+      - name: Test native Nexus render service ownership and capability gates
+        run: |
+          set -euo pipefail
+          cc -std=gnu11 -O2 -Wall -Wextra -Werror \
+            -Ikernel/src kernel/src/render_service.c \
+            kernel/tests/render_service_test.c \
+            -o /tmp/nexus-render-service-test
+          /tmp/nexus-render-service-test
+
+      - name: Check public native application ABI layouts
+        run: |
+          set -euo pipefail
+          cc -std=gnu11 -O2 -Wall -Wextra -Werror \
+            -Ikernel/include kernel/tests/app_abi_layout_test.c \
+            -o /tmp/nexus-app-abi-layout-test
+          /tmp/nexus-app-abi-layout-test
+
       - name: Test persistent native game library and launch gates
         run: |
           set -euo pipefail
@@ -68,7 +106,36 @@ jobs:
           test -s build/nexus-kernel.elf
           nm build/nexus-kernel.elf | grep -q ' nexus_gaming_assess$'
           nm build/nexus-kernel.elf | grep -q ' nexus_game_library_launch$'
-          nm build/nexus-kernel.elf | grep -q ' nexus_gaming_perf_report$'
+          nm build/nexus-kernel.elf | grep -q ' nexus_gaming_perf_report
+      - name: Validate release manifest syntax
+        run: python3 -m py_compile build/release.py
+      - name: Verify game library and Breakout are included in release package
+        run: python3 kernel/tests/gaming_release_test.py
+
+          nm build/nexus-kernel.elf | grep -q ' nexus_render_device_query
+      - name: Validate release manifest syntax
+        run: python3 -m py_compile build/release.py
+      - name: Verify game library and Breakout are included in release package
+        run: python3 kernel/tests/gaming_release_test.py
+
+          nm build/nexus-kernel.elf | grep -q ' nexus_render_resource_create
+      - name: Validate release manifest syntax
+        run: python3 -m py_compile build/release.py
+      - name: Verify game library and Breakout are included in release package
+        run: python3 kernel/tests/gaming_release_test.py
+
+          nm build/nexus-kernel.elf | grep -q ' nexus_render_resource_clear
+      - name: Validate release manifest syntax
+        run: python3 -m py_compile build/release.py
+      - name: Verify game library and Breakout are included in release package
+        run: python3 kernel/tests/gaming_release_test.py
+
+          nm build/nexus-kernel.elf | grep -q ' nexus_render_process_cleanup
+      - name: Validate release manifest syntax
+        run: python3 -m py_compile build/release.py
+      - name: Verify game library and Breakout are included in release package
+        run: python3 kernel/tests/gaming_release_test.py
+
 
       - name: Validate release manifest syntax
         run: python3 -m py_compile build/release.py

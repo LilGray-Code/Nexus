@@ -485,6 +485,8 @@ static bool valid_from_ds_data_header(
     size_t *header_length) {
     if (frame_length < NEXUS_WIFI_STATION_MAC_HEADER_BYTES ||
         (frame[1] & 0x03U) != WIFI_FLAG_FROM_DS ||
+        (frame[1] & 0x04U) != 0U || /* No fragment reassembly in this station layer. */
+        (read_le16(frame + 22U) & 0x000FU) != 0U ||
         (frame[1] & 0x80U) != 0U ||
         !bytes_equal(frame + 10U, station->network.bssid, 6U) ||
         !valid_unicast_mac(frame + 16U))

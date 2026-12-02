@@ -46,6 +46,15 @@ jobs:
             -o /tmp/nexus-linux-syscall-test
           /tmp/nexus-linux-syscall-test
 
+      - name: Test per-process Linux VM and anonymous mapping lifecycle
+        run: |
+          set -euo pipefail
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/linux_vm.c \
+            kernel/tests/linux_vm_test.c \
+            -o /tmp/nexus-linux-vm-test
+          /tmp/nexus-linux-vm-test
+
       - name: Build the full freestanding custom kernel and SYSCALL entry
         run: |
           set -euo pipefail

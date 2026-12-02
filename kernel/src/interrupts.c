@@ -265,6 +265,18 @@ void interrupt_dispatch(const struct interrupt_frame *frame) {
                 syscall_frame_trace("return", mutable_frame);
                 return;
 
+            case NEXUS_SYS_AUDIO_SET_GAIN:
+                mutable_frame->rax = (uint64_t)usermode_sys_audio_set_gain(
+                    frame->rdi, frame->rsi);
+                syscall_frame_trace("return", mutable_frame);
+                return;
+
+            case NEXUS_SYS_AUDIO_SET_PAUSED:
+                mutable_frame->rax = (uint64_t)usermode_sys_audio_set_paused(
+                    frame->rdi);
+                syscall_frame_trace("return", mutable_frame);
+                return;
+
             case NEXUS_SYS_GAMEPAD_POLL:
                 mutable_frame->rax = (uint64_t)
                     usermode_sys_gamepad_poll(frame->rdi);

@@ -41,7 +41,7 @@ static void test_etsi_and_japan_channel_plans(void) {
     assert(count == 14U);
     assert(channels[13].number == 14U);
     assert(channels[13].frequency_mhz == 2484U);
-    assert(channels[13].passive_only);
+    assert(!channels[13].passive_only);
     assert(channels[13].legacy_80211b_only);
 }
 
@@ -72,6 +72,10 @@ static void test_channel_lookup(void) {
     assert(nexus_wifi_24ghz_channel_lookup(
         NEXUS_WIFI_REGDOMAIN_FCC, 11U, &channel));
     assert(channel.frequency_mhz == 2462U);
+    assert(nexus_wifi_24ghz_channel_lookup(
+        NEXUS_WIFI_REGDOMAIN_JAPAN, 14U, &channel));
+    assert(channel.frequency_mhz == 2484U);
+    assert(!channel.passive_only && channel.legacy_80211b_only);
     assert(!nexus_wifi_24ghz_channel_lookup(
         NEXUS_WIFI_REGDOMAIN_FCC, 12U, &channel));
     assert(!nexus_wifi_24ghz_channel_lookup(

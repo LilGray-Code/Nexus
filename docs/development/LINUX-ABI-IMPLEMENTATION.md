@@ -30,6 +30,8 @@ The assembly entry saves the Linux syscall register frame, switches from the use
 | `access(21)` | Leaf-name existence and `R_OK` checks in the current directory; write/execute checks return `EACCES` |
 | `newfstatat(262)` | `AT_FDCWD`, flags 0, regular-file leaf names only; fills the x86-64 Linux stat layout |
 | `getpid(39)` | Returns the currently running Nexus process ID |
+| `gettid(186)` | Returns the process ID as its sole thread ID in the current single-thread-per-process model |
+| `set_tid_address(218)` | Validates and stores a writable clear-child-TID pointer; writes zero on process exit. No futex wake is needed while the process has no concurrent Linux threads |
 | `uname(63)` | Returns the initial Nexus x86-64 identity structure |
 | `clock_gettime(228)` | `CLOCK_MONOTONIC` uses a calibrated invariant TSC when available; otherwise falls back to the 100 Hz PIT clock. Wall-clock time is not provided |
 | `exit(60)`, `exit_group(231)` | Returns to the existing process runner with the requested status |
@@ -60,7 +62,7 @@ This does **not** run the Steam client, glibc, musl, a general Linux binary, Win
 
 - file-backed/shared mappings, fixed mappings, demand paging, copy-on-write, guard pages, general VMA merging/splitting semantics, and complete per-process virtual-memory management beyond the managed anonymous aperture;
 - the full dynamically linked ELF loader, dependency resolution, symbol lookup, relocations, TLS, constructors, RELRO, and shared-library ABI;
-- Linux thread/process operations such as `clone`, futexes, signals, robust lists, and independent per-process file descriptor tables. The current `arch_prctl` FS/GS support is only the single-thread TLS base primitive; it does not provide Linux thread creation or scheduling;
+- Linux thread/process operations such as `clone`, concurrent thread lifecycle, futex wait/wake, signals, robust-list processing, and independent per-process file descriptor tables. `gettid` and `set_tid_address` are implemented only for the current one-thread process model; the current `arch_prctl` FS/GS support is only the single-thread TLS base primitive and does not provide Linux thread creation or scheduling;
 - complete file semantics, directories, metadata/stat, pipes, sockets, poll/epoll, device files, `/proc`, `/sys`, and `/dev`;
 - the remaining Linux syscall surface required by the chosen C runtime and Steam Runtime;
 - OpenGL/Vulkan userspace APIs, complete GPU command/VM management, modern audio mixing/HDA, and the windowing/display contract required by Proton games.

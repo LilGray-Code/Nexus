@@ -8,6 +8,8 @@ on:
     paths:
       - "kernel/src/wifi.c"
       - "kernel/src/wifi.h"
+      - "kernel/src/wifi_channel.c"
+      - "kernel/src/wifi_channel.h"
       - "kernel/src/wifi_80211.c"
       - "kernel/src/wifi_80211.h"
       - "kernel/src/wifi_pci.c"
@@ -22,6 +24,7 @@ on:
       - "kernel/src/win_driver_ndis.h"
       - "kernel/tests/win_driver_ndis_test.c"
       - "kernel/tests/wifi_test.c"
+      - "kernel/tests/wifi_channel_test.c"
       - "kernel/tests/wifi_80211_test.c"
       - "kernel/tests/wifi_pci_test.c"
       - "kernel/tests/win_driver_inf_test.c"
@@ -34,6 +37,8 @@ on:
     paths:
       - "kernel/src/wifi.c"
       - "kernel/src/wifi.h"
+      - "kernel/src/wifi_channel.c"
+      - "kernel/src/wifi_channel.h"
       - "kernel/src/wifi_80211.c"
       - "kernel/src/wifi_80211.h"
       - "kernel/src/wifi_pci.c"
@@ -48,6 +53,7 @@ on:
       - "kernel/src/win_driver_ndis.h"
       - "kernel/tests/win_driver_ndis_test.c"
       - "kernel/tests/wifi_test.c"
+      - "kernel/tests/wifi_channel_test.c"
       - "kernel/tests/wifi_80211_test.c"
       - "kernel/tests/wifi_pci_test.c"
       - "kernel/tests/win_driver_inf_test.c"
@@ -69,6 +75,13 @@ jobs:
             -o /tmp/nexus-wifi-test
       - name: Run Wi-Fi state tests
         run: /tmp/nexus-wifi-test
+      - name: Compile 2.4 GHz regulatory channel-plan tests
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/wifi_channel.c \
+            kernel/tests/wifi_channel_test.c -o /tmp/nexus-wifi-channel-test
+      - name: Run 2.4 GHz regulatory channel-plan tests
+        run: /tmp/nexus-wifi-channel-test
       - name: Compile 802.11 beacon parser tests with strict warnings
         run: |
           cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \

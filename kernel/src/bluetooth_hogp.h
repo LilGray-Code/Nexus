@@ -3,6 +3,7 @@
 
 #include "bluetooth_gatt.h"
 #include "bluetooth_hid.h"
+#include "usb_hid.h"
 #include "usb_hid_generic.h"
 
 #include <stdbool.h>
@@ -40,8 +41,12 @@ struct nexus_bt_hogp_client {
     bool report_map_complete;
     bool keyboard_layout_valid;
     bool mouse_layout_valid;
+    bool gamepad_layout_valid;
+    bool gamepad_state_valid;
     struct nexus_usb_hid_generic_multi_layout keyboard_layout;
     struct nexus_usb_hid_generic_multi_layout mouse_layout;
+    struct nexus_usb_gamepad_multi_layout gamepad_layout;
+    struct nexus_usb_gamepad_event gamepad_state;
     uint8_t request_opcode;
     uint16_t client_mtu;
     uint16_t server_mtu;
@@ -81,15 +86,18 @@ bool nexus_bt_hogp_client_find_input_report(
 enum nexus_bt_hogp_input_kind {
     NEXUS_BT_HOGP_INPUT_NONE = 0U,
     NEXUS_BT_HOGP_INPUT_KEYBOARD,
-    NEXUS_BT_HOGP_INPUT_MOUSE
+    NEXUS_BT_HOGP_INPUT_MOUSE,
+    NEXUS_BT_HOGP_INPUT_GAMEPAD
 };
 
 struct nexus_bt_hogp_input_report {
     enum nexus_bt_hogp_input_kind kind;
     bool keyboard_valid;
     bool mouse_valid;
+    bool gamepad_valid;
     uint8_t keyboard_report[8];
     struct nexus_usb_mouse_event mouse_event;
+    struct nexus_usb_gamepad_event gamepad_event;
 };
 
 /* Decode an ATT Handle Value Notification/Indication using the downloaded

@@ -86,8 +86,12 @@ static bool usermode_description_used[USERMODE_FILE_SLOTS];
 static bool usermode_descriptor_used[USERMODE_FILE_SLOTS];
 static uint8_t usermode_descriptor_description[USERMODE_FILE_SLOTS];
 static uint32_t usermode_descriptor_flags[USERMODE_FILE_SLOTS];
+static bool usermode_description_is_directory[USERMODE_FILE_SLOTS];
+static uint64_t usermode_directory_offsets[USERMODE_FILE_SLOTS];
+static char usermode_directory_paths[USERMODE_FILE_SLOTS][NEXUS_VFS_NAME_MAX];
 
 #define LINUX_FD_CLOEXEC 1U
+#define LINUX_O_DIRECTORY 0x10000U
 #define LINUX_F_DUPFD 0U
 #define LINUX_F_GETFD 1U
 #define LINUX_F_SETFD 2U
@@ -402,11 +406,16 @@ static bool build_linux_syscall_test_elf(size_t *file_size) {
 static void usermode_close_all_files(void) {
     /* Open-file descriptions are closed exactly once, even after dup(). */
     for (size_t i = 0U; i < USERMODE_FILE_SLOTS; ++i) {
-        if (usermode_description_used[i]) vfs_close(&usermode_files[i]);
+        if (usermode_description_used[i] &&
+            !usermode_description_is_directory[i])
+            vfs_close(&usermode_files[i]);
         usermode_description_used[i] = false;
         usermode_descriptor_used[i] = false;
         usermode_descriptor_description[i] = UINT8_MAX;
         usermode_descriptor_flags[i] = 0U;
+        usermode_description_is_directory[i] = false;
+        usermode_directory_offsets[i] = 0U;
+        usermode_directory_paths[i][0] = '\0';
     }
 }
 
@@ -608,6 +617,56 @@ int64_t usermode_sys_open_flags(uint64_t user_path, bool close_on_exec) {
     return (int64_t)(USERMODE_FD_BASE + descriptor_slot);
 }
 
+
+int64_t usermode_sys_open_directory(uint64_t user_path,
+                                    bool close_on_exec) {
+    char path[NEXUS_VFS_NAME_MAX];
+    if (!paging_copy_from_user(path, user_path, sizeof(path)))
+        return -NEXUS_EFAULT;
+    if (path[0] != '.' || path[1] != '\0')
+        return -NEXUS_EINVAL;
+    if (!vfs_has_filesystem()) return -NEXUS_ENODEV;
+
+    size_t path_length = 0U;
+    if (!vfs_current_path(
+            usermode_directory_paths[0], sizeof(usermode_directory_paths[0])))
+        return -NEXUS_EIO;
+    while (path_length < sizeof(usermode_directory_paths[0]) &&
+           usermode_directory_paths[0][path_length] != '\0')
+        ++path_length;
+    if (path_length == sizeof(usermode_directory_paths[0]))
+        return -NEXUS_EIO;
+
+    size_t descriptor_slot = USERMODE_FILE_SLOTS;
+    size_t description_slot = USERMODE_FILE_SLOTS;
+    for (size_t i = 0U; i < USERMODE_FILE_SLOTS; ++i) {
+        if (descriptor_slot == USERMODE_FILE_SLOTS &&
+            !usermode_descriptor_used[i])
+            descriptor_slot = i;
+        if (description_slot == USERMODE_FILE_SLOTS &&
+            !usermode_description_used[i])
+            description_slot = i;
+    }
+    if (descriptor_slot == USERMODE_FILE_SLOTS ||
+        description_slot == USERMODE_FILE_SLOTS)
+        return -NEXUS_EMFILE;
+
+    if (!paging_copy_from_user(path, user_path, sizeof(path)))
+        return -NEXUS_EFAULT;
+    usermode_description_used[description_slot] = true;
+    usermode_descriptor_used[descriptor_slot] = true;
+    usermode_descriptor_description[descriptor_slot] =
+        (uint8_t)description_slot;
+    usermode_descriptor_flags[descriptor_slot] =
+        close_on_exec ? LINUX_FD_CLOEXEC : 0U;
+    usermode_description_is_directory[description_slot] = true;
+    usermode_directory_offsets[description_slot] = 0U;
+    for (size_t i = 0U; i <= path_length; ++i)
+        usermode_directory_paths[description_slot][i] =
+            usermode_directory_paths[0][i];
+    return (int64_t)(USERMODE_FD_BASE + descriptor_slot);
+}
+
 int64_t usermode_sys_open(uint64_t user_path) {
     return usermode_sys_open_flags(user_path, false);
 }
@@ -621,6 +680,8 @@ int64_t usermode_sys_read(uint64_t descriptor, uint64_t user_buffer,
     size_t description_slot = 0U;
     if (!usermode_resolve_descriptor(descriptor, NULL, &description_slot))
         return -NEXUS_EBADF;
+    if (usermode_description_is_directory[description_slot])
+        return -NEXUS_EISDIR;
     if (length == 0U) return 0;
     if (length > NEXUS_VFS_READ_CHUNK) return -NEXUS_EINVAL;
     if (!paging_user_range_writable(user_buffer, (size_t)length)) {
@@ -680,6 +741,8 @@ int64_t usermode_sys_pread64(uint64_t descriptor, uint64_t user_buffer,
     size_t description_slot = 0U;
     if (!usermode_resolve_descriptor(descriptor, NULL, &description_slot))
         return -NEXUS_EBADF;
+    if (usermode_description_is_directory[description_slot])
+        return -NEXUS_EISDIR;
     if ((int64_t)raw_offset < 0) return -NEXUS_EINVAL;
     if (length == 0U) return 0;
     if (length > NEXUS_VFS_READ_CHUNK)
@@ -719,6 +782,8 @@ int64_t usermode_sys_mmap_file(uint64_t descriptor, uint64_t file_offset,
     size_t description_slot = 0U;
     if (!usermode_resolve_descriptor(descriptor, NULL, &description_slot))
         return -NEXUS_EBADF;
+    if (usermode_description_is_directory[description_slot])
+        return -NEXUS_EISDIR;
     if (length == 0U || (file_offset & 0xFFFULL) != 0U)
         return -NEXUS_EINVAL;
     if (file_offset > UINT32_MAX) return -NEXUS_EFBIG;
@@ -830,8 +895,9 @@ int64_t usermode_sys_fcntl(uint64_t descriptor, uint64_t command,
             return 0;
 
         case LINUX_F_GETFL:
-            /* Every current VFS-backed Linux descriptor is read-only. */
-            return 0; /* O_RDONLY */
+            /* Directory descriptors also report O_DIRECTORY. */
+            return usermode_description_is_directory[description_slot]
+                ? (int64_t)LINUX_O_DIRECTORY : 0;
 
         case LINUX_F_SETFL:
             /* No mutable status flags are implemented by this VFS backend. */
@@ -905,6 +971,109 @@ struct linux_statx_timestamp {
     uint32_t nanoseconds;
     int32_t reserved;
 };
+
+
+struct linux_x86_64_dirent64_header {
+    uint64_t inode;
+    int64_t offset;
+    uint16_t record_length;
+    uint8_t type;
+} __attribute__((packed));
+_Static_assert(sizeof(struct linux_x86_64_dirent64_header) == 19U,
+               "Linux dirent64 header must be 19 bytes");
+
+static uint64_t usermode_linux_name_inode(const char *name) {
+    uint64_t value = 1469598103934665603ULL;
+    for (size_t i = 0U; name[i] != '\0'; ++i) {
+        value ^= (uint8_t)name[i];
+        value *= 1099511628211ULL;
+    }
+    return value == 0U ? 1U : value;
+}
+
+int64_t usermode_sys_getdents64(uint64_t descriptor,
+                               uint64_t user_buffer, uint64_t count) {
+    size_t description_slot = 0U;
+    if (!usermode_resolve_descriptor(descriptor, NULL, &description_slot))
+        return -NEXUS_EBADF;
+    if (!usermode_description_is_directory[description_slot])
+        return -NEXUS_ENOTDIR;
+    if (count == 0U) return 0;
+    if (count > NEXUS_VFS_READ_CHUNK) count = NEXUS_VFS_READ_CHUNK;
+    if (user_buffer > UINT64_MAX - count) return -NEXUS_EFAULT;
+
+    char current_path[NEXUS_VFS_NAME_MAX];
+    if (!vfs_current_path(current_path, sizeof(current_path)))
+        return -NEXUS_EIO;
+    for (size_t i = 0U; i < NEXUS_VFS_NAME_MAX; ++i) {
+        if (current_path[i] !=
+            usermode_directory_paths[description_slot][i])
+            return -NEXUS_EIO;
+        if (current_path[i] == '\0') break;
+    }
+
+    const uint64_t offset = usermode_directory_offsets[description_slot];
+    const uint64_t total_entries = 2U + vfs_root_entry_count();
+    if (offset >= total_entries) return 0;
+
+    uint64_t written = 0U;
+    uint64_t cursor = offset;
+    while (cursor < total_entries) {
+        struct nexus_vfs_dirent entry = {0};
+        const char *name = NULL;
+        uint8_t type = 0U;
+        uint64_t inode = 1U;
+        if (cursor == 0U) {
+            name = ".";
+            type = 4U; /* DT_DIR */
+            inode = 1U;
+        } else if (cursor == 1U) {
+            name = "..";
+            type = 4U;
+            inode = 1U;
+        } else {
+            if (!vfs_root_entry((size_t)(cursor - 2U), &entry))
+                return written != 0U ? (int64_t)written : -NEXUS_EIO;
+            name = entry.name;
+            type = entry.type == NEXUS_VFS_DIRECTORY ? 4U : 8U;
+            inode = usermode_linux_name_inode(name);
+        }
+
+        size_t name_length = 0U;
+        while (name_length < NEXUS_VFS_NAME_MAX && name[name_length] != '\0')
+            ++name_length;
+        if (name_length == NEXUS_VFS_NAME_MAX)
+            return written != 0U ? (int64_t)written : -NEXUS_EIO;
+        const size_t record_length =
+            (sizeof(struct linux_x86_64_dirent64_header) +
+             name_length + 1U + 7U) & ~(size_t)7U;
+        if (record_length > count - written)
+            return written != 0U ? (int64_t)written : -NEXUS_EINVAL;
+
+        uint8_t record[64U] = {0};
+        if (record_length > sizeof(record))
+            return written != 0U ? (int64_t)written : -NEXUS_EIO;
+        struct linux_x86_64_dirent64_header header = {
+            .inode = inode,
+            .offset = (int64_t)(cursor + 1U),
+            .record_length = (uint16_t)record_length,
+            .type = type
+        };
+        for (size_t i = 0U; i < sizeof(header); ++i)
+            record[i] = ((const uint8_t *)&header)[i];
+        for (size_t i = 0U; i < name_length; ++i)
+            record[sizeof(header) + i] = (uint8_t)name[i];
+
+        if (!paging_copy_to_user(user_buffer + written,
+                                 record, record_length))
+            return written != 0U ? (int64_t)written : -NEXUS_EFAULT;
+        written += record_length;
+        ++cursor;
+        usermode_directory_offsets[description_slot] = cursor;
+    }
+    return (int64_t)written;
+}
+
 
 struct linux_x86_64_statx {
     uint32_t mask;
@@ -1027,9 +1196,23 @@ int64_t usermode_sys_fstat(uint64_t descriptor, uint64_t user_stat) {
         return -NEXUS_EBADF;
 
     struct linux_x86_64_stat value;
-    if (!usermode_linux_fill_stat(&usermode_files[description_slot],
-                                  (uint64_t)description_slot + 1U, &value))
+    if (usermode_description_is_directory[description_slot]) {
+        value = (struct linux_x86_64_stat){
+            .device = 1U,
+            .inode = 1U,
+            .link_count = 2U,
+            .mode = 0040555U, /* S_IFDIR | 0555 */
+            .user_id = 0U,
+            .group_id = 0U,
+            .size = 0,
+            .block_size = 4096,
+            .blocks = 0
+        };
+    } else if (!usermode_linux_fill_stat(
+            &usermode_files[description_slot],
+            (uint64_t)description_slot + 1U, &value)) {
         return -NEXUS_EIO;
+    }
     return paging_copy_to_user(user_stat, &value, sizeof(value))
         ? 0 : -NEXUS_EFAULT;
 }
@@ -1143,6 +1326,16 @@ int64_t usermode_sys_lseek(uint64_t descriptor, uint64_t raw_offset,
     size_t description_slot = 0U;
     if (!usermode_resolve_descriptor(descriptor, NULL, &description_slot))
         return -NEXUS_EBADF;
+
+    if (usermode_description_is_directory[description_slot]) {
+        const int64_t offset = (int64_t)raw_offset;
+        if (whence == 1U && offset == 0)
+            return (int64_t)usermode_directory_offsets[description_slot];
+        if (whence != 0U || offset < 0 || raw_offset > UINT32_MAX)
+            return -NEXUS_EINVAL;
+        usermode_directory_offsets[description_slot] = raw_offset;
+        return (int64_t)raw_offset;
+    }
 
     uint32_t file_size = 0U;
     if (!vfs_file_size(&usermode_files[description_slot], &file_size))

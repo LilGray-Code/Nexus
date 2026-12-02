@@ -50,6 +50,7 @@
 #define VIRTIO_GPU_CONTEXT_ID 1U
 #define VIRTIO_GPU_MAX_3D_RESOURCES 64U
 #define VIRTIO_GPU_MAX_3D_DIMENSION 16384U
+#define VIRTIO_GPU_MAX_BUFFER_BYTES (4U * 1024U * 1024U)
 #define VIRTIO_GPU_READBACK_MAX_BYTES (4U * 1024U * 1024U)
 #define VIRTIO_GPU_VIRGL_FORMAT_B8G8R8A8_UNORM 1U
 #define VIRTIO_GPU_COMMAND_TIMEOUT 200U
@@ -280,7 +281,11 @@ struct virtio_gpu_tracked_resource {
     bool allocated;
     bool attached;
     bool guest_backing_attached;
+    bool index_data_valid;
     uint32_t resource_id;
+    uint32_t index_count;
+    uint32_t index_size;
+    uint32_t maximum_index;
     uint64_t guest_backing_physical;
     uint64_t guest_backing_pages;
     struct nexus_virtio_gpu_3d_resource_desc description;

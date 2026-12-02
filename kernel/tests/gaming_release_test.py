@@ -28,6 +28,11 @@ required_symbols = {
     "nexus_game_library_load",
     "nexus_game_library_launch",
     "nexus_gaming_perf_report",
+    "nexus_gaming_runtime_arm",
+    "nexus_gaming_runtime_record_present",
+    "nexus_gaming_runtime_get_last_report",
+    "usermode_sys_frame_present",
+    "timer_monotonic_ns",
 }
 missing_symbols = sorted(required_symbols - release["REQUIRED_KERNEL_SYMBOLS"])
 assert not missing_symbols, f"gaming symbols missing from release checks: {missing_symbols}"

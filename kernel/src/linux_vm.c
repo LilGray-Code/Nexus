@@ -101,16 +101,6 @@ void nexus_linux_vm_process_remove(uint32_t pid) {
     *context = (struct linux_vm_process){0};
 }
 
-static bool region_overlaps(const struct linux_vm_process *context,
-                            uint64_t start, uint64_t end) {
-    for (size_t i = 0U; i < LINUX_VM_MAX_REGIONS; ++i) {
-        const struct linux_vm_region *region = &context->regions[i];
-        if (region->active && start < region->end && region->start < end)
-            return true;
-    }
-    return false;
-}
-
 static bool range_pages_unmapped(const struct linux_vm_process *context,
                                  uint64_t start, uint64_t end) {
     for (uint64_t page = start; page < end; page += LINUX_VM_PAGE_SIZE) {

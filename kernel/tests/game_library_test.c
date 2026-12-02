@@ -1,4 +1,5 @@
 #include "game_library.h"
+#include "gaming_runtime.h"
 #include "process.h"
 #include "timer.h"
 #include "vfs.h"
@@ -15,6 +16,11 @@ static size_t library_size;
 static bool library_present;
 static bool nxfs_ready = true;
 static uint32_t process_launches;
+static bool process_execute_success = true;
+static bool telemetry_arm_success = true;
+static bool telemetry_cancel_called;
+static uint32_t telemetry_arm_calls;
+static uint64_t telemetry_target_period_ns;
 static char last_executable[NEXUS_GAME_PATH_MAX + 1U];
 static uint64_t mock_ticks = 1234U;
 
@@ -66,12 +72,26 @@ bool process_execute_root_file(const char *name,
         if (error != NULL) *error = NEXUS_PROCESS_ERROR_NOT_FOUND;
         return false;
     }
+    if (!process_execute_success) {
+        if (error != NULL) *error = NEXUS_PROCESS_ERROR_EXECUTION;
+        return false;
+    }
     ++process_launches;
     strcpy(last_executable, name);
     result->pid = 9U;
     result->exit_status = 77U;
     if (error != NULL) *error = NEXUS_PROCESS_ERROR_NONE;
     return true;
+}
+bool nexus_gaming_runtime_arm(const char *game_id,
+                              uint64_t target_frame_period_ns) {
+    assert(game_id != NULL);
+    ++telemetry_arm_calls;
+    telemetry_target_period_ns = target_frame_period_ns;
+    return telemetry_arm_success;
+}
+void nexus_gaming_runtime_cancel(void) {
+    telemetry_cancel_called = true;
 }
 uint64_t timer_ticks(void) { return mock_ticks; }
 
@@ -153,6 +173,11 @@ static void reset_mocks(void) {
     library_present = false;
     nxfs_ready = true;
     process_launches = 0U;
+    process_execute_success = true;
+    telemetry_arm_success = true;
+    telemetry_cancel_called = false;
+    telemetry_arm_calls = 0U;
+    telemetry_target_period_ns = 0U;
     last_executable[0] = '\0';
     mock_ticks = 1234U;
     nexus_game_library_init();
@@ -232,10 +257,41 @@ static void test_native_launch_requires_explicit_untested_opt_in(void) {
     assert(nexus_game_library_launch(
         "NEXUS_BREAKOUT", &system, true, &exit_status));
     assert(process_launches == 1U);
+    assert(telemetry_arm_calls == 1U);
+    assert(telemetry_target_period_ns == 16666667ULL);
+    assert(!telemetry_cancel_called);
     assert(equal_text(last_executable, "ARCADE.ELF"));
     assert(exit_status == 77U);
     assert(nexus_game_library_at(0U)->launch_count == 1U);
     assert(nexus_game_library_at(0U)->last_played_ticks == mock_ticks);
+}
+
+static void test_telemetry_failure_does_not_block_launch_and_launch_failure_cancels(void) {
+    reset_mocks();
+    struct nexus_game_library_entry entry = make_native_entry();
+    assert(nexus_game_library_upsert(&entry));
+    struct nexus_gaming_system_capabilities system = {
+        .available = NEXUS_GAME_CAP_NATIVE_STATIC_ELF
+    };
+    uint64_t exit_status = 0U;
+
+    /* Telemetry is best-effort; it must not prevent the game launching. */
+    telemetry_arm_success = false;
+    assert(nexus_game_library_launch(
+        "NEXUS_BREAKOUT", &system, true, &exit_status));
+    assert(process_launches == 1U);
+    assert(telemetry_arm_calls == 1U);
+    assert(!telemetry_cancel_called);
+
+    reset_mocks();
+    entry = make_native_entry();
+    assert(nexus_game_library_upsert(&entry));
+    process_execute_success = false;
+    assert(!nexus_game_library_launch(
+        "NEXUS_BREAKOUT", &system, true, &exit_status));
+    assert(telemetry_arm_calls == 1U);
+    assert(telemetry_cancel_called);
+    assert(process_launches == 0U);
 }
 
 static void test_untested_opt_in_does_not_bypass_retest(void) {
@@ -314,6 +370,7 @@ int main(void) {
     test_bad_records_and_checksums_are_rejected();
     test_test_evidence_is_bound_to_build_and_driver();
     test_native_launch_requires_explicit_untested_opt_in();
+    test_telemetry_failure_does_not_block_launch_and_launch_failure_cancels();
     test_untested_opt_in_does_not_bypass_retest();
     test_steam_and_kernel_anticheat_never_fall_through_to_native();
     test_remove_and_persistent_only_save();

@@ -68,6 +68,15 @@ framebuffer desktop; it is not a Linux, Debian, or FreeBSD distribution.
   gfxstream capsets when present, but does not create those context types or
   implement their Vulkan/GLES streaming protocols; capset detection is not
   Vulkan compatibility or Vulkan API support.
+- The native Nexus Render Service exposes bounded app-owned BGRA8 color targets
+  through Nexus SDK calls and syscalls 16–19. It only reports a Virgl backend
+  when the driver has completed its context and fenced-submission checks. Apps
+  can create/destroy a target, issue a color clear, and receive its completion
+  fence; resources are isolated by the active Nexus process and reclaimed on
+  process exit. This is a deliberately narrow first 3D-facing application
+  contract, not a shader compiler, general draw/dispatch API, GPU readback path,
+  or accelerated desktop compositor. A Virgl host may execute commands in
+  software, so successful fence completion is not proof of physical GPU use.
 - A framebuffer desktop with Home, Files, Browser, Settings, Terminal, and
   Installer views, plus keyboard and mouse input. The shell supports movable,
   resizable app windows, left/right edge snapping, top-edge maximize, minimize,
@@ -310,18 +319,31 @@ multiple concurrent user processes, audio capture/mixing, or a full window manag
 [`docs/development/NATIVE-APP-SDK.md`](docs/development/NATIVE-APP-SDK.md)
 for the SDK and compatibility limits.
 
-The Gaming and Desktop Expansion adds a persistent native game library and
-compatibility assessment. In the desktop Terminal, `games` lists registered
-titles and their actual status; `game NEXUS_BREAKOUT` launches the bundled
-Breakout ELF through the existing Nexus process loader. Profiles are stored in
-checksummed `GAMES.NXL` metadata on writable NXFS; a damaged library is not
-silently overwritten. The frame-pacing/performance-report module is included
-and host-tested, but live per-game samples are not yet connected to the
-foreground process or compositor. The current renderer remains 2D CPU-side
-rasterization: this update does not add OpenGL, Vulkan, DirectX, Steam, Wine,
-Proton, Win32, or anti-cheat support. See
+The Gaming and Desktop Expansion adds a persistent native game library,
+capability assessment, and frame-pacing/performance calculations. In the
+desktop Terminal, `games` lists registered titles and their actual status;
+`game NEXUS_BREAKOUT` launches the bundled Breakout ELF through the Nexus
+process loader. Profiles are stored in checksummed `GAMES.NXL` metadata on
+writable NXFS; a damaged library is not silently overwritten.
+
+The native Render Service now gives Nexus applications a small, process-owned
+Virgl resource API: query the active backend, create or destroy a bounded BGRA8
+color target, and clear it with a completion fence. The driver must have
+successfully created its Virgl context and passed the fenced-submission check.
+This does not provide a general drawing/shader API, and a virtual graphics host
+may complete work using software rendering. The desktop continues to use its
+CPU rasterizer and 2D scanout path. Live per-game CPU/GPU/input samples are not
+yet connected to the performance report.
+
+Nexus is developed as its own operating system with its own kernel, native
+syscall numbers, app ABI, services, and drivers. Other systems may inspire
+desktop interactions or feature ideas, but their kernels, system-call
+interfaces, runtimes, and distribution layers are not used as Nexus's
+foundation. See
+[`docs/architecture/NEXUS-RENDER-SERVICE.md`](docs/architecture/NEXUS-RENDER-SERVICE.md)
+and
 [`docs/architecture/GAMING-DESKTOP-EXPANSION.md`](docs/architecture/GAMING-DESKTOP-EXPANSION.md)
-for the supported native path and the staged compatibility roadmap.
+for the native implementation and its current limits.
 
 The software distribution layer now has a preview native `.NUP` package
 format, a signed catalog parser, and an NXFS-backed installer that writes
@@ -345,7 +367,7 @@ native NUP package payloads remain capped at 4 MiB until package installation
 is connected to the streaming downloader. The browser is not yet a full
 JavaScript/CSS/DOM engine and cannot run Chrome web applications. See
 [`docs/development/SOFTWARE-ECOSYSTEM.md`](docs/development/SOFTWARE-ECOSYSTEM.md)
-for the format and trust requirements. The [Steam/game compatibility roadmap](docs/development/STEAM-COMPATIBILITY-ROADMAP.md) lists the Linux ABI, process model, audio, 3D, filesystem, and runtime work that still blocks Steam titles.
+for the format and trust requirements. External application and game formats are not the platform foundation for Nexus; development remains focused on the native Nexus application and service contracts.
 
 The boot architecture now includes a bounded bus-neutral PnP/driver registry
 with subsystem-aware PCI identity matching, priority-based probe fallback,

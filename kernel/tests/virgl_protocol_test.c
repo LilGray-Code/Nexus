@@ -263,6 +263,15 @@ static void test_custom_tgsi_pipeline_is_bounded_and_encoded(void) {
     assert(!nexus_virgl_encode_triangles_tgsi_rgba32(
         stream, 512U, 2U, 3U, 3U, 16U, 16U,
         vertex, NULL, rgba, &dwords));
+    assert(!nexus_virgl_encode_triangles_tgsi_rgba32(
+        stream, 512U, 2U, 3U, 3U, 16U, 16U,
+        fragment, fragment, rgba, &dwords));
+    const uint32_t invalid_rgba[4] = {
+        0x3F800000U, 0x7FC00000U, 0U, 0x3F800000U
+    };
+    assert(!nexus_virgl_encode_triangles_tgsi_rgba32(
+        stream, 512U, 2U, 3U, 3U, 16U, 16U,
+        vertex, fragment, invalid_rgba, &dwords));
 }
 
 static void test_triangle_encoder_rejects_invalid_or_small_buffers(void) {

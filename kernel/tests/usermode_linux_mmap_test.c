@@ -116,6 +116,51 @@ static void test_eager_private_file_mapping_and_offset_preservation(void) {
     assert(usermode_sys_close((uint64_t)descriptor) == 0);
 }
 
+static void test_shared_open_file_descriptions_and_fcntl(void) {
+    char name[] = TEST_FILE_NAME;
+    const int64_t original = usermode_sys_open_flags(
+        (uint64_t)(uintptr_t)name, true);
+    assert(original == 3);
+    assert(usermode_sys_fcntl((uint64_t)original, 1U, 0U) == 1);
+    assert(usermode_sys_fcntl((uint64_t)original, 3U, 0U) == 0);
+    assert(usermode_sys_fcntl((uint64_t)original, 2U, 0U) == 0);
+    assert(usermode_sys_fcntl((uint64_t)original, 1U, 0U) == 0);
+    assert(usermode_sys_fcntl((uint64_t)original, 4U, 0U) == 0);
+    assert(usermode_sys_fcntl((uint64_t)original, 4U, 0x800U) ==
+           -NEXUS_EINVAL);
+
+    const int64_t duplicate = usermode_sys_fcntl(
+        (uint64_t)original, 0U, 4U); /* F_DUPFD, minimum descriptor 4 */
+    assert(duplicate == 4);
+    assert(usermode_sys_fcntl((uint64_t)duplicate, 1U, 0U) == 0);
+
+    uint8_t a = 0U, b = 0U, c = 0U;
+    assert(usermode_sys_read((uint64_t)original,
+        (uint64_t)(uintptr_t)&a, 1U) == 1);
+    assert(usermode_sys_read((uint64_t)duplicate,
+        (uint64_t)(uintptr_t)&b, 1U) == 1);
+    assert(a == test_file[0] && b == test_file[1]);
+
+    const int64_t cloexec_duplicate = usermode_sys_fcntl(
+        (uint64_t)duplicate, 1030U, 5U); /* F_DUPFD_CLOEXEC */
+    assert(cloexec_duplicate == 5);
+    assert(usermode_sys_fcntl((uint64_t)cloexec_duplicate, 1U, 0U) == 1);
+
+    /* Closing one descriptor must not close the shared file description. */
+    assert(usermode_sys_close((uint64_t)original) == 0);
+    assert(usermode_sys_read((uint64_t)duplicate,
+        (uint64_t)(uintptr_t)&c, 1U) == 1);
+    assert(c == test_file[2]);
+
+    assert(usermode_sys_close((uint64_t)duplicate) == 0);
+    assert(usermode_sys_read((uint64_t)cloexec_duplicate,
+        (uint64_t)(uintptr_t)&c, 1U) == 1);
+    assert(c == test_file[3]);
+    assert(usermode_sys_close((uint64_t)cloexec_duplicate) == 0);
+    assert(usermode_sys_fcntl((uint64_t)cloexec_duplicate, 1U, 0U) ==
+           -NEXUS_EBADF);
+}
+
 static void test_invalid_bounds_and_descriptor_are_rejected(void) {
     uint8_t mapping[64U] = {0};
     int64_t descriptor = open_test_descriptor();
@@ -165,6 +210,7 @@ static void test_short_read_and_copy_fault_restore_file_offset(void) {
 int main(void) {
     fill_test_file();
     test_eager_private_file_mapping_and_offset_preservation();
+    test_shared_open_file_descriptions_and_fcntl();
     test_invalid_bounds_and_descriptor_are_rejected();
     test_short_read_and_copy_fault_restore_file_offset();
     puts("NEXUS LINUX FILE-BACKED PRIVATE MMAP TESTS PASSED");

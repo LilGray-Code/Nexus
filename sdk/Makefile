@@ -4,6 +4,7 @@ OUT := build
 APP := $(OUT)/kinetic_demo.elf
 GAMEPAD_APP := $(OUT)/gamepad_demo.elf
 AUDIO_APP := $(OUT)/audio_demo.elf
+AUDIO_MIX_APP := $(OUT)/audio_mix_demo.elf
 PIE_APP := $(OUT)/pie_demo.elf
 ARCADE_APP := $(OUT)/breakout_game.elf
 PIE_CFLAGS = $(filter-out -fno-pic -fno-pie,$(CFLAGS)) -fPIE
@@ -18,7 +19,7 @@ LDFLAGS := -nostdlib -static -no-pie -Wl,-e,_start \
 	-Wl,-Ttext-segment=0x400000 -Wl,--build-id=none -Wl,-z,noexecstack
 
 .PHONY: all clean inspect
-all: $(APP) $(GAMEPAD_APP) $(AUDIO_APP) $(PIE_APP) $(ARCADE_APP)
+all: $(APP) $(GAMEPAD_APP) $(AUDIO_APP) $(AUDIO_MIX_APP) $(PIE_APP) $(ARCADE_APP)
 
 $(OUT):
 	mkdir -p $(OUT)
@@ -32,6 +33,9 @@ $(GAMEPAD_APP): examples/gamepad_demo.c ../kernel/include/nexus/app.h | $(OUT)
 $(AUDIO_APP): examples/audio_demo.c ../kernel/include/nexus/app.h | $(OUT)
 	$(CC) $(CFLAGS) $(LDFLAGS) $< -o $@
 
+$(AUDIO_MIX_APP): examples/audio_mix_demo.c ../kernel/include/nexus/app.h | $(OUT)
+	$(CC) $(CFLAGS) $(LDFLAGS) $< -o $@
+
 $(PIE_APP): examples/pie_demo.c ../kernel/include/nexus/app.h | $(OUT)
 	$(CC) $(PIE_CFLAGS) $(PIE_LDFLAGS) $< -o $@
 
@@ -39,7 +43,7 @@ $(ARCADE_APP): examples/breakout_game.c ../kernel/include/nexus/app.h | $(OUT)
 	$(CC) $(CFLAGS) $(LDFLAGS) $< -o $@
 
 inspect: all
-	file $(APP) $(GAMEPAD_APP) $(AUDIO_APP) $(PIE_APP) $(ARCADE_APP)
+	file $(APP) $(GAMEPAD_APP) $(AUDIO_APP) $(AUDIO_MIX_APP) $(PIE_APP) $(ARCADE_APP)
 	readelf -h $(APP)
 	readelf -lW $(APP)
 	readelf -h $(PIE_APP)

@@ -70,9 +70,35 @@ static void test_bounds_and_invalid_arguments(void) {
         1U, 1U, 1U, rgba, NULL));
 }
 
+static void test_bgra_readback_conversion(void) {
+    const volatile uint8_t host_pixels[] = {
+        0x30U, 0x20U, 0x10U, 0xFFU, 0x60U, 0x50U, 0x40U, 0xFFU,
+        0xEEU, 0xEEU, 0xEEU, 0xEEU,
+        0x90U, 0x80U, 0x70U, 0xFFU, 0xC0U, 0xB0U, 0xA0U, 0xFFU,
+        0xEEU, 0xEEU, 0xEEU, 0xEEU
+    };
+    uint8_t rgba[16U];
+    assert(nexus_virgl_convert_bgra8_to_rgba8(
+        host_pixels, 12U, 2U, 2U, rgba, sizeof(rgba)));
+    const uint8_t expected[16U] = {
+        0x10U, 0x20U, 0x30U, 0xFFU, 0x40U, 0x50U, 0x60U, 0xFFU,
+        0x70U, 0x80U, 0x90U, 0xFFU, 0xA0U, 0xB0U, 0xC0U, 0xFFU
+    };
+    for (size_t i = 0U; i < sizeof(expected); ++i)
+        assert(rgba[i] == expected[i]);
+
+    assert(!nexus_virgl_convert_bgra8_to_rgba8(
+        host_pixels, 7U, 2U, 2U, rgba, sizeof(rgba)));
+    assert(!nexus_virgl_convert_bgra8_to_rgba8(
+        host_pixels, 12U, 2U, 2U, rgba, sizeof(rgba) - 1U));
+    assert(!nexus_virgl_convert_bgra8_to_rgba8(
+        NULL, 12U, 2U, 2U, rgba, sizeof(rgba)));
+}
+
 int main(void) {
     test_clear_stream_layout();
     test_bounds_and_invalid_arguments();
-    puts("NEXUS VIRGL CLEAR PROTOCOL TESTS PASSED");
+    test_bgra_readback_conversion();
+    puts("NEXUS VIRGL CLEAR/READBACK PROTOCOL TESTS PASSED");
     return 0;
 }

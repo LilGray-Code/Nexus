@@ -65,3 +65,32 @@ bool nexus_virgl_encode_clear_rgba32(
     *stream_dwords = cursor;
     return true;
 }
+
+bool nexus_virgl_convert_bgra8_to_rgba8(
+    const volatile uint8_t *source, size_t source_stride,
+    uint32_t width, uint32_t height,
+    uint8_t *destination, size_t destination_capacity) {
+    if (source == NULL || destination == NULL ||
+        width == 0U || height == 0U ||
+        (size_t)width > SIZE_MAX / 4U) return false;
+
+    const size_t row_bytes = (size_t)width * 4U;
+    if (source_stride < row_bytes ||
+        (size_t)height > SIZE_MAX / row_bytes) return false;
+    const size_t required = row_bytes * (size_t)height;
+    if (destination_capacity < required) return false;
+
+    for (uint32_t y = 0U; y < height; ++y) {
+        const volatile uint8_t *source_row =
+            source + (size_t)y * source_stride;
+        uint8_t *destination_row = destination + (size_t)y * row_bytes;
+        for (uint32_t x = 0U; x < width; ++x) {
+            const size_t pixel = (size_t)x * 4U;
+            destination_row[pixel + 0U] = source_row[pixel + 2U];
+            destination_row[pixel + 1U] = source_row[pixel + 1U];
+            destination_row[pixel + 2U] = source_row[pixel + 0U];
+            destination_row[pixel + 3U] = source_row[pixel + 3U];
+        }
+    }
+    return true;
+}

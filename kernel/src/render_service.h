@@ -64,7 +64,7 @@ int64_t nexus_render_resource_clear(uint32_t owner_pid,
                                     uint32_t resource_id,
                                     const uint32_t rgba[4],
                                     uint64_t *completed_fence);
-/* Reclaim every hardware resource owned by a process before it is reaped. */
+/* Reclaim every GPU resource owned by a process before it is reaped. */
 bool nexus_render_process_cleanup(uint32_t owner_pid);
 void nexus_render_service_init(void);
 

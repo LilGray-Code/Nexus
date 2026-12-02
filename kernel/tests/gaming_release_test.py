@@ -17,6 +17,7 @@ required_sources = {
     "kernel/src/gaming.c",
     "kernel/src/game_library.c",
     "kernel/src/gaming_perf.c",
+    "kernel/src/audio_mixer.c",
 }
 missing_sources = sorted(required_sources - source_files)
 assert not missing_sources, f"gaming source files missing from release: {missing_sources}"
@@ -27,6 +28,7 @@ required_symbols = {
     "nexus_game_library_load",
     "nexus_game_library_launch",
     "nexus_gaming_perf_report",
+    "nexus_audio_mix_s16_stereo",
     "virtio_gpu_3d_readback_rgba8",
     "virtio_gpu_3d_resource_upload",
     "virtio_gpu_3d_draw_triangle_rgba32",
@@ -39,6 +41,8 @@ assert not missing_symbols, f"gaming symbols missing from release checks: {missi
 assert "ARCADE.ELF" in release["REQUIRED_PACK_ENTRIES"], (
     "bundled native Breakout game is missing from the system pack contract"
 )
+mixer_header = (ROOT / "kernel" / "src" / "audio_mixer.h").read_text(encoding="utf-8")
+assert "NEXUS_AUDIO_MIX_MAX_STREAMS 8U" in mixer_header
 
 gpu = (ROOT / "kernel" / "src" / "virtio_gpu.c").read_text(encoding="utf-8")
 gpu_header = (ROOT / "kernel" / "src" / "virtio_gpu.h").read_text(encoding="utf-8")

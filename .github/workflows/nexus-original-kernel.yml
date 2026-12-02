@@ -309,7 +309,7 @@ jobs:
             -o /tmp/nexus-usb-hid-multi-report-test
           /tmp/nexus-usb-hid-multi-report-test
 
-      - name: Test generic USB HID gamepad descriptor parsing
+      - name: Test single- and multi-report USB HID gamepad parsing and state merging
         run: |
           cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
             -Ikernel/src kernel/src/usb_hid.c \

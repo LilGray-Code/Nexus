@@ -22,6 +22,7 @@ The assembly entry saves the Linux syscall register frame, switches from the use
 | `munmap(11)` | Full or partial unmap within the managed anonymous mapping aperture; holes succeed |
 | `brk(12)` | Per-process page-backed heap break with a bounded growth limit |
 | `arch_prctl(158)` | `ARCH_SET_FS/GET_FS` and `ARCH_SET_GS/GET_GS` for one foreground user thread; base addresses are restricted to the lower user range |
+| `getrandom(318)` | Hardware-RNG-backed output when RDRAND is available; returns at most 256 bytes per call, wipes its staging buffer, and returns `EAGAIN` if the source is unavailable or fails |
 | `getpid(39)` | Returns the currently running Nexus process ID |
 | `uname(63)` | Returns the initial Nexus x86-64 identity structure |
 | `clock_gettime(228)` | `CLOCK_MONOTONIC` using the current 100 Hz timer; wall-clock time is not provided |

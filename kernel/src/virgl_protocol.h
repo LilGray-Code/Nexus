@@ -31,6 +31,7 @@
 #define NEXUS_VIRGL_CMD_BIND_OBJECT 2U
 #define NEXUS_VIRGL_CMD_SET_VIEWPORT_STATE 4U
 #define NEXUS_VIRGL_CMD_SET_VERTEX_BUFFERS 6U
+#define NEXUS_VIRGL_CMD_SET_CONSTANT_BUFFER 12U
 #define NEXUS_VIRGL_CMD_DRAW_VBO 8U
 #define NEXUS_VIRGL_CMD_BIND_SHADER 31U
 #define NEXUS_VIRGL_OBJECT_BLEND 1U
@@ -63,6 +64,11 @@ bool nexus_virgl_convert_bgra8_to_rgba8(
  * The target resource must be a 2D B8G8R8A8 render target and the vertex
  * resource a PIPE_BUFFER containing three tightly-packed float3 positions.
  */
+bool nexus_virgl_encode_triangle_rgba32(
+    uint32_t *stream, size_t stream_capacity_dwords,
+    uint32_t target_resource_id, uint32_t vertex_resource_id,
+    uint32_t width, uint32_t height, const uint32_t rgba[4],
+    size_t *stream_dwords);
 bool nexus_virgl_encode_triangle_red(
     uint32_t *stream, size_t stream_capacity_dwords,
     uint32_t target_resource_id, uint32_t vertex_resource_id,

@@ -146,19 +146,6 @@ bool nexus_linux_syscall_set_kernel_stack(uint64_t stack_top) {
     return true;
 }
 
-static void copy_text(char *destination, size_t capacity,
-                      const char *source) {
-    if (destination == NULL || capacity == 0U) return;
-    size_t i = 0U;
-    if (source != NULL) {
-        while (i + 1U < capacity && source[i] != '\0') {
-            destination[i] = source[i];
-            ++i;
-        }
-    }
-    destination[i] = '\0';
-}
-
 static int64_t linux_sys_uname(uint64_t user_buffer) {
     const struct nexus_linux_utsname value = {
         .sysname = "Nexus",

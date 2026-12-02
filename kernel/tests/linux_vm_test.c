@@ -22,6 +22,7 @@ struct test_mapping {
     uint64_t root;
     uint64_t virtual_address;
     uint64_t physical_address;
+    bool user_accessible;
     bool writable;
     bool executable;
     bool active;
@@ -93,6 +94,7 @@ bool paging_map_user_page(uint64_t root, uint64_t address,
                 .root = root,
                 .virtual_address = address,
                 .physical_address = physical,
+                .user_accessible = true,
                 .writable = writable,
                 .executable = executable,
                 .active = true
@@ -117,12 +119,14 @@ bool paging_unmap_user_page(uint64_t root, uint64_t address) {
 }
 
 bool paging_protect_user_page(uint64_t root, uint64_t address,
-                              bool writable, bool executable) {
+                              bool user_accessible, bool writable,
+                              bool executable) {
     if (writable && executable) return false;
     for (size_t i = 0U; i < TEST_MAP_COUNT; ++i) {
         struct test_mapping *mapping = &test_mappings[i];
         if (mapping->active && mapping->root == root &&
             mapping->virtual_address == address) {
+            mapping->user_accessible = user_accessible;
             mapping->writable = writable;
             mapping->executable = executable;
             return true;
@@ -170,6 +174,7 @@ static void test_mmap_protection_and_unmap(void) {
         base + TEST_PAGE_SIZE, TEST_PAGE_SIZE,
         NEXUS_LINUX_PROT_READ) == 0);
     assert(find_mapping(root, base)->writable);
+    assert(find_mapping(root, base + TEST_PAGE_SIZE)->user_accessible);
     assert(!find_mapping(root, base + TEST_PAGE_SIZE)->writable);
     assert(find_mapping(root, base + 2U * TEST_PAGE_SIZE)->writable);
 
@@ -183,6 +188,18 @@ static void test_mmap_protection_and_unmap(void) {
     assert(nexus_linux_vm_munmap(base, 3U * TEST_PAGE_SIZE) == 0);
     assert(find_mapping(root, base) == NULL);
     assert(find_mapping(root, base + 2U * TEST_PAGE_SIZE) == NULL);
+
+    /* PROT_NONE must deny user access but retain the mapping for mprotect. */
+    const int64_t none_result = nexus_linux_vm_mmap(
+        0U, TEST_PAGE_SIZE, NEXUS_LINUX_PROT_NONE,
+        flags, UINT64_MAX, 0U);
+    assert(none_result >= 0);
+    struct test_mapping *none_mapping =
+        find_mapping(root, (uint64_t)none_result);
+    assert(none_mapping != NULL && !none_mapping->user_accessible);
+    assert(nexus_linux_vm_mprotect((uint64_t)none_result, TEST_PAGE_SIZE,
+                                   NEXUS_LINUX_PROT_READ) == 0);
+    assert(none_mapping->user_accessible);
 
     /* W+X is rejected and file-backed maps are not falsely supported. */
     assert(nexus_linux_vm_mmap(0U, TEST_PAGE_SIZE,

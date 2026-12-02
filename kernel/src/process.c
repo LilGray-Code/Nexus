@@ -1,6 +1,7 @@
 #include "process.h"
 
 #include "elf64.h"
+#include "linux_vm.h"
 #include "paging.h"
 #include "usermode.h"
 #include "vfs.h"
@@ -155,6 +156,32 @@ bool process_spawn_elf(const char *name, const void *image, size_t image_size,
     }
     process->pid = allocated_pid;
 
+    uint64_t heap_start = 0U;
+    for (uint16_t i = 0U; i < parsed.segment_count; ++i) {
+        const struct nexus_elf64_segment *segment = &parsed.segments[i];
+        if (segment->virtual_address >
+            UINT64_MAX - segment->memory_size) {
+            (void)paging_destroy_user_address_space(address_space);
+            clear_slot(process);
+            return false;
+        }
+        const uint64_t segment_end =
+            segment->virtual_address + segment->memory_size;
+        if (segment_end > heap_start) heap_start = segment_end;
+    }
+    if (heap_start > UINT64_MAX - 0xFFFULL) {
+        (void)paging_destroy_user_address_space(address_space);
+        clear_slot(process);
+        return false;
+    }
+    heap_start = (heap_start + 0xFFFULL) & ~0xFFFULL;
+    if (!nexus_linux_vm_process_init(allocated_pid, address_space,
+                                     heap_start)) {
+        (void)paging_destroy_user_address_space(address_space);
+        clear_slot(process);
+        return false;
+    }
+
     process->state = NEXUS_PROCESS_READY;
     process->address_space = address_space;
     process->entry_point = entry_point;
@@ -183,6 +210,7 @@ bool process_run(uint32_t pid, uint64_t *exit_status) {
     running_pid = 0U;
     const bool reclaimed =
         paging_destroy_user_address_space(process->address_space);
+    nexus_linux_vm_process_remove(pid);
     process->address_space = 0U;
     process->exit_status = status;
     *exit_status = status;

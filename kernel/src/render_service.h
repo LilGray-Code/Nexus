@@ -16,7 +16,7 @@ enum nexus_render_backend {
     NEXUS_RENDER_BACKEND_VIRTIO_VIRGL = 1U
 };
 
-#define NEXUS_RENDER_CAP_HARDWARE_3D       (1U << 0)
+#define NEXUS_RENDER_CAP_VIRGL_3D_CONTEXT       (1U << 0)
 #define NEXUS_RENDER_CAP_COLOR_TARGETS     (1U << 1)
 #define NEXUS_RENDER_CAP_COLOR_CLEAR       (1U << 2)
 #define NEXUS_RENDER_CAP_COMPLETION_FENCES (1U << 3)

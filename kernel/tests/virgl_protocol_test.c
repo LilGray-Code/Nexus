@@ -202,6 +202,35 @@ static void test_triangle_stream_encodes_shader_pipeline_and_draw(void) {
     assert(viewport_found);
 }
 
+static void test_batched_triangle_stream_uses_full_vertex_range(void) {
+    uint32_t stream[512U];
+    size_t dwords = 0U;
+    const uint32_t rgba[4] = {
+        0x3F800000U, 0x3F000000U, 0U, 0x3F800000U
+    };
+    assert(nexus_virgl_encode_triangles_rgba32(
+        stream, 512U, 2U, 3U, 6U, 32U, 24U, rgba, &dwords));
+    size_t draw = dwords;
+    for (size_t i = 0U; i < dwords; ++i) {
+        if ((stream[i] & 0xFFU) == NEXUS_VIRGL_CMD_DRAW_VBO) {
+            draw = i;
+            break;
+        }
+    }
+    assert(draw + 13U == dwords);
+    assert(((stream[draw] >> 16) & 0xFFFFU) == 12U);
+    assert(stream[draw + 2U] == 6U);
+    assert(stream[draw + 3U] == NEXUS_VIRGL_PIPE_PRIM_TRIANGLES);
+    assert(stream[draw + 11U] == 5U);
+
+    assert(!nexus_virgl_encode_triangles_rgba32(
+        stream, 512U, 2U, 3U, 0U, 32U, 24U, rgba, &dwords));
+    assert(!nexus_virgl_encode_triangles_rgba32(
+        stream, 512U, 2U, 3U, 4U, 32U, 24U, rgba, &dwords));
+    assert(!nexus_virgl_encode_triangles_rgba32(
+        stream, 512U, 2U, 3U, 6U, 32U, 24U, NULL, &dwords));
+}
+
 static void test_triangle_encoder_rejects_invalid_or_small_buffers(void) {
     uint32_t stream[512];
     size_t dwords = 0U;
@@ -228,6 +257,7 @@ int main(void) {
     test_bounds_and_invalid_arguments();
     test_bgra_readback_conversion();
     test_triangle_stream_encodes_shader_pipeline_and_draw();
+    test_batched_triangle_stream_uses_full_vertex_range();
     test_triangle_encoder_rejects_invalid_or_small_buffers();
     puts("NEXUS VIRGL CLEAR/READBACK/TRIANGLE PROTOCOL TESTS PASSED");
     return 0;

@@ -181,6 +181,12 @@ int main(void) {
     invalid.band = NEXUS_WIFI_BAND_2GHZ;
     invalid.frequency_mhz = 2400U;
     assert(!wifi_publish_scan_results(&invalid, 1U));
+    invalid.frequency_mhz = 2437U;
+    invalid.band = (enum nexus_wifi_band)-1;
+    assert(!wifi_publish_scan_results(&invalid, 1U));
+    invalid.band = NEXUS_WIFI_BAND_2GHZ;
+    invalid.security = (enum nexus_wifi_security)-1;
+    assert(!wifi_publish_scan_results(&invalid, 1U));
     wifi_report_failure();
     assert(wifi_get_state() == NEXUS_WIFI_FAILED);
     wifi_poll();

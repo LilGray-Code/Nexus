@@ -27,6 +27,7 @@ required_symbols = {
     "nexus_game_library_load",
     "nexus_game_library_launch",
     "nexus_gaming_perf_report",
+    "virtio_gpu_3d_readback_rgba8",
 }
 missing_symbols = sorted(required_symbols - release["REQUIRED_KERNEL_SYMBOLS"])
 assert not missing_symbols, f"gaming symbols missing from release checks: {missing_symbols}"
@@ -34,6 +35,12 @@ assert not missing_symbols, f"gaming symbols missing from release checks: {missi
 assert "ARCADE.ELF" in release["REQUIRED_PACK_ENTRIES"], (
     "bundled native Breakout game is missing from the system pack contract"
 )
+
+gpu = (ROOT / "kernel" / "src" / "virtio_gpu.c").read_text(encoding="utf-8")
+gpu_header = (ROOT / "kernel" / "src" / "virtio_gpu.h").read_text(encoding="utf-8")
+assert "VIRTIO_GPU_CMD_TRANSFER_FROM_HOST_3D" in gpu
+assert "virtio_gpu_3d_readback_rgba8" in gpu
+assert "render_readback_verified" in gpu_header
 
 desktop = (ROOT / "kernel" / "src" / "desktop.c").read_text(encoding="utf-8")
 library = (ROOT / "kernel" / "src" / "game_library.c").read_text(encoding="utf-8")

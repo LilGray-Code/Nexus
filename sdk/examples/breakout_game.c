@@ -266,6 +266,8 @@ void _start(void) {
         draw(&g);
         if (nexus_app_blit(ox, oy, W, H, frame, W) != 0)
             nexus_app_exit(4U);
+        if (nexus_app_frame_present() != 0)
+            nexus_app_exit(5U);
         (void)nexus_app_sleep_ticks(1U);
     }
 }

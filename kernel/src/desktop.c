@@ -6758,7 +6758,7 @@ static void terminal_execute(void) {
             }
             desktop_terminal_copy_message(message);
         }
- else if (terminal_input[0]=='a' && terminal_input[1]=='b' &&
+    } else if (terminal_input[0]=='a' && terminal_input[1]=='b' &&
                terminal_input[2]=='o' && terminal_input[3]=='u' &&
                terminal_input[4]=='t' && terminal_input[5]=='\0') {
         const char *s = "Nexus OS original x86-64 kernel";

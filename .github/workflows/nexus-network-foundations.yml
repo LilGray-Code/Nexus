@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - nexus-original-kernel-roadmap
+      - nexus-linux-syscall-compat-20261202
     paths:
       - "kernel/src/**"
       - "kernel/tests/**"

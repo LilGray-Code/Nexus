@@ -53,6 +53,10 @@ Axes are normalized to signed 16-bit values and stored by HID Generic Desktop
 usage (X through X+7); button bits 0-31 map to HID Button usages 1-32; an
 optional hat reports eight directions or a neutral value. The SDK provides
 named hat values, a configurable deadzone helper, and a button-state helper.
+The bounded 64-entry gamepad queue coalesces unread snapshots by device ID
+so each controller retains its latest full state; a queued disconnect is kept
+ahead of a fast reconnect. USB slot IDs and BLE HCI connection handles occupy
+separate ID namespaces.
 
 The bundled Breakout sample demonstrates keyboard, left-stick, D-pad and
 primary-button input. It remains a small CPU-rendered native demo, not a

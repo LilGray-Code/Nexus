@@ -885,7 +885,6 @@ jobs:
           rm -f virgl-serial.log /tmp/nexus-virgl-qemu.log
           set +e
           xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
-            SDL_VIDEO_X11_FORCE_EGL=1 \
             timeout -k 2s 30s qemu-system-x86_64 \
               -machine q35 -cpu qemu64 -smp 2 -m 512M \
               -device virtio-gpu-gl-pci,disable-legacy=on \

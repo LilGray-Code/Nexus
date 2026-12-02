@@ -547,6 +547,56 @@ int64_t usermode_sys_read(uint64_t descriptor, uint64_t user_buffer,
     return (int64_t)bytes_read;
 }
 
+
+int64_t usermode_sys_mmap_file(uint64_t descriptor, uint64_t file_offset,
+                               uint64_t user_address, uint64_t length) {
+    static uint8_t staging[NEXUS_VFS_READ_CHUNK];
+    if (descriptor < USERMODE_FD_BASE ||
+        descriptor >= USERMODE_FD_BASE + USERMODE_FILE_SLOTS)
+        return -NEXUS_EBADF;
+    const size_t slot = (size_t)(descriptor - USERMODE_FD_BASE);
+    if (!usermode_file_used[slot]) return -NEXUS_EBADF;
+    if (length == 0U || (file_offset & 0xFFFULL) != 0U)
+        return -NEXUS_EINVAL;
+    if (file_offset > UINT32_MAX) return -NEXUS_EFBIG;
+
+    uint32_t file_size = 0U;
+    if (!vfs_file_size(&usermode_files[slot], &file_size))
+        return -NEXUS_EIO;
+    if (file_offset >= file_size ||
+        length > (uint64_t)file_size - file_offset)
+        return -NEXUS_EFBIG;
+    if (user_address > UINT64_MAX - length)
+        return -NEXUS_EFAULT;
+
+    const uint32_t saved_offset = usermode_files[slot].offset;
+    usermode_files[slot].offset = (uint32_t)file_offset;
+    uint64_t copied = 0U;
+    int64_t result = 0;
+    while (copied < length) {
+        const uint64_t remaining = length - copied;
+        const size_t requested = remaining > sizeof(staging)
+            ? sizeof(staging) : (size_t)remaining;
+        size_t bytes_read = 0U;
+        if (!vfs_read(&usermode_files[slot], staging, requested,
+                      &bytes_read) || bytes_read == 0U ||
+            bytes_read > requested) {
+            result = -NEXUS_EIO;
+            break;
+        }
+        if (!paging_copy_to_user(user_address + copied, staging,
+                                 bytes_read)) {
+            result = -NEXUS_EFAULT;
+            break;
+        }
+        copied += bytes_read;
+    }
+    /* mmap must not change the caller's descriptor file offset. */
+    usermode_files[slot].offset = saved_offset;
+    if (result < 0) return result;
+    return copied == length ? (int64_t)copied : -NEXUS_EIO;
+}
+
 int64_t usermode_sys_file_write(uint64_t user_path,
                                 uint64_t user_buffer, uint64_t length) {
     char path[NEXUS_VFS_NAME_MAX];

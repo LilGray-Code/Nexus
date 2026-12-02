@@ -16,6 +16,7 @@ struct nexus_audio_stream_status {
     uint16_t gain_left_q15;
     uint16_t gain_right_q15;
     bool paused;
+    bool closing;
 };
 
 /*

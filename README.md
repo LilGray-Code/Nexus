@@ -324,12 +324,13 @@ Proton, Win32, or anti-cheat support. See
 for the supported native path and the staged compatibility roadmap.
 
 A separate initial Linux x86-64 `SYSCALL` entry has now been added alongside
-the native Nexus `int 0x80` ABI. It supports a deliberately small, tested
-subset (`read`, `write`, root-only read-only `openat`, `close`, `getpid`,
-`uname`, monotonic `clock_gettime`, `sched_yield`, and process exit), with
-unsupported calls returning Linux `ENOSYS`. A ring-3 test invokes the actual
-Linux `syscall` instruction. This is not yet a general Linux userspace,
-dynamic linker, Steam Runtime, Wine, or Proton implementation. See
+the native Nexus `int 0x80` ABI. Its tested subset includes basic file calls,
+bounded anonymous `mmap`/`munmap`/`mprotect`/`brk`, single-thread
+`arch_prctl` FS/GS base setup, and process info/time/yield/exit calls.
+Unsupported calls return Linux `ENOSYS`. A ring-3 test invokes the actual Linux
+`syscall` instruction. This remains a compatibility foundation—not a
+general Linux userspace, dynamic linker, Steam Runtime, Wine, or Proton
+implementation. See
 [`docs/development/LINUX-ABI-IMPLEMENTATION.md`](docs/development/LINUX-ABI-IMPLEMENTATION.md).
 
 The software distribution layer now has a preview native `.NUP` package

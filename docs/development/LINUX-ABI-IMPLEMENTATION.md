@@ -13,9 +13,12 @@ The assembly entry saves the Linux syscall register frame, switches from the use
 | Linux syscall | Implemented subset |
 |---|---|
 | `read(0)` | Existing bounded Nexus file descriptors; no stdin/terminal input descriptor |
+| `pread64(17)` | Bounded read-only VFS read at an explicit offset; preserves the shared sequential file offset and returns partial chunks |
+| `readv(19)`, `writev(20)` | Up to 16 vectors; reads use 4 KiB chunks and stdout/stderr writes use 128-byte chunks with partial-progress returns |
 | `write(1)` | stdout/stderr only; bounded 128-byte partial writes |
 | `openat(257)` | `AT_FDCWD`, root-level leaf names, `O_RDONLY`, optional `O_CLOEXEC`, mode zero |
 | `close(3)` | Existing per-foreground-process read-only file descriptors |
+| `dup(32)`, `dup2(33)`, `dup3(292)` | Bounded descriptor duplication; aliases share the same VFS open-file description and file offset. `dup3` supports only `O_CLOEXEC`; file descriptors are limited to 3–10 |
 | `fcntl(72)` | `F_GETFD`, `F_SETFD`, read-only `F_GETFL`, `F_SETFL` no-op, `F_DUPFD`, and `F_DUPFD_CLOEXEC`; duplicates share a single VFS file offset |
 | `sched_yield(24)` | Yields to the existing cooperative Nexus scheduler |
 | `mmap(9)` | Bounded zero-filled `MAP_PRIVATE|MAP_ANONYMOUS` mappings and eager read-only-file `MAP_PRIVATE` snapshots; optional `MAP_NORESERVE`; file offsets must be page-aligned and requested bytes must fit within the file. File contents are copied into private pages before final protection is applied. No `MAP_SHARED`, fixed placement, demand paging, page cache, or mappings past EOF |
@@ -56,6 +59,10 @@ GPU busy time, VRAM use, input-to-present latency, per-thread CPU accounting, an
 The host test covers syscall-number dispatch, Linux errno results, partial writes, descriptor validation, `openat` argument restrictions, `uname` and timespec copying, PID, yielding, exit status, and unknown-syscall behavior.
 
 The boot-time ring-3 smoke program invokes the actual x86-64 `syscall` instruction. It verifies an unknown call returns `-ENOSYS`, writes `NEXUS LINUX ABI` using Linux `write`, and exits with status 42. On success the serial log reports `NEXUS LINUX SYSCALL SMOKE TEST READY`.
+
+## Current scope notes
+
+`O_CLOEXEC` is recorded per descriptor, but `execve` is not implemented yet, so close-on-exec processing does not occur. The Linux file descriptor table currently has eight file slots (3–10) backed by the read-only VFS.
 
 ## Not implemented yet
 

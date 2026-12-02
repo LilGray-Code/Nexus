@@ -241,8 +241,8 @@ static void test_eapol_data_encapsulation_and_receive(void) {
     incoming[1] = 0x02U;
     copy(incoming + 4U, station_mac, 6U);
     copy(incoming + 10U, bssid, 6U);
-    const uint8_t pae[6] = {1U,0x80U,0xC2U,0U,0U,3U};
-    copy(incoming + 16U, pae, 6U);
+    /* From-DS Address 3 is the original source/AP, not EAPOL's PAE DA. */
+    copy(incoming + 16U, bssid, 6U);
     copy(incoming + 24U, mpdu + 24U, mpdu_length - 24U);
     const uint8_t *parsed = NULL;
     size_t parsed_length = 0U;
@@ -251,6 +251,14 @@ static void test_eapol_data_encapsulation_and_receive(void) {
         &parsed, &parsed_length));
     assert(parsed_length == sizeof(eapol));
     for (size_t i = 0U; i < parsed_length; ++i) assert(parsed[i] == eapol[i]);
+
+    /* PAE group is the Ethernet DA/LLC destination, not 802.11 Address 3. */
+    const uint8_t pae_group[6] = {1U,0x80U,0xC2U,0U,0U,3U};
+    copy(incoming + 16U, pae_group, 6U);
+    assert(!nexus_wifi_station_parse_eapol_frame(
+        &station, incoming, 24U + 8U + sizeof(eapol),
+        &parsed, &parsed_length));
+    copy(incoming + 16U, bssid, 6U);
 
     incoming[1] |= 0x40U; /* Protected data must be CCMP-decoded first. */
     assert(!nexus_wifi_station_parse_eapol_frame(

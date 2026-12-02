@@ -14,6 +14,7 @@ on:
       - "build/**"
       - "installer/**"
       - "toolchain/**"
+      - "sdk/**"
       - ".github/workflows/nexus-distributable-iso.yml"
   workflow_dispatch:
 

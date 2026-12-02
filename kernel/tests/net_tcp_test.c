@@ -273,6 +273,133 @@ static size_t dns_test_append_name(uint8_t *packet, size_t offset,
     return offset;
 }
 
+static void inject_udp_test_datagram(
+    uint16_t source_port, uint16_t destination_port,
+    const uint8_t source_ip[4], const uint8_t destination_ip[4],
+    const void *payload, size_t payload_length) {
+    assert(payload_length <= NET_UDP_RX_MAX_PAYLOAD);
+    uint8_t ip[NET_IPV4_HEADER + NET_UDP_HEADER + NET_UDP_RX_MAX_PAYLOAD] = {0};
+    const size_t udp_length = NET_UDP_HEADER + payload_length;
+    const size_t ip_length = NET_IPV4_HEADER + udp_length;
+    ip[0] = 0x45U;
+    write_be16(ip + 2U, (uint16_t)ip_length);
+    write_be16(ip + 4U, 99U);
+    write_be16(ip + 6U, 0U);
+    ip[8] = 64U;
+    ip[9] = IP_PROTOCOL_UDP;
+    copy_bytes(ip + 12U, source_ip, 4U);
+    copy_bytes(ip + 16U, destination_ip, 4U);
+    write_be16(ip + 10U, checksum(ip, NET_IPV4_HEADER));
+
+    uint8_t *udp = ip + NET_IPV4_HEADER;
+    write_be16(udp, source_port);
+    write_be16(udp + 2U, destination_port);
+    write_be16(udp + 4U, (uint16_t)udp_length);
+    write_be16(udp + 6U, 0U);
+    if (payload_length != 0U)
+        copy_bytes(udp + NET_UDP_HEADER, payload, payload_length);
+    receive_ipv4(ip, ip_length);
+}
+
+static void test_udp_receive_queue_port_matching_and_fifo(void) {
+    setup_network();
+    static const uint8_t port_a_first[] = "one";
+    static const uint8_t port_b[] = "two";
+    static const uint8_t port_a_second[] = "three";
+    const uint8_t source_a[4] = {198U,51U,100U,7U};
+    const uint8_t source_b[4] = {203U,0U,113U,9U};
+    inject_udp_test_datagram(40000U, 12000U, source_a, network.ipv4,
+                             port_a_first, sizeof(port_a_first) - 1U);
+    inject_udp_test_datagram(40001U, 12001U, source_b, network.ipv4,
+                             port_b, sizeof(port_b) - 1U);
+    inject_udp_test_datagram(40002U, 12000U, source_b, network.ipv4,
+                             port_a_second, sizeof(port_a_second) - 1U);
+    assert(udp_rx_count == 3U);
+
+    uint8_t output[16] = {0};
+    uint8_t source_ip[4] = {0};
+    uint16_t source_port = 0U;
+    size_t received = 0U;
+    assert(net_udp_receive_wait(12000U, output, sizeof(output), 1U,
+        source_ip, &source_port, &received) == NEXUS_UDP_RECEIVE_DATA);
+    assert(received == 3U && memcmp(output, "one", 3U) == 0);
+    assert(source_port == 40000U &&
+           equal_bytes(source_ip, source_a, sizeof(source_ip)));
+    assert(udp_rx_count == 2U);
+
+    memset(output, 0, sizeof(output));
+    assert(net_udp_receive_wait(12000U, output, sizeof(output), 1U,
+        source_ip, &source_port, &received) == NEXUS_UDP_RECEIVE_DATA);
+    assert(received == 5U && memcmp(output, "three", 5U) == 0);
+    assert(source_port == 40002U &&
+           equal_bytes(source_ip, source_b, sizeof(source_ip)));
+    assert(udp_rx_count == 1U);
+
+    memset(output, 0, sizeof(output));
+    assert(net_udp_receive_wait(12001U, output, sizeof(output), 1U,
+        source_ip, &source_port, &received) == NEXUS_UDP_RECEIVE_DATA);
+    assert(received == 3U && memcmp(output, "two", 3U) == 0);
+    assert(source_port == 40001U &&
+           equal_bytes(source_ip, source_b, sizeof(source_ip)));
+    assert(udp_rx_count == 0U);
+}
+
+static void test_udp_receive_queue_truncation_zero_length_and_timeout(void) {
+    setup_network();
+    const uint8_t source[4] = {198U,51U,100U,8U};
+    static const uint8_t payload[] = "datagram";
+    inject_udp_test_datagram(50000U, 13000U, source, network.ipv4,
+                             payload, sizeof(payload) - 1U);
+
+    uint8_t short_buffer[3] = {0};
+    uint8_t source_ip[4] = {0};
+    uint16_t source_port = 0U;
+    size_t received = 0U;
+    assert(net_udp_receive_wait(13000U, short_buffer, sizeof(short_buffer), 1U,
+        source_ip, &source_port, &received) == NEXUS_UDP_RECEIVE_DATA);
+    assert(received == sizeof(short_buffer));
+    assert(memcmp(short_buffer, "dat", sizeof(short_buffer)) == 0);
+    assert(udp_rx_count == 0U);
+
+    inject_udp_test_datagram(50001U, 13000U, source, network.ipv4,
+                             NULL, 0U);
+    assert(net_udp_receive_wait(13000U, NULL, 0U, 1U,
+        source_ip, &source_port, &received) == NEXUS_UDP_RECEIVE_DATA);
+    assert(received == 0U && source_port == 50001U);
+
+    assert(net_udp_receive_wait(13001U, short_buffer, sizeof(short_buffer), 3U,
+        source_ip, &source_port, &received) == NEXUS_UDP_RECEIVE_TIMEOUT);
+    assert(received == 0U);
+}
+
+static void test_udp_receive_queue_overflow_drops_newest_and_link_reset_clears(void) {
+    setup_network();
+    const uint8_t source[4] = {198U,51U,100U,10U};
+    const uint8_t payload = 0x5AU;
+    for (uint16_t i = 0U; i < NET_UDP_RX_SLOTS; ++i)
+        inject_udp_test_datagram((uint16_t)(51000U + i), 14000U,
+            source, network.ipv4, &payload, sizeof(payload));
+    inject_udp_test_datagram(52000U, 14000U, source,
+        network.ipv4, &payload, sizeof(payload));
+    assert(udp_rx_count == NET_UDP_RX_SLOTS);
+
+    uint8_t output[1] = {0U}, source_ip[4] = {0};
+    uint16_t source_port = 0U;
+    size_t received = 0U;
+    for (uint16_t i = 0U; i < NET_UDP_RX_SLOTS; ++i) {
+        assert(net_udp_receive_wait(14000U, output, sizeof(output), 1U,
+            source_ip, &source_port, &received) == NEXUS_UDP_RECEIVE_DATA);
+        assert(source_port == (uint16_t)(51000U + i));
+    }
+    assert(udp_rx_count == 0U);
+
+    inject_udp_test_datagram(53000U, 14000U, source,
+        network.ipv4, &payload, sizeof(payload));
+    assert(udp_rx_count == 1U);
+    network_handle_link_change(false);
+    assert(udp_rx_count == 0U);
+}
+ 
 static void queue_dns_test_udp_reply(uint16_t transaction_id) {
     uint8_t dns[NET_DNS_PACKET_SIZE] = {0};
     write_be16(dns, transaction_id);
@@ -665,6 +792,9 @@ int main(void) {
     assert(data_transmissions - before_timeout == NET_TCP_MAX_RETRIES + 1U);
     assert(!tcp_connection.active && !tcp_connection.connected);
     test_receive_wait_reports_timeout_data_and_eof();
+    test_udp_receive_queue_port_matching_and_fifo();
+    test_udp_receive_queue_truncation_zero_length_and_timeout();
+    test_udp_receive_queue_overflow_drops_newest_and_link_reset_clears();
     test_tcp_advertised_window_tracks_buffer_and_updates();
     test_tcp_out_of_order_reassembly_and_ack();
     test_tcp_reassembles_multiple_queued_segments();

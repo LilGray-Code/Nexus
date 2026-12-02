@@ -1,6 +1,7 @@
 #include "render_service.h"
 
 #include "syscall.h"
+#include "virgl_protocol.h"
 #include "virtio_gpu.h"
 
 #include <assert.h>

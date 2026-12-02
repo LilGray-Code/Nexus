@@ -36,7 +36,7 @@ jobs:
       - name: Install build and emulator dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential binutils curl git xorriso qemu-system-x86 ovmf file dosfstools mtools
+          sudo apt-get install -y build-essential binutils curl git xorriso qemu-system-x86 qemu-system-gui ovmf file dosfstools mtools xvfb libvirglrenderer1 libgl1-mesa-dri libegl1 libgbm1
 
       - name: Test durable installer recovery journal (host-only mock disk)
         run: |
@@ -855,6 +855,38 @@ jobs:
           ))
           PY
           fi
+
+      - name: Virgl render-target readback boot test (Mesa software renderer)
+        shell: bash
+        run: |
+          set -euo pipefail
+          qemu-system-x86_64 -machine q35 -device virtio-vga-gl,help >/dev/null
+          qemu-system-x86_64 -display help | grep -q gtk
+          cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/nexus-virgl-vars.fd
+          set +e
+          timeout -k 2s 30s xvfb-run -a env \
+            LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+            qemu-system-x86_64 \
+              -machine q35 -cpu qemu64 -smp 2 -m 512M \
+              -device virtio-vga-gl \
+              -audiodev none,id=audio0 \
+              -device AC97,audiodev=audio0 \
+              -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
+              -drive if=pflash,format=raw,file=/tmp/nexus-virgl-vars.fd \
+              -cdrom release/NexusOS-OriginalKernel-x86_64.iso \
+              -boot d -display gtk,gl=on \
+              -serial file:virgl-serial.log -monitor none \
+              -no-reboot -no-shutdown
+          status=$?
+          set -e
+          if [[ "$status" -ne 124 && "$status" -ne 137 && "$status" -ne 0 ]]; then
+            echo "Virgl QEMU boot exited unexpectedly: $status"
+            exit "$status"
+          fi
+          cat virgl-serial.log
+          grep -q "Virgl clear/readback pixels verified" virgl-serial.log
+          grep -q "physical GPU execution is not established" virgl-serial.log
+          grep -q "desktop still uses CPU rasterization" virgl-serial.log
 
       - name: Boot test - legacy BIOS (SeaBIOS)
         shell: bash

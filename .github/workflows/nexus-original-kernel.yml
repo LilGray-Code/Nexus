@@ -880,11 +880,12 @@ jobs:
           # Use the modern PCI interface: Nexus negotiates VirtIO modern
           # capabilities and does not support the legacy/transitional queue
           # layout exposed by the VGA compatibility interface.
-          qemu-system-x86_64 -display help | grep -q egl-headless
+          qemu-system-x86_64 -display help | grep -q sdl
           cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/nexus-virgl-vars.fd
           rm -f virgl-serial.log /tmp/nexus-virgl-qemu.log
           set +e
-          env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+          xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+            SDL_VIDEO_X11_FORCE_EGL=1 \
             timeout -k 2s 30s qemu-system-x86_64 \
               -machine q35 -cpu qemu64 -smp 2 -m 512M \
               -device virtio-gpu-gl-pci,disable-legacy=on \
@@ -893,7 +894,7 @@ jobs:
               -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
               -drive if=pflash,format=raw,file=/tmp/nexus-virgl-vars.fd \
               -cdrom release/NexusOS-OriginalKernel-x86_64.iso \
-              -boot d -display egl-headless \
+              -boot d -display sdl,gl=on \
               -serial file:virgl-serial.log -monitor none \
               -no-reboot -no-shutdown >/tmp/nexus-virgl-qemu.log 2>&1
           status=$?

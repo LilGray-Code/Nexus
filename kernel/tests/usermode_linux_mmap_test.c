@@ -1,0 +1,171 @@
+#include "usermode.h"
+
+#include "syscall.h"
+#include "vfs.h"
+
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#define TEST_FILE_SIZE 10000U
+#define TEST_FILE_NAME "SAMPLE.DAT"
+
+static uint8_t test_file[TEST_FILE_SIZE];
+static bool test_copy_to_user_allowed = true;
+static bool test_read_fail_enabled;
+static uint32_t test_read_calls;
+static uint32_t test_fail_on_read_call;
+
+bool vfs_has_filesystem(void) { return true; }
+
+bool vfs_open_readonly(const char *name, struct nexus_vfs_file *file) {
+    if (name == NULL || file == NULL || strcmp(name, TEST_FILE_NAME) != 0)
+        return false;
+    *file = (struct nexus_vfs_file){0};
+    file->filesystem_entry = test_file;
+    file->open = true;
+    return true;
+}
+
+bool vfs_file_size(const struct nexus_vfs_file *file, uint32_t *size) {
+    if (file == NULL || size == NULL || !file->open ||
+        file->filesystem_entry != test_file)
+        return false;
+    *size = TEST_FILE_SIZE;
+    return true;
+}
+
+bool vfs_read(struct nexus_vfs_file *file, void *buffer,
+              size_t requested, size_t *bytes_read) {
+    if (file == NULL || buffer == NULL || bytes_read == NULL ||
+        !file->open || file->filesystem_entry != test_file)
+        return false;
+    ++test_read_calls;
+    if (test_read_fail_enabled &&
+        test_read_calls >= test_fail_on_read_call)
+        return false;
+    if (file->offset > TEST_FILE_SIZE) return false;
+    size_t amount = requested;
+    const size_t remaining = TEST_FILE_SIZE - file->offset;
+    if (amount > remaining) amount = remaining;
+    memcpy(buffer, test_file + file->offset, amount);
+    file->offset += (uint32_t)amount;
+    *bytes_read = amount;
+    return true;
+}
+
+void vfs_close(struct nexus_vfs_file *file) {
+    if (file != NULL) file->open = false;
+}
+
+bool paging_copy_from_user(void *destination, uint64_t source,
+                           size_t length) {
+    if (destination == NULL || source == 0U) return false;
+    memcpy(destination, (const void *)(uintptr_t)source, length);
+    return true;
+}
+
+bool paging_copy_to_user(uint64_t destination, const void *source,
+                         size_t length) {
+    if (!test_copy_to_user_allowed || destination == 0U || source == NULL)
+        return false;
+    memcpy((void *)(uintptr_t)destination, source, length);
+    return true;
+}
+
+bool paging_user_range_writable(uint64_t destination, size_t length) {
+    return test_copy_to_user_allowed && destination != 0U && length != 0U;
+}
+
+static void fill_test_file(void) {
+    for (size_t i = 0U; i < sizeof(test_file); ++i)
+        test_file[i] = (uint8_t)((i * 37U + (i >> 3) + 11U) & 0xFFU);
+}
+
+static int64_t open_test_descriptor(void) {
+    char name[] = TEST_FILE_NAME;
+    return usermode_sys_open((uint64_t)(uintptr_t)name);
+}
+
+static void assert_mapping_matches(uint64_t file_offset,
+                                   const uint8_t *mapping,
+                                   size_t length) {
+    for (size_t i = 0U; i < length; ++i)
+        assert(mapping[i] == test_file[file_offset + i]);
+}
+
+static void test_eager_private_file_mapping_and_offset_preservation(void) {
+    uint8_t mapping[5000U];
+    memset(mapping, 0xCC, sizeof(mapping));
+    const int64_t descriptor = open_test_descriptor();
+    assert(descriptor == 3);
+
+    /* A two-chunk copy must reproduce bytes and leave the fd offset intact. */
+    assert(usermode_sys_mmap_file((uint64_t)descriptor, 4096U,
+        (uint64_t)(uintptr_t)mapping, sizeof(mapping)) ==
+        (int64_t)sizeof(mapping));
+    assert_mapping_matches(4096U, mapping, sizeof(mapping));
+
+    /* The next ordinary read still begins at offset zero. */
+    uint8_t first_byte = 0U;
+    assert(usermode_sys_read((uint64_t)descriptor,
+        (uint64_t)(uintptr_t)&first_byte, 1U) == 1);
+    assert(first_byte == test_file[0]);
+    assert(usermode_sys_close((uint64_t)descriptor) == 0);
+}
+
+static void test_invalid_bounds_and_descriptor_are_rejected(void) {
+    uint8_t mapping[64U] = {0};
+    int64_t descriptor = open_test_descriptor();
+    assert(descriptor == 3);
+    assert(usermode_sys_mmap_file(99U, 0U,
+        (uint64_t)(uintptr_t)mapping, sizeof(mapping)) == -NEXUS_EBADF);
+    assert(usermode_sys_mmap_file((uint64_t)descriptor, 1U,
+        (uint64_t)(uintptr_t)mapping, sizeof(mapping)) == -NEXUS_EINVAL);
+    assert(usermode_sys_mmap_file((uint64_t)descriptor, 9990U,
+        (uint64_t)(uintptr_t)mapping, sizeof(mapping)) == -NEXUS_EFBIG);
+    assert(usermode_sys_mmap_file((uint64_t)descriptor, 10000U,
+        (uint64_t)(uintptr_t)mapping, 1U) == -NEXUS_EFBIG);
+    assert(usermode_sys_close((uint64_t)descriptor) == 0);
+}
+
+static void test_short_read_and_copy_fault_restore_file_offset(void) {
+    uint8_t mapping[5000U] = {0};
+    int64_t descriptor = open_test_descriptor();
+    assert(descriptor == 3);
+
+    test_read_calls = 0U;
+    test_fail_on_read_call = 2U;
+    test_read_fail_enabled = true;
+    assert(usermode_sys_mmap_file((uint64_t)descriptor, 0U,
+        (uint64_t)(uintptr_t)mapping, sizeof(mapping)) == -NEXUS_EIO);
+    test_read_fail_enabled = false;
+
+    uint8_t first_byte = 0U;
+    assert(usermode_sys_read((uint64_t)descriptor,
+        (uint64_t)(uintptr_t)&first_byte, 1U) == 1);
+    assert(first_byte == test_file[0]);
+
+    test_copy_to_user_allowed = false;
+    assert(usermode_sys_mmap_file((uint64_t)descriptor, 0U,
+        (uint64_t)(uintptr_t)mapping, 32U) == -NEXUS_EFAULT);
+    test_copy_to_user_allowed = true;
+
+    first_byte = 0U;
+    assert(usermode_sys_lseek((uint64_t)descriptor, 0U, 0U) == 0);
+    assert(usermode_sys_read((uint64_t)descriptor,
+        (uint64_t)(uintptr_t)&first_byte, 1U) == 1);
+    assert(first_byte == test_file[0]);
+    assert(usermode_sys_close((uint64_t)descriptor) == 0);
+}
+
+int main(void) {
+    fill_test_file();
+    test_eager_private_file_mapping_and_offset_preservation();
+    test_invalid_bounds_and_descriptor_are_rejected();
+    test_short_read_and_copy_fault_restore_file_offset();
+    puts("NEXUS LINUX FILE-BACKED PRIVATE MMAP TESTS PASSED");
+    return 0;
+}

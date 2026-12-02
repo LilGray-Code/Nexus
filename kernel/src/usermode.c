@@ -528,6 +528,38 @@ bool usermode_sys_write(uint64_t user_address, uint64_t length) {
 }
 
 /* Read-only descriptor table for the current bootstrap user process. */
+int64_t usermode_sys_writev(uint64_t descriptor, uint64_t user_iov,
+                            uint64_t iov_count) {
+    if (descriptor != 1U && descriptor != 2U) return -NEXUS_EBADF;
+    if (iov_count > NEXUS_LINUX_IOV_MAX) return -NEXUS_EINVAL;
+    if (iov_count == 0U) return 0;
+    struct nexus_linux_iovec vectors[NEXUS_LINUX_IOV_MAX];
+    const size_t bytes = (size_t)iov_count * sizeof(vectors[0]);
+    if (!paging_copy_from_user(vectors, user_iov, bytes))
+        return -NEXUS_EFAULT;
+
+    uint64_t total = 0U;
+    for (uint64_t i = 0U; i < iov_count; ++i) {
+        const struct nexus_linux_iovec *vector = &vectors[i];
+        if (vector->base > UINT64_MAX - vector->length)
+            return total != 0U ? (int64_t)total : -NEXUS_EFAULT;
+        uint64_t copied = 0U;
+        while (copied < vector->length) {
+            uint64_t amount = vector->length - copied;
+            if (amount > 128U) amount = 128U;
+            const int64_t result = usermode_sys_write_count(
+                descriptor, vector->base + copied, amount);
+            if (result < 0)
+                return total != 0U ? (int64_t)total : result;
+            if (result == 0) return (int64_t)total;
+            copied += (uint64_t)result;
+            total += (uint64_t)result;
+            if ((uint64_t)result < amount) return (int64_t)total;
+        }
+    }
+    return (int64_t)total;
+}
+
 int64_t usermode_sys_open_flags(uint64_t user_path, bool close_on_exec) {
     char path[NEXUS_VFS_NAME_MAX];
     if (!paging_copy_from_user(path, user_path, sizeof(path)))
@@ -596,6 +628,79 @@ int64_t usermode_sys_read(uint64_t descriptor, uint64_t user_buffer,
     if (!paging_copy_to_user(user_buffer, read_buffer, bytes_read)) {
         return -NEXUS_EFAULT;
     }
+    return (int64_t)bytes_read;
+}
+
+
+struct nexus_linux_iovec {
+    uint64_t base;
+    uint64_t length;
+};
+#define NEXUS_LINUX_IOV_MAX 16U
+
+int64_t usermode_sys_readv(uint64_t descriptor, uint64_t user_iov,
+                           uint64_t iov_count) {
+    if (iov_count > NEXUS_LINUX_IOV_MAX) return -NEXUS_EINVAL;
+    if (iov_count == 0U) return 0;
+    struct nexus_linux_iovec vectors[NEXUS_LINUX_IOV_MAX];
+    const size_t bytes = (size_t)iov_count * sizeof(vectors[0]);
+    if (!paging_copy_from_user(vectors, user_iov, bytes))
+        return -NEXUS_EFAULT;
+
+    uint64_t total = 0U;
+    for (uint64_t i = 0U; i < iov_count; ++i) {
+        const struct nexus_linux_iovec *vector = &vectors[i];
+        if (vector->base > UINT64_MAX - vector->length)
+            return total != 0U ? (int64_t)total : -NEXUS_EFAULT;
+        uint64_t copied = 0U;
+        while (copied < vector->length) {
+            uint64_t amount = vector->length - copied;
+            if (amount > NEXUS_VFS_READ_CHUNK)
+                amount = NEXUS_VFS_READ_CHUNK;
+            const int64_t result = usermode_sys_read(
+                descriptor, vector->base + copied, amount);
+            if (result < 0)
+                return total != 0U ? (int64_t)total : result;
+            if (result == 0) return (int64_t)total;
+            copied += (uint64_t)result;
+            total += (uint64_t)result;
+            if ((uint64_t)result < amount) return (int64_t)total;
+        }
+    }
+    return (int64_t)total;
+}
+
+int64_t usermode_sys_pread64(uint64_t descriptor, uint64_t user_buffer,
+                             uint64_t length, uint64_t raw_offset) {
+    size_t description_slot = 0U;
+    if (!usermode_resolve_descriptor(descriptor, NULL, &description_slot))
+        return -NEXUS_EBADF;
+    if ((int64_t)raw_offset < 0) return -NEXUS_EINVAL;
+    if (length == 0U) return 0;
+    if (length > NEXUS_VFS_READ_CHUNK)
+        length = NEXUS_VFS_READ_CHUNK;
+    if (raw_offset > UINT32_MAX) return 0;
+
+    struct nexus_vfs_file *file = &usermode_files[description_slot];
+    uint32_t file_size = 0U;
+    if (!vfs_file_size(file, &file_size)) return -NEXUS_EIO;
+    if (raw_offset >= file_size) return 0;
+    const uint64_t available = (uint64_t)file_size - raw_offset;
+    if (length > available) length = available;
+    if (!paging_user_range_writable(user_buffer, (size_t)length))
+        return -NEXUS_EFAULT;
+
+    static uint8_t staging[NEXUS_VFS_READ_CHUNK];
+    const uint32_t saved_offset = file->offset;
+    file->offset = (uint32_t)raw_offset;
+    size_t bytes_read = 0U;
+    const bool read_ok = vfs_read(file, staging, (size_t)length, &bytes_read);
+    file->offset = saved_offset;
+    if (!read_ok) return -NEXUS_EIO;
+    if (bytes_read > length) return -NEXUS_EIO;
+    if (bytes_read != 0U &&
+        !paging_copy_to_user(user_buffer, staging, bytes_read))
+        return -NEXUS_EFAULT;
     return (int64_t)bytes_read;
 }
 
@@ -749,6 +854,45 @@ int64_t usermode_sys_fcntl(uint64_t descriptor, uint64_t command,
         default:
             return -NEXUS_ENOSYS;
     }
+}
+
+int64_t usermode_sys_dup(uint64_t old_descriptor) {
+    size_t description_slot = 0U;
+    if (!usermode_resolve_descriptor(
+            old_descriptor, NULL, &description_slot))
+        return -NEXUS_EBADF;
+    for (size_t slot = 0U; slot < USERMODE_FILE_SLOTS; ++slot) {
+        if (usermode_descriptor_used[slot]) continue;
+        usermode_descriptor_used[slot] = true;
+        usermode_descriptor_description[slot] = (uint8_t)description_slot;
+        usermode_descriptor_flags[slot] = 0U;
+        return (int64_t)(USERMODE_FD_BASE + slot);
+    }
+    return -NEXUS_EMFILE;
+}
+
+int64_t usermode_sys_dup2(uint64_t old_descriptor,
+                          uint64_t new_descriptor,
+                          bool close_on_exec, bool same_is_success) {
+    size_t old_description = 0U;
+    if (!usermode_resolve_descriptor(
+            old_descriptor, NULL, &old_description))
+        return -NEXUS_EBADF;
+    if (old_descriptor == new_descriptor)
+        return same_is_success ? (int64_t)new_descriptor : -NEXUS_EINVAL;
+    if (new_descriptor < USERMODE_FD_BASE) return -NEXUS_EBADF;
+    if (new_descriptor >= USERMODE_FD_BASE + USERMODE_FILE_SLOTS)
+        return -NEXUS_EMFILE;
+
+    if (usermode_descriptor_used[new_descriptor - USERMODE_FD_BASE]) {
+        if (usermode_sys_close(new_descriptor) < 0) return -NEXUS_EBADF;
+    }
+    const size_t new_slot = (size_t)(new_descriptor - USERMODE_FD_BASE);
+    usermode_descriptor_used[new_slot] = true;
+    usermode_descriptor_description[new_slot] = (uint8_t)old_description;
+    usermode_descriptor_flags[new_slot] =
+        close_on_exec ? LINUX_FD_CLOEXEC : 0U;
+    return (int64_t)new_descriptor;
 }
 
 struct linux_x86_64_stat {

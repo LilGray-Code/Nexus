@@ -17,6 +17,10 @@ int64_t nexus_linux_socket_send(uint64_t descriptor, uint64_t user_buffer,
                                 uint64_t length, uint64_t flags);
 int64_t nexus_linux_socket_recv(uint64_t descriptor, uint64_t user_buffer,
                                 uint64_t length, uint64_t flags);
+int64_t nexus_linux_socket_readv(uint64_t descriptor, uint64_t user_iov,
+                                 uint64_t iov_count);
+int64_t nexus_linux_socket_writev(uint64_t descriptor, uint64_t user_iov,
+                                  uint64_t iov_count);
 int64_t nexus_linux_socket_sendto(uint64_t descriptor, uint64_t user_buffer,
                                   uint64_t length, uint64_t flags,
                                   uint64_t user_address,

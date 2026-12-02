@@ -1,5 +1,6 @@
 #include "linux_syscall.h"
 #include "linux_vm.h"
+#include "linux_socket.h"
 
 #include "paging.h"
 #include "process.h"
@@ -361,38 +362,55 @@ int64_t nexus_linux_syscall_dispatch(
             return (int64_t)nexus_linux_vm_brk(frame->rdi);
 
         case NEXUS_LINUX_SYS_READ:
-            return usermode_sys_read(
-                frame->rdi, frame->rsi, frame->rdx);
+            return nexus_linux_socket_is_fd(frame->rdi)
+                ? nexus_linux_socket_recv(frame->rdi, frame->rsi,
+                                           frame->rdx, 0U)
+                : usermode_sys_read(frame->rdi, frame->rsi, frame->rdx);
 
         case NEXUS_LINUX_SYS_GETDENTS64:
             return usermode_sys_getdents64(
                 frame->rdi, frame->rsi, frame->rdx);
 
         case NEXUS_LINUX_SYS_PREAD64:
-            return usermode_sys_pread64(
-                frame->rdi, frame->rsi, frame->rdx, frame->r10);
+            return nexus_linux_socket_is_fd(frame->rdi)
+                ? -29LL /* ESPIPE */
+                : usermode_sys_pread64(
+                    frame->rdi, frame->rsi, frame->rdx, frame->r10);
 
         case NEXUS_LINUX_SYS_READV:
-            return usermode_sys_readv(frame->rdi, frame->rsi, frame->rdx);
+            return nexus_linux_socket_is_fd(frame->rdi)
+                ? nexus_linux_socket_readv(frame->rdi, frame->rsi, frame->rdx)
+                : usermode_sys_readv(frame->rdi, frame->rsi, frame->rdx);
 
         case NEXUS_LINUX_SYS_WRITEV:
-            return usermode_sys_writev(frame->rdi, frame->rsi, frame->rdx);
+            return nexus_linux_socket_is_fd(frame->rdi)
+                ? nexus_linux_socket_writev(frame->rdi, frame->rsi, frame->rdx)
+                : usermode_sys_writev(frame->rdi, frame->rsi, frame->rdx);
 
         case NEXUS_LINUX_SYS_DUP:
-            return usermode_sys_dup(frame->rdi);
+            return nexus_linux_socket_is_fd(frame->rdi)
+                ? nexus_linux_socket_dup(frame->rdi)
+                : usermode_sys_dup(frame->rdi);
 
         case NEXUS_LINUX_SYS_DUP2:
-            return usermode_sys_dup2(
-                frame->rdi, frame->rsi, false, true);
+            return nexus_linux_socket_is_fd(frame->rdi)
+                ? nexus_linux_socket_dup2(frame->rdi, frame->rsi,
+                                          false, true)
+                : usermode_sys_dup2(frame->rdi, frame->rsi, false, true);
 
         case NEXUS_LINUX_SYS_DUP3:
             if ((frame->rdx & ~0x80000ULL) != 0U)
                 return -NEXUS_LINUX_EINVAL;
-            return usermode_sys_dup2(
-                frame->rdi, frame->rsi,
-                (frame->rdx & 0x80000ULL) != 0U, false);
+            return nexus_linux_socket_is_fd(frame->rdi)
+                ? nexus_linux_socket_dup2(frame->rdi, frame->rsi,
+                    (frame->rdx & 0x80000ULL) != 0U, false)
+                : usermode_sys_dup2(frame->rdi, frame->rsi,
+                    (frame->rdx & 0x80000ULL) != 0U, false);
 
         case NEXUS_LINUX_SYS_WRITE: {
+            if (nexus_linux_socket_is_fd(frame->rdi))
+                return nexus_linux_socket_send(frame->rdi, frame->rsi,
+                                               frame->rdx, 0U);
             if (frame->rdi != 1U && frame->rdi != 2U)
                 return -NEXUS_LINUX_EBADF;
             /* Linux write permits partial progress; cap one kernel copy. */
@@ -401,13 +419,19 @@ int64_t nexus_linux_syscall_dispatch(
         }
 
         case NEXUS_LINUX_SYS_CLOSE:
-            return usermode_sys_close(frame->rdi);
+            return nexus_linux_socket_is_fd(frame->rdi)
+                ? nexus_linux_socket_close(frame->rdi)
+                : usermode_sys_close(frame->rdi);
         case NEXUS_LINUX_SYS_FCNTL:
-            return usermode_sys_fcntl(frame->rdi, frame->rsi, frame->rdx);
+            return nexus_linux_socket_is_fd(frame->rdi)
+                ? nexus_linux_socket_fcntl(frame->rdi, frame->rsi, frame->rdx)
+                : usermode_sys_fcntl(frame->rdi, frame->rsi, frame->rdx);
 
 
         case NEXUS_LINUX_SYS_FSTAT:
-            return usermode_sys_fstat(frame->rdi, frame->rsi);
+            return nexus_linux_socket_is_fd(frame->rdi)
+                ? nexus_linux_socket_fstat(frame->rdi, frame->rsi)
+                : usermode_sys_fstat(frame->rdi, frame->rsi);
 
         case NEXUS_LINUX_SYS_GETCWD:
             return usermode_sys_getcwd(frame->rdi, frame->rsi);
@@ -424,11 +448,36 @@ int64_t nexus_linux_syscall_dispatch(
                                       frame->rdx, frame->r10, frame->r8);
 
         case NEXUS_LINUX_SYS_LSEEK:
-            return usermode_sys_lseek(frame->rdi, frame->rsi,
-                                      frame->rdx);
+            return nexus_linux_socket_is_fd(frame->rdi)
+                ? -29LL /* ESPIPE */
+                : usermode_sys_lseek(frame->rdi, frame->rsi, frame->rdx);
 
         case NEXUS_LINUX_SYS_NANOSLEEP:
             return usermode_sys_nanosleep(frame->rdi, frame->rsi);
+
+        case NEXUS_LINUX_SYS_SOCKET:
+            return nexus_linux_socket_create(frame->rdi, frame->rsi,
+                                             frame->rdx);
+
+        case NEXUS_LINUX_SYS_CONNECT:
+            return nexus_linux_socket_connect(frame->rdi, frame->rsi,
+                                               frame->rdx);
+
+        case NEXUS_LINUX_SYS_SENDTO:
+            return nexus_linux_socket_sendto(frame->rdi, frame->rsi,
+                frame->rdx, frame->r10, frame->r8, frame->r9);
+
+        case NEXUS_LINUX_SYS_RECVFROM:
+            return nexus_linux_socket_recvfrom(frame->rdi, frame->rsi,
+                frame->rdx, frame->r10, frame->r8, frame->r9);
+
+        case NEXUS_LINUX_SYS_GETSOCKOPT:
+            return nexus_linux_socket_getsockopt(frame->rdi, frame->rsi,
+                frame->rdx, frame->r10, frame->r8);
+
+        case NEXUS_LINUX_SYS_SETSOCKOPT:
+            return nexus_linux_socket_setsockopt(frame->rdi, frame->rsi,
+                frame->rdx, frame->r10, frame->r8);
 
         case NEXUS_LINUX_SYS_OPENAT: {
             /*

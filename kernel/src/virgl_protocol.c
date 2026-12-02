@@ -181,7 +181,7 @@ bool nexus_virgl_encode_triangle_red(
         !append_dword(stream, capacity, &cursor, 10U) ||
         !append_dword(stream, capacity, &cursor, target_resource_id) ||
         !append_dword(stream, capacity, &cursor,
-                      VIRTIO_GPU_VIRGL_FORMAT_B8G8R8A8_UNORM) ||
+                      NEXUS_VIRGL_FORMAT_B8G8R8A8_UNORM) ||
         !append_dword(stream, capacity, &cursor, 0U) ||
         !append_dword(stream, capacity, &cursor, 0U))
         return false;

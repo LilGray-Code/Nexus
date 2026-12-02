@@ -16,6 +16,7 @@
 
 - No PCI or USB Wi-Fi chipset driver is registered. PCI inventory and Windows INF/PE package inspection identify candidates but do not operate the radio.
 - No Wi-Fi radio firmware is loaded and no MAC/PHY, RF calibration, antenna, DMA, interrupt or reset path is implemented for a supported chipset.
+- The connect UI is ready to pass an ephemeral credential into a registered driver's connect callback, but no physical adapter can currently execute that flow. The UI and mock-driver tests do not establish real radio support.
 - Consequently, live 2.4 GHz scanning, authentication, association, reconnect, DHCP over Wi-Fi and wireless internet access are not available.
 - The WPA2 supplicant and CCMP routines are not connected to an active radio. WPA3-SAE supplicant/association is not implemented.
 - No physical adapter, access point, roaming, sleep/resume or regulatory conformance testing has passed.

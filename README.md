@@ -326,12 +326,12 @@ for the supported native path and the staged compatibility roadmap.
 A separate initial Linux x86-64 `SYSCALL` entry has now been added alongside
 the native Nexus `int 0x80` ABI. Its tested subset includes basic file calls,
 bounded anonymous `mmap`/`munmap`/`mprotect`/`brk`, single-thread
-`arch_prctl` FS/GS base setup, and process info/time/yield/exit calls.
-Unsupported calls return Linux `ENOSYS`. A ring-3 test invokes the actual Linux
-`syscall` instruction. The partial ABI now also covers anonymous VM calls,
-single-thread FS/GS TLS-base setup, and hardware-RNG-gated `getrandom`.
-This remains a compatibility foundation—not a general Linux userspace,
-dynamic linker, Steam Runtime, Wine, or Proton implementation. See
+`arch_prctl` FS/GS base setup, `getrandom` when hardware RNG is available,
+read-only descriptor `fstat`/`lseek`, and scheduler-backed `nanosleep`
+(100 Hz granularity). Unsupported calls return Linux `ENOSYS`. A ring-3 test
+invokes the actual Linux `syscall` instruction. This remains a compatibility
+foundation—not a general Linux userspace, dynamic linker, Steam Runtime, Wine,
+or Proton implementation. See
 [`docs/development/LINUX-ABI-IMPLEMENTATION.md`](docs/development/LINUX-ABI-IMPLEMENTATION.md).
 
 The software distribution layer now has a preview native `.NUP` package

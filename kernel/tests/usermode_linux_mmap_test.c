@@ -31,6 +31,30 @@ void serial_write(const char *text) {
     if (text != NULL) serial_write_n(text, strlen(text));
 }
 
+size_t vfs_root_entry_count(void) { return 2U; }
+
+bool vfs_root_entry(size_t index, struct nexus_vfs_dirent *entry) {
+    if (entry == NULL || index >= 2U) return false;
+    *entry = (struct nexus_vfs_dirent){0};
+    if (index == 0U) {
+        memcpy(entry->name, "SAMPLE.DAT", sizeof("SAMPLE.DAT"));
+        entry->type = NEXUS_VFS_FILE;
+        entry->size = TEST_FILE_SIZE;
+        return true;
+    }
+    memcpy(entry->name, "SUBDIR", sizeof("SUBDIR"));
+    entry->type = NEXUS_VFS_DIRECTORY;
+    entry->size = 0U;
+    return true;
+}
+
+bool vfs_current_path(char *buffer, size_t capacity) {
+    if (buffer == NULL || capacity < 2U) return false;
+    buffer[0] = '/';
+    buffer[1] = '\0';
+    return true;
+}
+
 bool vfs_has_filesystem(void) { return true; }
 
 bool vfs_open_readonly(const char *name, struct nexus_vfs_file *file) {
@@ -172,6 +196,93 @@ static void test_shared_open_file_descriptions_and_fcntl(void) {
     assert(usermode_sys_close((uint64_t)cloexec_duplicate) == 0);
     assert(usermode_sys_fcntl((uint64_t)cloexec_duplicate, 1U, 0U) ==
            -NEXUS_EBADF);
+}
+
+struct test_linux_dirent64 {
+    uint64_t inode;
+    int64_t offset;
+    uint16_t record_length;
+    uint8_t type;
+    char name[1];
+} __attribute__((packed));
+
+static void test_getdents64_directory_handles_and_shared_cursor(void) {
+    char dot[] = ".";
+    int64_t directory_fd = usermode_sys_open_directory(
+        (uint64_t)(uintptr_t)dot, true);
+    assert(directory_fd == 3);
+    assert(usermode_sys_fcntl((uint64_t)directory_fd, 3U, 0U) ==
+           (int64_t)0x10000U); /* O_RDONLY | O_DIRECTORY */
+
+    uint8_t output[256U] = {0};
+    assert(usermode_sys_getdents64((uint64_t)directory_fd,
+        (uint64_t)(uintptr_t)output, 1U) == -NEXUS_EINVAL);
+    assert(usermode_sys_lseek((uint64_t)directory_fd, 0U, 1U) == 0);
+
+    /* First record "." fits; cursor then advances for every duplicate fd. */
+    const int64_t one_record = usermode_sys_getdents64(
+        (uint64_t)directory_fd, (uint64_t)(uintptr_t)output, 24U);
+    assert(one_record == 24);
+    const struct test_linux_dirent64 *first =
+        (const struct test_linux_dirent64 *)(const void *)output;
+    assert(first->inode == 1U && first->offset == 1 &&
+           first->record_length == 24U && first->type == 4U &&
+           strcmp(first->name, ".") == 0);
+
+    const int64_t duplicate = usermode_sys_dup((uint64_t)directory_fd);
+    assert(duplicate == 4);
+    memset(output, 0, sizeof(output));
+    const int64_t second_record = usermode_sys_getdents64(
+        (uint64_t)duplicate, (uint64_t)(uintptr_t)output, 24U);
+    assert(second_record == 24);
+    const struct test_linux_dirent64 *second =
+        (const struct test_linux_dirent64 *)(const void *)output;
+    assert(second->inode == 1U && second->offset == 2 &&
+           second->record_length == 24U && second->type == 4U &&
+           strcmp(second->name, "..") == 0);
+
+    /* Directory handles reject read(2) and fstat reports S_IFDIR. */
+    uint8_t one = 0U;
+    assert(usermode_sys_read((uint64_t)duplicate,
+        (uint64_t)(uintptr_t)&one, 1U) == -NEXUS_EISDIR);
+    struct {
+        uint64_t device, inode, link_count;
+        uint32_t mode, user_id, group_id, pad;
+        uint64_t special_device;
+        int64_t size, block_size, blocks;
+        uint64_t tail[8];
+    } stat_value;
+    assert(usermode_sys_fstat((uint64_t)duplicate,
+        (uint64_t)(uintptr_t)&stat_value) == 0);
+    assert(stat_value.mode == 0040555U && stat_value.link_count == 2U);
+
+    memset(output, 0, sizeof(output));
+    const int64_t rest = usermode_sys_getdents64(
+        (uint64_t)duplicate, (uint64_t)(uintptr_t)output,
+        sizeof(output));
+    assert(rest > 0);
+    const struct test_linux_dirent64 *third =
+        (const struct test_linux_dirent64 *)(const void *)output;
+    assert(third->type == 8U && strcmp(third->name, "SAMPLE.DAT") == 0);
+    const size_t third_len = third->record_length;
+    const struct test_linux_dirent64 *fourth =
+        (const struct test_linux_dirent64 *)(const void *)(output + third_len);
+    assert(fourth->type == 4U && strcmp(fourth->name, "SUBDIR") == 0);
+
+    /* Seeking to cookie zero restarts enumeration through either duplicate. */
+    assert(usermode_sys_lseek((uint64_t)duplicate, 0U, 0U) == 0);
+    memset(output, 0, sizeof(output));
+    assert(usermode_sys_getdents64((uint64_t)duplicate,
+        (uint64_t)(uintptr_t)output, 24U) == 24);
+    first = (const struct test_linux_dirent64 *)(const void *)output;
+    assert(strcmp(first->name, ".") == 0);
+
+    assert(usermode_sys_close((uint64_t)directory_fd) == 0);
+    assert(usermode_sys_getdents64((uint64_t)duplicate,
+        (uint64_t)(uintptr_t)output, 24U) == 24);
+    assert(usermode_sys_close((uint64_t)duplicate) == 0);
+    assert(usermode_sys_getdents64((uint64_t)duplicate,
+        (uint64_t)(uintptr_t)output, sizeof(output)) == -NEXUS_EBADF);
 }
 
 static void test_statx_returns_only_known_vfs_metadata(void) {
@@ -359,6 +470,7 @@ int main(void) {
     test_eager_private_file_mapping_and_offset_preservation();
     test_shared_open_file_descriptions_and_fcntl();
     test_statx_returns_only_known_vfs_metadata();
+    test_getdents64_directory_handles_and_shared_cursor();
     test_pread64_and_readv_preserve_expected_offsets();
     test_writev_emits_vectors_in_order();
     test_dup_dup2_and_dup3_share_open_file_description();

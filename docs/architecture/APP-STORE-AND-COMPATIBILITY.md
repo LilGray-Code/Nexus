@@ -58,11 +58,15 @@ The bundled Breakout sample demonstrates keyboard, left-stick, D-pad and
 primary-button input. It remains a small CPU-rendered native demo, not a
 commercial game engine or a complete SDL implementation.
 
-Compatibility boundaries remain important. The current controller path targets
-standard USB HID joystick/gamepad collections. It does not yet implement
-proprietary Xbox XInput USB/wireless protocols, Bluetooth gamepad HOGP mapping,
-force feedback/rumble, multiple gamepad report interfaces in one composite
-device, or per-controller physical certification. Graphics remain CPU-side 2D
+Compatibility boundaries remain important. Controller input targets
+standard USB HID and Bluetooth LE HOGP joystick/gamepad collections. Both
+paths support up to eight independent input report IDs and merge partial
+stick/button/hat updates into one snapshot; HOGP reports are associated with
+their GATT Report Reference handles and require the existing encrypted BLE
+link gate. It does not yet implement proprietary Xbox XInput USB/wireless
+protocols, Bluetooth BR/EDR gamepad HIDP, force feedback/rumble, multiple
+gamepad HID interfaces on one composite receiver, or per-controller physical
+certification. Graphics remain CPU-side 2D
 rasterization; there is no complete Vulkan/OpenGL stack, DirectX translation,
 or accelerated 3D game renderer. Steam, Proton, Wine and arbitrary Windows
 games remain unsupported until the process/runtime, graphics, audio, package,

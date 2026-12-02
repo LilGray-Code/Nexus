@@ -87,6 +87,7 @@ bool nexus_gaming_runtime_process_start(uint32_t pid) {
     active_runtime.pid = pid;
     active_runtime.cpu_busy_ns = 0U;
     active_runtime.present_events = 0U;
+    active_runtime.session.last_present_ns = now_ns;
     active_runtime.state = RUNTIME_RUNNING;
     return true;
 }

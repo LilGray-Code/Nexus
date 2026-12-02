@@ -28,6 +28,9 @@ required_symbols = {
     "nexus_game_library_launch",
     "nexus_gaming_perf_report",
     "virtio_gpu_3d_readback_rgba8",
+    "virtio_gpu_3d_resource_upload",
+    "virtio_gpu_3d_draw_triangle_rgba32",
+    "nexus_virgl_encode_triangle_rgba32",
     "nexus_virgl_encode_triangle_red",
 }
 missing_symbols = sorted(required_symbols - release["REQUIRED_KERNEL_SYMBOLS"])
@@ -41,6 +44,9 @@ gpu = (ROOT / "kernel" / "src" / "virtio_gpu.c").read_text(encoding="utf-8")
 gpu_header = (ROOT / "kernel" / "src" / "virtio_gpu.h").read_text(encoding="utf-8")
 assert "VIRTIO_GPU_CMD_TRANSFER_FROM_HOST_3D" in gpu
 assert "virtio_gpu_3d_readback_rgba8" in gpu
+assert "virtio_gpu_3d_resource_upload" in gpu
+assert "virtio_gpu_3d_draw_triangle_rgba32" in gpu
+assert "nexus_virgl_encode_triangle_rgba32" in (ROOT / "kernel" / "src" / "virgl_protocol.c").read_text(encoding="utf-8")
 assert "render_readback_verified" in gpu_header
 assert "gpu_virgl_triangle_readback_test" in gpu
 assert "nexus_virgl_encode_triangle_red" in (ROOT / "kernel" / "src" / "virgl_protocol.c").read_text(encoding="utf-8")

@@ -58,16 +58,21 @@ shader-text interface, not a GLSL compiler or an OpenGL/Vulkan userspace API.
 The indexed path accepts 16-bit and 32-bit triangle-list indices. Index
 contents are checked when uploaded, the maximum index is checked against the
 tracked vertex-buffer length before drawing, and the index-buffer binding is
-cleared after the draw. The bring-up self-test performs repeated non-indexed
-draws plus indexed draws with both index widths, reusing temporary pipeline
-handles only after their previous objects have been unbound and destroyed.
+cleared after the draw. The layout-aware path accepts up to eight interleaved
+attributes in one vertex buffer, with 32-bit float R, RG, RGB and RGBA formats,
+per-attribute byte offsets, and a caller-selected stride. It rejects other
+buffer slots and instancing until those features are implemented. TGSI vertex
+and fragment programs are supplied by the caller and are passed to the host
+Virgl compiler; Nexus does not yet compile GLSL or HLSL. The bring-up self-test
+performs repeated non-indexed draws, indexed draws with both index widths, and
+a position-plus-color draw, reusing temporary pipeline handles only after
+their previous objects have been unbound and destroyed.
 
-This is a first reusable primitive, not a full rendering engine: it currently
-supports triangle lists with one tightly packed float3 vertex attribute and
-one fragment color constant, not instanced drawing, multiple vertex attributes,
-arbitrary pipeline state, textures, depth/stencil, configurable blending,
-pipeline caching, or a userspace graphics API. The desktop continues to render
-through its CPU rasterizer.
+This is a first reusable primitive, not a full rendering engine: it still lacks
+arbitrary multi-buffer/instanced layouts, texture resource and sampler
+pipelines, depth testing, configurable blending modes, pipeline caching,
+general shader-language compilation, and a userspace graphics API. The desktop
+continues to render through its CPU rasterizer.
 
 ### Virgl render-target readback verification
 
@@ -133,8 +138,8 @@ This is a tested reporting foundation, not yet a live Game Bar or Task Manager o
 | Bundled native Nexus game | Breakout ELF is included in the system pack and can be launched with `game NEXUS_BREAKOUT` |
 | Standard controller input | USB HID and BLE HOGP gamepad snapshots are exposed through the Nexus app ABI |
 | 2D graphics | CPU-side raster/framebuffer and current VirtIO 2D scanout path |
-| Virgl 3D primitive | Vertex-buffer upload, validated 16/32-bit index buffers, and bounded triangle-list draw; not a general rendering engine |
-| Virgl draw test | 16×16 clear plus repeated non-indexed/indexed triangles and interior/exterior pixel readback; no physical-GPU execution proof |
+| Virgl 3D primitive | Vertex-buffer upload, validated 16/32-bit index buffers, and bounded triangle-list draw with up to eight interleaved float attributes; not a general rendering engine |
+| Virgl draw test | 16×16 clear plus repeated non-indexed/indexed triangles and position-plus-color TGSI mesh readback; no physical-GPU execution proof |
 | Audio | AC'97 PCM output, eight owner-tagged kernel stream queues, per-stream gain/pause and bounded software mixing; no user-mode audio server or USB/Bluetooth audio yet |
 | Game profiles | Persistent, checksummed NXFS library with explicit compatibility states |
 | Frame performance math | Implemented and host-tested; not connected to live per-game samples yet |

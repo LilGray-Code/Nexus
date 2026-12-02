@@ -56,6 +56,14 @@ struct nexus_app_input_event {
 
 
 #define NEXUS_APP_GAMEPAD_MAX_AXES 8U
+#define NEXUS_APP_GAMEPAD_HAT_UP 0U
+#define NEXUS_APP_GAMEPAD_HAT_UP_RIGHT 1U
+#define NEXUS_APP_GAMEPAD_HAT_RIGHT 2U
+#define NEXUS_APP_GAMEPAD_HAT_DOWN_RIGHT 3U
+#define NEXUS_APP_GAMEPAD_HAT_DOWN 4U
+#define NEXUS_APP_GAMEPAD_HAT_DOWN_LEFT 5U
+#define NEXUS_APP_GAMEPAD_HAT_LEFT 6U
+#define NEXUS_APP_GAMEPAD_HAT_UP_LEFT 7U
 #define NEXUS_APP_GAMEPAD_HAT_NEUTRAL 0xFFU
 #define NEXUS_APP_GAMEPAD_DISCONNECTED 0x0001U
 #define NEXUS_APP_AUDIO_SAMPLE_RATE_HZ 48000U
@@ -173,11 +181,32 @@ static inline int64_t nexus_app_input_poll(struct nexus_app_input_event *event) 
                               (uint64_t)(uintptr_t)event, 0U, 0U);
 }
 
-/* Returns 1 for a controller event, 0 for no pending event, or -errno. */
+/* Returns 1 for a controller snapshot, 0 for no pending event, or -errno.
+ * Snapshots combine the latest values across the device's HID report IDs.
+ * Axes are indexed by Generic Desktop usages X through (X + 7); buttons
+ * 0..31 correspond to HID Button usages 1..32. A disconnect is an event with
+ * NEXUS_APP_GAMEPAD_DISCONNECTED set and neutral/zero controls.
+ */
 static inline int64_t nexus_app_gamepad_poll(
     struct nexus_app_gamepad_event *event) {
     return nexus_app_syscall3(NEXUS_APP_SYS_GAMEPAD_POLL,
                               (uint64_t)(uintptr_t)event, 0U, 0U);
+}
+
+/* Normalize a signed 16-bit controller axis with a symmetric deadzone. */
+static inline int16_t nexus_app_gamepad_axis_deadzone(
+    int16_t value, uint16_t deadzone) {
+    if (deadzone > 32767U) deadzone = 32767U;
+    const int32_t axis = value;
+    return axis >= -(int32_t)deadzone && axis <= (int32_t)deadzone
+        ? 0 : value;
+}
+
+/* Button indexes are zero-based: button 0 represents HID Button usage 1. */
+static inline uint8_t nexus_app_gamepad_button_pressed(
+    const struct nexus_app_gamepad_event *event, uint8_t button) {
+    return event != NULL && button < 32U &&
+        (event->buttons & (UINT32_C(1) << button)) != 0U ? 1U : 0U;
 }
 
 /* Queue up to 1024 interleaved signed 16-bit stereo frames at 48 kHz.

@@ -88,6 +88,8 @@ static bool begin_scan(enum nexus_wifi_band band, bool band_specific) {
 }
 
 bool wifi_scan(void) {
+    /* A full-band request can transmit on 2.4 GHz; require a selected region. */
+    if (regulatory_domain == NEXUS_WIFI_REGDOMAIN_UNKNOWN) return false;
     return begin_scan(NEXUS_WIFI_BAND_UNKNOWN, false);
 }
 

@@ -514,7 +514,6 @@ bool nexus_bt_hogp_client_decode_notification(
             &client->gamepad_layout, formatted, formatted_length,
             0U, 0U, 0U, &client->gamepad_state);
     if (input->gamepad_valid) {
-        client->gamepad_state_valid = true;
         input->gamepad_event = client->gamepad_state;
     }
     if (input->keyboard_valid)

@@ -31,10 +31,21 @@ The assembly entry saves the Linux syscall register frame, switches from the use
 | `newfstatat(262)` | `AT_FDCWD`, flags 0, regular-file leaf names only; fills the x86-64 Linux stat layout |
 | `getpid(39)` | Returns the currently running Nexus process ID |
 | `uname(63)` | Returns the initial Nexus x86-64 identity structure |
-| `clock_gettime(228)` | `CLOCK_MONOTONIC` using the current 100 Hz timer; wall-clock time is not provided |
+| `clock_gettime(228)` | `CLOCK_MONOTONIC` uses a calibrated invariant TSC when available; otherwise falls back to the 100 Hz PIT clock. Wall-clock time is not provided |
 | `exit(60)`, `exit_group(231)` | Returns to the existing process runner with the requested status |
 
 Unsupported syscall numbers return Linux `-ENOSYS`. Calls whose semantics are not implemented are not silently reported as successful.
+
+## Native game telemetry path
+
+This telemetry path is part of the **Nexus native ABI**, not a Linux syscall:
+
+- Native SDK `nexus_frame_present()` (Nexus syscall ID 16) marks the end of an application's rendered frame and flushes the active VirtIO-GPU surface when that path is enabled.
+- `game <ID>` arms a per-game session, associates it with the spawned process ID, and records timer interrupts only when the interrupted context was running in ring 3.
+- The timer calibrates invariant TSC over PIT interrupts. When calibrated, frame-present timestamps are measured in nanoseconds. If the machine only has the 100 Hz PIT fallback, present events are counted but FPS/frame-time values are not fabricated.
+- After a game exits, `gameperf` shows frame count, average FPS and frame time, and a bounded CPU-busy estimate from 100 Hz user-mode timer samples.
+
+GPU busy time, VRAM use, input-to-present latency, and per-thread CPU accounting are **not measured yet**. The shell runner is synchronous, so the shell can display the report only after the app returns; this is not yet an in-game overlay or a multitasking live dashboard.
 
 ## Verification
 
@@ -53,12 +64,12 @@ This does **not** run the Steam client, glibc, musl, a general Linux binary, Win
 - the remaining Linux syscall surface required by the chosen C runtime and Steam Runtime;
 - OpenGL/Vulkan userspace APIs, complete GPU command/VM management, modern audio mixing/HDA, and the windowing/display contract required by Proton games.
 
-In particular, `mmap`, `brk`, `futex`, `arch_prctl`, and Linux thread setup calls still return `ENOSYS`. These are not optional for a conventional Linux runtime.
+In particular, file-backed/shared `mmap`, `clone`, futexes, signals, Linux thread setup beyond the single-thread FS/GS base primitive, dynamic linking, and most of the remaining Linux syscall surface still return `ENOSYS` or are deliberately unsupported. These are required by a conventional Linux runtime.
 
 ## Next acceptance milestones
 
-1. Add page-backed virtual memory areas and safe Linux `mmap`/`munmap`/`mprotect`/`brk` behavior, including page-fault handling and per-process address-space ownership.
-2. Implement the dynamic ELF loader and shared-library ABI, with symbol resolution, the required x86-64 relocation set, TLS, constructors, and negative/security tests.
+1. Extend the anonymous VM subset to file-backed/shared mappings, demand paging, page-fault handling, VMA merging/splitting, and robust per-process address-space ownership.
+2. Implement the dynamic ELF interpreter and shared-library ABI, with symbol resolution, the required x86-64 relocation set, TLS modules, constructors, RELRO, and negative/security tests.
 3. Add per-process file descriptors, `clone`/thread lifecycle, futexes, TLS/arch-prctl, signals, and wait/reap semantics.
 4. Build a minimal Linux userspace runtime and test core shell/utility binaries before attempting Steam Runtime.
 5. Complete a real 3D device path and Vulkan/OpenGL APIs; wire audio, controller, filesystem, and compositor integration; only then begin Wine/Proton/Steam client work.

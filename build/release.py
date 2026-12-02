@@ -171,6 +171,12 @@ REQUIRED_KERNEL_SYMBOLS = {
     "nexus_gaming_runtime_process_start",
     "nexus_gaming_runtime_record_present",
     "nexus_gaming_runtime_get_last_report",
+    "nexus_gaming_runtime_process_finish",
+    "nexus_gaming_runtime_account_user_tick",
+    "nexus_gaming_runtime_cancel",
+    "usermode_sys_frame_present",
+    "timer_monotonic_ns",
+    "timer_monotonic_high_resolution",
 }
 
 

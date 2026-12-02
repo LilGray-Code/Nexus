@@ -573,7 +573,10 @@ bool nexus_virgl_encode_indexed_triangles_tgsi_layout_rgba32(
         vertex_resource_id == index_resource_id ||
         index_count < 3U || (index_count % 3U) != 0U ||
         (index_size != 2U && index_size != 4U) ||
+        index_count > (4U * 1024U * 1024U) / index_size ||
         (index_offset % index_size) != 0U ||
+        vertex_stride == 0U ||
+        vertex_stride > (4U * 1024U * 1024U) ||
         maximum_index >= (4U * 1024U * 1024U) / vertex_stride ||
         capacity < NEXUS_VIRGL_INDEXED_TRIANGLE_EXTRA_DWORDS)
         return false;
@@ -630,8 +633,8 @@ bool nexus_virgl_encode_indexed_triangles_tgsi_layout_rgba32(
     const size_t shifted_cleanup = cleanup_offset + 4U;
     const size_t new_dwords =
         base_dwords + NEXUS_VIRGL_INDEXED_TRIANGLE_EXTRA_DWORDS;
-    for (size_t i = new_dwords; i > shifted_cleanup; --i)
-        stream[i + 1U] = stream[i - 1U];
+    for (size_t i = base_dwords + 3U; i >= shifted_cleanup; --i)
+        stream[i + 2U] = stream[i];
     stream[shifted_cleanup] =
         command_header(NEXUS_VIRGL_CMD_SET_INDEX_BUFFER, 0U, 1U);
     stream[shifted_cleanup + 1U] = 0U;

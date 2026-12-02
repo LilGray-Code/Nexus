@@ -589,7 +589,7 @@ static bool gpu_virgl_query_capset(void) {
         const uint32_t version = read_le32(response + 28U);
         const uint32_t size = read_le32(response + 32U);
         const bool context_init_supported =
-            (transport.features & ((uint64_t)1U << VIRTIO_GPU_F_CONTEXT_INIT)) != 0U;
+            (transport.features & VIRTIO_GPU_F_CONTEXT_INIT) != 0U;
         if (version == 0U || size == 0U) continue;
         if (id == VIRTIO_GPU_CAPSET_GFXSTREAM) {
             gfxstream_capset_available = true;
@@ -629,7 +629,7 @@ static bool gpu_virgl_create_context(void) {
         .header = make_header(VIRTIO_GPU_CMD_CTX_CREATE),
         .name_length = (uint32_t)(sizeof(name) - 1U),
         .context_init =
-            (transport.features & ((uint64_t)1U << VIRTIO_GPU_F_CONTEXT_INIT)) != 0U
+            (transport.features & VIRTIO_GPU_F_CONTEXT_INIT) != 0U
             ? virgl_capset_id : 0U
     };
     create.header.context_id = VIRTIO_GPU_CONTEXT_ID;
@@ -689,7 +689,7 @@ static void gpu_virgl_destroy_context(void) {
 static bool gpu_virgl_start(void) {
     virgl_feature_negotiated =
         device_capset_count != 0U &&
-        (transport.features & ((uint64_t)1U << VIRTIO_GPU_F_VIRGL)) != 0U;
+        (transport.features & VIRTIO_GPU_F_VIRGL) != 0U;
     virgl_context_created = false;
     virgl_command_submission_ready = false;
     virgl_smoke_test_in_progress = false;
@@ -1004,8 +1004,8 @@ bool virtio_gpu_start(uint64_t width, uint64_t height,
     }
 
     const uint32_t optional_gpu_features =
-        (1U << VIRTIO_GPU_F_VIRGL) | (1U << VIRTIO_GPU_F_EDID) |
-        (1U << VIRTIO_GPU_F_CONTEXT_INIT);
+        VIRTIO_GPU_F_VIRGL | VIRTIO_GPU_F_EDID |
+        VIRTIO_GPU_F_CONTEXT_INIT;
     if (!virtio_pci_open(pci, 0U, optional_gpu_features, &transport)) {
         serial_write("VIRTIO GPU: modern PCI capability negotiation unavailable\r\n");
         return false;
@@ -1616,7 +1616,7 @@ bool virtio_gpu_display_get_edid(uint32_t scanout_id,
                                  size_t *edid_length) {
     if (!active || edid == NULL || edid_length == NULL ||
         edid_capacity < 128U ||
-        (transport.features & ((uint64_t)1U << VIRTIO_GPU_F_EDID)) == 0U ||
+        (transport.features & VIRTIO_GPU_F_EDID) == 0U ||
         scanout_id >= device_scanout_count) return false;
 
     const struct virtio_gpu_get_edid request = {

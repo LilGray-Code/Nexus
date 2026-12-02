@@ -48,6 +48,7 @@ SOURCE_GROUPS = (
     ("LINUX COMPATIBILITY ABI", (
         "kernel/src/linux_syscall.c", "kernel/src/linux_syscall_entry.S",
         "kernel/src/linux_vm.c",
+        "kernel/src/linux_socket.c",
     )),
     ("GAMING AND APPLICATION COMPATIBILITY", (
         "kernel/src/gaming.c", "kernel/src/game_library.c",
@@ -156,6 +157,12 @@ REQUIRED_KERNEL_SYMBOLS = {
     "nexus_linux_vm_munmap",
     "nexus_linux_vm_mprotect",
     "nexus_linux_vm_brk",
+    "nexus_linux_socket_create",
+    "nexus_linux_socket_connect",
+    "nexus_linux_socket_send",
+    "nexus_linux_socket_recv",
+    "nexus_linux_socket_close",
+    "nexus_linux_socket_process_remove",
     "usermode_sys_open_flags",
     "usermode_sys_fcntl",
     "usermode_sys_pread64",

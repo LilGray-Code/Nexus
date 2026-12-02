@@ -590,8 +590,6 @@ bool paging_map_user_page(uint64_t root_physical, uint64_t virtual_address,
 
     uint64_t current_cr3;
     __asm__ volatile ("mov %%cr3, %0" : "=r"(current_cr3));
-    if ((current_cr3 & PAGE_ADDRESS_MASK) == root_physical) return false;
-
     volatile uint64_t *table =
         (volatile uint64_t *)memory_phys_to_virt(root_physical);
     if (table == NULL) return false;
@@ -687,6 +685,91 @@ bool paging_map_user_page(uint64_t root_physical, uint64_t virtual_address,
                         PAGE_PRESENT | PAGE_USER |
                         (writable ? PAGE_WRITABLE : 0U) |
                         ((!executable && nx_enabled) ? PAGE_NO_EXECUTE : 0U);
+    if ((current_cr3 & PAGE_ADDRESS_MASK) == root_physical) {
+        __asm__ volatile ("invlpg (%0)" : : "r"((uintptr_t)virtual_address)
+                          : "memory");
+    }
+    return true;
+}
+
+/* Resolve a 4 KiB user leaf without dereferencing user virtual addresses. */
+static bool paging_get_user_leaf(uint64_t root_physical,
+                                 uint64_t virtual_address,
+                                 volatile uint64_t **leaf) {
+    if (leaf == NULL || !memory_page_is_allocated(root_physical) ||
+        (virtual_address & 0xFFFULL) != 0U)
+        return false;
+    uint64_t cr4 = 0U;
+    __asm__ volatile ("mov %%cr4, %0" : "=r"(cr4));
+    const unsigned int levels = (cr4 & CR4_LA57) != 0U ? 5U : 4U;
+    const unsigned int user_bits = levels == 5U ? 56U : 47U;
+    if (virtual_address >= (1ULL << user_bits)) return false;
+
+    volatile uint64_t *table =
+        (volatile uint64_t *)memory_phys_to_virt(root_physical);
+    if (table == NULL) return false;
+    for (unsigned int level = levels; level > 1U; --level) {
+        const unsigned int shift = 12U + 9U * (level - 1U);
+        const unsigned int index =
+            (unsigned int)((virtual_address >> shift) & 0x1FFU);
+        const uint64_t entry = table[index];
+        if ((entry & (PAGE_PRESENT | PAGE_USER)) !=
+                (PAGE_PRESENT | PAGE_USER) ||
+            (entry & PAGE_LARGE) != 0U)
+            return false;
+        table = (volatile uint64_t *)memory_phys_to_virt(
+            entry & PAGE_ADDRESS_MASK);
+        if (table == NULL) return false;
+    }
+    const unsigned int leaf_index =
+        (unsigned int)((virtual_address >> 12) & 0x1FFU);
+    if ((table[leaf_index] & (PAGE_PRESENT | PAGE_USER)) !=
+        (PAGE_PRESENT | PAGE_USER))
+        return false;
+    *leaf = &table[leaf_index];
+    return true;
+}
+
+static void paging_invalidate_user_page(uint64_t root_physical,
+                                        uint64_t virtual_address) {
+    uint64_t current_cr3 = 0U;
+    __asm__ volatile ("mov %%cr3, %0" : "=r"(current_cr3));
+    if ((current_cr3 & PAGE_ADDRESS_MASK) == root_physical) {
+        __asm__ volatile ("invlpg (%0)" : : "r"((uintptr_t)virtual_address)
+                          : "memory");
+    }
+}
+
+bool paging_user_page_is_mapped(uint64_t root_physical,
+                                uint64_t virtual_address) {
+    volatile uint64_t *leaf = NULL;
+    return paging_get_user_leaf(root_physical, virtual_address, &leaf);
+}
+
+bool paging_unmap_user_page(uint64_t root_physical, uint64_t virtual_address) {
+    volatile uint64_t *leaf = NULL;
+    if (!paging_get_user_leaf(root_physical, virtual_address, &leaf))
+        return false;
+    const uint64_t physical = *leaf & PAGE_ADDRESS_MASK;
+    if (!memory_page_is_allocated(physical)) return false;
+    *leaf = 0U;
+    paging_invalidate_user_page(root_physical, virtual_address);
+    return memory_free_page(physical);
+}
+
+bool paging_protect_user_page(uint64_t root_physical,
+                              uint64_t virtual_address,
+                              bool writable, bool executable) {
+    if (writable && executable) return false;
+    volatile uint64_t *leaf = NULL;
+    if (!paging_get_user_leaf(root_physical, virtual_address, &leaf))
+        return false;
+    uint64_t entry = *leaf;
+    entry &= ~(PAGE_WRITABLE | PAGE_NO_EXECUTE);
+    if (writable) entry |= PAGE_WRITABLE;
+    if (!executable && nx_enabled) entry |= PAGE_NO_EXECUTE;
+    *leaf = entry;
+    paging_invalidate_user_page(root_physical, virtual_address);
     return true;
 }
 

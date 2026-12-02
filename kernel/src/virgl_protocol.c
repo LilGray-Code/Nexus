@@ -431,7 +431,7 @@ bool nexus_virgl_encode_indexed_triangles_rgba32(
         target_resource_id == index_resource_id ||
         vertex_resource_id == index_resource_id ||
         index_count < 3U || (index_count % 3U) != 0U ||
-        index_size != 2U && index_size != 4U ||
+        (index_size != 2U && index_size != 4U) ||
         (index_offset % index_size) != 0U ||
         index_count > (4U * 1024U * 1024U) / 12U)
         return false;
@@ -478,7 +478,7 @@ bool nexus_virgl_encode_indexed_triangles_rgba32(
 
     /* Mark DRAW_VBO indexed and copy its exact 12-dword payload. */
     base_stream[draw_offset + 4U] = 1U;
-    for (size_t i = draw_offset; i < cleanup_offset + 0U; ++i)
+    for (size_t i = draw_offset; i < cleanup_offset; ++i)
         stream[output++] = base_stream[i];
 
     /* Clear the index binding before the shared per-draw pipeline cleanup. */

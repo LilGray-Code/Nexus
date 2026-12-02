@@ -127,11 +127,13 @@ def build_command(args: argparse.Namespace, qmp_socket: Path,
             "-device", "usb-kbd,id=nexus-usb-keyboard,bus=xhci.0,port=1.1",
             "-device", "usb-mouse,id=nexus-usb-mouse,bus=xhci.0,port=1.2",
         ]
-    else:
+    elif args.topology == "direct":
         command += [
             "-device", "usb-kbd,id=nexus-usb-keyboard,bus=xhci.0",
             "-device", "usb-mouse,id=nexus-usb-mouse,bus=xhci.0",
         ]
+    # "ps2" deliberately leaves USB input devices unattached so QEMU's
+    # i8042 keyboard and mouse are the only active input peripherals.
     if args.mode == "installer":
         command += ["-cdrom", str(args.iso), "-boot", "d"]
     else:
@@ -303,11 +305,81 @@ def exercise_usb_inputs(qmp: QMP, serial_log: Path, topology: str) -> None:
     print("USB keyboard and mouse hot-unplug/replug recovered")
 
 
+def exercise_ps2_inputs(qmp: QMP, serial_log: Path) -> None:
+    """Exercise the i8042 keyboard and auxiliary PS/2 mouse end to end."""
+    mice = qmp.command("query-mice")
+    if not isinstance(mice, list):
+        raise RuntimeError(f"QEMU query-mice returned unexpected data: {mice!r}")
+    ps2_mice = [
+        item for item in mice
+        if isinstance(item, dict)
+        and ("ps/2" in str(item.get("name", "")).lower()
+             or "ps2" in str(item.get("name", "")).lower())
+    ]
+    if not ps2_mice:
+        raise RuntimeError(
+            "QEMU did not register a PS/2 mouse in its input device list: "
+            + json.dumps(mice, sort_keys=True)
+        )
+    selected = ps2_mice[0]
+    index = selected.get("index")
+    qmp.hmp(f"mouse_set {int(index)}")
+    selected_after = qmp.command("query-mice")
+    if not any(
+        isinstance(item, dict) and item.get("current") is True
+        and ("ps/2" in str(item.get("name", "")).lower()
+             or "ps2" in str(item.get("name", "")).lower())
+        for item in selected_after
+    ):
+        raise RuntimeError(
+            "QEMU did not select the PS/2 mouse: "
+            + json.dumps(selected_after, sort_keys=True)
+        )
+
+    # No USB keyboard is attached in this topology, so the ordinary QEMU
+    # keyboard injection reaches the firmware-compatible i8042 path.
+    qmp.input([{
+        "type": "key",
+        "data": {"down": True, "key": {"type": "qcode", "data": "a"}},
+    }])
+    time.sleep(0.12)
+    qmp.input([{
+        "type": "key",
+        "data": {"down": False, "key": {"type": "qcode", "data": "a"}},
+    }])
+    wait_for_predicate(
+        serial_log,
+        lambda log: (
+            "INPUT: keyboard scancode=0x000000000000001E" in log
+            and "INPUT: keyboard scancode=0x000000000000009E" in log
+        ),
+        "PS/2 keyboard make/break in the common input dispatcher",
+    )
+
+    qmp.hmp("mouse_move 48 24")
+    time.sleep(0.15)
+    qmp.hmp("mouse_button 1")
+    time.sleep(0.12)
+    qmp.hmp("mouse_button 0")
+    wait_for_predicate(
+        serial_log,
+        lambda log: any(
+            line.startswith("INPUT: mouse dx=")
+            and "buttons=0x0000000000000001" in line
+            for line in log.splitlines()
+        ),
+        "PS/2 mouse movement and left-button events in the common input dispatcher",
+    )
+    print(f"PS/2 mouse selected: {selected.get('name')} (index {index})")
+    print("PS/2 keyboard A make/break reached Nexus input dispatcher")
+    print("PS/2 mouse motion/click reached Nexus input dispatcher")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--qemu", default="qemu-system-x86_64")
     parser.add_argument("--mode", choices=("installer", "desktop"), required=True)
-    parser.add_argument("--topology", choices=("direct", "hub"), default="direct")
+    parser.add_argument("--topology", choices=("direct", "hub", "ps2"), default="direct")
     parser.add_argument("--iso", type=Path)
     parser.add_argument("--disk", type=Path)
     parser.add_argument("--disk-interface", choices=("usb-storage", "nvme"),
@@ -343,6 +415,14 @@ def main() -> None:
                 required = (
                     "NEXUS K0 BOOT COMPLETE",
                     "NEXUS USB HUB READY",
+                )
+            elif args.topology == "ps2":
+                required = (
+                    "NEXUS K0 BOOT COMPLETE",
+                    "INPUT: PS/2 keyboard enabled",
+                    "INPUT: PS/2 mouse enabled",
+                    "NEXUS KEYBOARD INPUT READY",
+                    "NEXUS MOUSE INPUT READY",
                 )
             else:
                 required = (
@@ -394,9 +474,12 @@ def main() -> None:
                     "keyboard and mouse enumeration downstream of USB hub",
                     timeout=args.timeout,
                 )
-            exercise_usb_inputs(qmp, serial_log, args.topology)
+            if args.topology == "ps2":
+                exercise_ps2_inputs(qmp, serial_log)
+            else:
+                exercise_usb_inputs(qmp, serial_log, args.topology)
             final_log = serial_log.read_text(encoding="utf-8", errors="replace")
-            print(f"NEXUS {args.mode.upper()} USB INPUT INTEGRATION TEST PASSED (topology={args.topology})")
+            print(f"NEXUS {args.mode.upper()} INPUT INTEGRATION TEST PASSED (topology={args.topology})")
             print(final_log[-2500:])
         finally:
             if qmp is not None:

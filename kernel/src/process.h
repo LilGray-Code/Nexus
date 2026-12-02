@@ -40,6 +40,7 @@ struct nexus_process_result {
 };
 
 void process_init(void);
+uint32_t process_current_pid(void);
 bool process_spawn_elf(const char *name, const void *image, size_t image_size,
                        uint32_t *pid);
 bool process_run(uint32_t pid, uint64_t *exit_status);

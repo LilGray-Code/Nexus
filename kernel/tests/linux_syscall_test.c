@@ -8,6 +8,10 @@
 static uint64_t mock_read_fd;
 static uint64_t mock_read_buffer;
 static uint64_t mock_read_length;
+static uint64_t mock_pread_args[4];
+static uint64_t mock_readv_args[3];
+static uint64_t mock_writev_args[3];
+static uint64_t mock_dup_args[3];
 static uint64_t mock_open_path;
 static bool mock_open_cloexec;
 static uint64_t mock_fcntl_fd;
@@ -90,6 +94,32 @@ int64_t usermode_sys_read(uint64_t descriptor, uint64_t address,
     mock_read_buffer = address;
     mock_read_length = length;
     return (int64_t)length;
+}
+int64_t usermode_sys_pread64(uint64_t descriptor, uint64_t address,
+                             uint64_t length, uint64_t offset) {
+    mock_pread_args[0] = descriptor; mock_pread_args[1] = address;
+    mock_pread_args[2] = length; mock_pread_args[3] = offset;
+    return (int64_t)length;
+}
+int64_t usermode_sys_readv(uint64_t descriptor, uint64_t iov,
+                           uint64_t count) {
+    mock_readv_args[0] = descriptor; mock_readv_args[1] = iov;
+    mock_readv_args[2] = count; return 19;
+}
+int64_t usermode_sys_writev(uint64_t descriptor, uint64_t iov,
+                            uint64_t count) {
+    mock_writev_args[0] = descriptor; mock_writev_args[1] = iov;
+    mock_writev_args[2] = count; return 23;
+}
+int64_t usermode_sys_dup(uint64_t old_descriptor) {
+    mock_dup_args[0] = old_descriptor; return 4;
+}
+int64_t usermode_sys_dup2(uint64_t old_descriptor, uint64_t new_descriptor,
+                          bool close_on_exec, bool same_is_success) {
+    mock_dup_args[0] = old_descriptor; mock_dup_args[1] = new_descriptor;
+    mock_dup_args[2] = (close_on_exec ? 1U : 0U) |
+                       (same_is_success ? 2U : 0U);
+    return (int64_t)new_descriptor;
 }
 int64_t usermode_sys_open(uint64_t path) {
     mock_open_path = path;
@@ -452,6 +482,45 @@ static void test_getrandom_is_hardware_gated_and_bounded(void) {
     mock_rng_fill_ok = true;
 }
 
+static void test_linux_pread_vectored_io_and_dup_dispatch(void) {
+    struct nexus_linux_syscall_frame frame =
+        make_frame(NEXUS_LINUX_SYS_PREAD64);
+    frame.rdi = 9U; frame.rsi = 0x500000U;
+    frame.rdx = 128U; frame.r10 = 0x3000U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 128);
+    assert(mock_pread_args[0] == 9U && mock_pread_args[1] == 0x500000U &&
+           mock_pread_args[2] == 128U && mock_pread_args[3] == 0x3000U);
+
+    frame = make_frame(NEXUS_LINUX_SYS_READV);
+    frame.rdi = 9U; frame.rsi = 0x510000U; frame.rdx = 3U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 19);
+    assert(mock_readv_args[0] == 9U && mock_readv_args[1] == 0x510000U &&
+           mock_readv_args[2] == 3U);
+
+    frame = make_frame(NEXUS_LINUX_SYS_WRITEV);
+    frame.rdi = 1U; frame.rsi = 0x520000U; frame.rdx = 2U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 23);
+    assert(mock_writev_args[0] == 1U && mock_writev_args[1] == 0x520000U &&
+           mock_writev_args[2] == 2U);
+
+    frame = make_frame(NEXUS_LINUX_SYS_DUP);
+    frame.rdi = 9U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 4);
+    assert(mock_dup_args[0] == 9U);
+
+    frame = make_frame(NEXUS_LINUX_SYS_DUP2);
+    frame.rdi = 9U; frame.rsi = 6U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 6);
+    assert(mock_dup_args[0] == 9U && mock_dup_args[1] == 6U &&
+           mock_dup_args[2] == 2U);
+
+    frame = make_frame(NEXUS_LINUX_SYS_DUP3);
+    frame.rdi = 9U; frame.rsi = 7U; frame.rdx = 0x80000U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 7);
+    assert(mock_dup_args[2] == 1U);
+    frame.rdx = 0x800U;
+    assert(nexus_linux_syscall_dispatch(&frame) == -NEXUS_LINUX_EINVAL);
+}
 static void test_linux_fcntl_dispatch(void) {
     struct nexus_linux_syscall_frame frame =
         make_frame(NEXUS_LINUX_SYS_FCNTL);
@@ -593,6 +662,7 @@ int main(void) {
     test_gettid_and_set_tid_address_lifecycle();
     test_linux_memory_syscalls_forward_linux_registers();
     test_linux_fcntl_dispatch();
+    test_linux_pread_vectored_io_and_dup_dispatch();
     test_linux_file_private_mmap_and_rollback();
     test_arch_prctl_fs_and_gs_thread_bases();
     test_getrandom_is_hardware_gated_and_bounded();

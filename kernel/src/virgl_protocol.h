@@ -22,6 +22,24 @@
 #define NEXUS_VIRGL_PIPE_BIND_RENDER_TARGET (1U << 1)
 #define NEXUS_VIRGL_PIPE_CLEAR_COLOR0 (1U << 2)
 
+/* Minimal Gallium draw pipeline values used by the bounded triangle test. */
+#define NEXUS_VIRGL_PIPE_BUFFER 0U
+#define NEXUS_VIRGL_PIPE_BIND_VERTEX_BUFFER (1U << 4)
+#define NEXUS_VIRGL_FORMAT_R32G32B32_FLOAT 30U
+#define NEXUS_VIRGL_PIPE_PRIM_TRIANGLES 4U
+#define NEXUS_VIRGL_CMD_BIND_OBJECT 2U
+#define NEXUS_VIRGL_CMD_SET_VIEWPORT_STATE 4U
+#define NEXUS_VIRGL_CMD_SET_VERTEX_BUFFERS 6U
+#define NEXUS_VIRGL_CMD_DRAW_VBO 8U
+#define NEXUS_VIRGL_CMD_BIND_SHADER 31U
+#define NEXUS_VIRGL_OBJECT_BLEND 1U
+#define NEXUS_VIRGL_OBJECT_RASTERIZER 2U
+#define NEXUS_VIRGL_OBJECT_DSA 3U
+#define NEXUS_VIRGL_OBJECT_SHADER 4U
+#define NEXUS_VIRGL_OBJECT_VERTEX_ELEMENTS 5U
+#define NEXUS_VIRGL_OBJECT_SURFACE 8U
+#define NEXUS_VIRGL_TRIANGLE_VERTEX_BYTES 36U
+
 /*
  * Encode a bounded color-clear stream for one 2D render-target surface.
  * rgba contains the four IEEE-754 binary32 bit patterns in R,G,B,A order.
@@ -38,5 +56,15 @@ bool nexus_virgl_convert_bgra8_to_rgba8(
     const volatile uint8_t *source, size_t source_stride,
     uint32_t width, uint32_t height,
     uint8_t *destination, size_t destination_capacity);
+
+/*
+ * Encode a bounded Virgl/Gallium draw of one opaque-red triangle.
+ * The target resource must be a 2D B8G8R8A8 render target and the vertex
+ * resource a PIPE_BUFFER containing three tightly-packed float3 positions.
+ */
+bool nexus_virgl_encode_triangle_red(
+    uint32_t *stream, size_t stream_capacity_dwords,
+    uint32_t target_resource_id, uint32_t vertex_resource_id,
+    uint32_t width, uint32_t height, size_t *stream_dwords);
 
 #endif

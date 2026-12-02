@@ -261,7 +261,7 @@ const char *gpu_primary_name(void) {
 const char *gpu_render_path_name(void) {
     if (virtio_display_active && virtio_3d_submission_ready &&
         virtio_3d_render_readback_verified)
-        return "GPU: VIRTIO HOST SCANOUT / CPU RASTER / VIRGL CLEAR READBACK VERIFIED";
+        return "GPU: VIRTIO HOST SCANOUT / CPU RASTER / VIRGL TRIANGLE READBACK VERIFIED";
     if (virtio_display_active && virtio_3d_submission_ready)
         return "GPU: VIRTIO HOST SCANOUT / CPU RASTER / VIRGL QUEUE READY / RENDER OUTPUT UNVERIFIED";
     if (virtio_display_active)

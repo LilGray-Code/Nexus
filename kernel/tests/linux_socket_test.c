@@ -49,7 +49,87 @@ static size_t udp_mock_count;
 static uint16_t udp_last_receive_port;
 static uint8_t local_ipv4[4] = {192U, 0U, 2U, 10U};
 
+static uint64_t fake_timer_ticks;
+static uint8_t udp_sent_payload[1400U];
+static size_t udp_sent_length;
+static uint8_t udp_sent_destination[4];
+static uint16_t udp_sent_source_port;
+static uint16_t udp_sent_destination_port;
+static bool udp_send_result = true;
+struct udp_test_datagram {
+    uint8_t source_address[4];
+    uint16_t source_port;
+    uint16_t length;
+    uint8_t payload[1400U];
+};
+static struct udp_test_datagram udp_mock_queue[8U];
+static size_t udp_mock_count;
+static uint16_t udp_last_receive_port;
+static uint8_t local_ipv4[4] = {192U, 0U, 2U, 10U};
+
 uint32_t process_current_pid(void) { return current_pid; }
+
+uint64_t timer_ticks(void) { return ++fake_timer_ticks; }
+
+bool net_get_info(struct nexus_net_info *info) {
+    if (info == NULL) return false;
+    *info = (struct nexus_net_info){0};
+    info->link_up = true;
+    info->ipv4_configured = true;
+    memcpy(info->ipv4, local_ipv4, sizeof(info->ipv4));
+    return true;
+}
+
+bool net_udp_send(const uint8_t destination_ipv4[4],
+                  uint16_t source_port, uint16_t destination_port,
+                  const void *payload, uint16_t payload_length) {
+    if (destination_ipv4 == NULL ||
+        payload_length > sizeof(udp_sent_payload) ||
+        (payload_length != 0U && payload == NULL) || !udp_send_result)
+        return false;
+    memcpy(udp_sent_destination, destination_ipv4, 4U);
+    udp_sent_source_port = source_port;
+    udp_sent_destination_port = destination_port;
+    udp_sent_length = payload_length;
+    if (payload_length != 0U)
+        memcpy(udp_sent_payload, payload, payload_length);
+    return true;
+}
+
+enum nexus_udp_receive_result net_udp_receive_wait(
+    uint16_t local_port, void *buffer, size_t capacity,
+    uint64_t timeout_ticks, uint8_t source_ipv4[4],
+    uint16_t *source_port, size_t *received) {
+    (void)timeout_ticks;
+    udp_last_receive_port = local_port;
+    if (source_ipv4 == NULL || source_port == NULL || received == NULL ||
+        (capacity != 0U && buffer == NULL))
+        return NEXUS_UDP_RECEIVE_ERROR;
+    *received = 0U;
+    if (udp_mock_count == 0U) return NEXUS_UDP_RECEIVE_TIMEOUT;
+    const struct udp_test_datagram entry = udp_mock_queue[0];
+    for (size_t i = 1U; i < udp_mock_count; ++i)
+        udp_mock_queue[i - 1U] = udp_mock_queue[i];
+    --udp_mock_count;
+    size_t amount = entry.length;
+    if (amount > capacity) amount = capacity;
+    if (amount != 0U) memcpy(buffer, entry.payload, amount);
+    memcpy(source_ipv4, entry.source_address, 4U);
+    *source_port = entry.source_port;
+    *received = amount;
+    return NEXUS_UDP_RECEIVE_DATA;
+}
+
+static void queue_udp_mock(const uint8_t source[4], uint16_t port,
+                           const void *payload, size_t length) {
+    assert(udp_mock_count < 8U && length <= 1400U);
+    struct udp_test_datagram *entry = &udp_mock_queue[udp_mock_count++];
+    memset(entry, 0, sizeof(*entry));
+    memcpy(entry->source_address, source, 4U);
+    entry->source_port = port;
+    entry->length = (uint16_t)length;
+    if (length != 0U) memcpy(entry->payload, payload, length);
+}
 
 uint64_t timer_ticks(void) { return ++fake_timer_ticks; }
 
@@ -387,6 +467,98 @@ static void test_udp_socket_bind_send_recv_and_descriptor_dup(void) {
     assert(nexus_linux_socket_close((uint64_t)conflict) == 0);
 }
 
+static void test_udp_socket_bind_send_recv_and_descriptor_dup(void) {
+    current_pid = 300U;
+    udp_mock_count = 0U;
+    udp_send_result = true;
+    const int64_t fd = nexus_linux_socket_create(2U, 2U, 17U);
+    assert(fd == 11);
+    assert(nexus_linux_socket_is_fd((uint64_t)fd));
+
+    struct test_sockaddr_in local = {0};
+    local.family = 2U;
+    local.port_be[0] = 0x13U;
+    local.port_be[1] = 0x89U; /* 5001 */
+    assert(nexus_linux_socket_bind((uint64_t)fd,
+        (uint64_t)(uintptr_t)&local, sizeof(local)) == 0);
+    assert(nexus_linux_socket_bind((uint64_t)fd,
+        (uint64_t)(uintptr_t)&local, sizeof(local)) == -22LL);
+
+    const int64_t duplicate = nexus_linux_socket_dup((uint64_t)fd);
+    assert(duplicate == 12);
+    const struct test_sockaddr_in remote = {
+        .family = 2U, .port_be = {0U, 53U},
+        .address = {8U, 8U, 8U, 8U}
+    };
+    assert(nexus_linux_socket_connect((uint64_t)duplicate,
+        (uint64_t)(uintptr_t)&remote, sizeof(remote)) == 0);
+
+    const char query[] = "udp-packet";
+    assert(nexus_linux_socket_send((uint64_t)duplicate,
+        (uint64_t)(uintptr_t)query, sizeof(query) - 1U, 0U) ==
+        (int64_t)(sizeof(query) - 1U));
+    assert(udp_sent_source_port == 5001U);
+    assert(udp_sent_destination_port == 53U);
+    assert(memcmp(udp_sent_destination, (uint8_t[]){8U,8U,8U,8U}, 4U) == 0);
+    assert(udp_sent_length == sizeof(query) - 1U);
+    assert(memcmp(udp_sent_payload, query, udp_sent_length) == 0);
+
+    /* Connected UDP sockets discard datagrams from non-peer source addresses. */
+    queue_udp_mock((uint8_t[]){1U,1U,1U,1U}, 53U, "bad", 3U);
+    queue_udp_mock((uint8_t[]){8U,8U,8U,8U}, 53U, "good", 4U);
+    char response[8] = {0};
+    struct test_sockaddr_in peer = {0};
+    uint32_t peer_length = sizeof(peer);
+    assert(nexus_linux_socket_recvfrom((uint64_t)fd,
+        (uint64_t)(uintptr_t)response, sizeof(response), 0U,
+        (uint64_t)(uintptr_t)&peer,
+        (uint64_t)(uintptr_t)&peer_length) == 4);
+    assert(memcmp(response, "good", 4U) == 0);
+    assert(udp_last_receive_port == 5001U);
+    assert(peer_length == sizeof(peer) && peer.family == 2U);
+    assert(peer.port_be[1] == 53U &&
+           memcmp(peer.address, (uint8_t[]){8U,8U,8U,8U}, 4U) == 0);
+
+    int32_t socket_type = 0;
+    uint32_t option_length = sizeof(socket_type);
+    assert(nexus_linux_socket_getsockopt((uint64_t)fd, 1U, 3U,
+        (uint64_t)(uintptr_t)&socket_type,
+        (uint64_t)(uintptr_t)&option_length) == 0);
+    assert(socket_type == 2);
+
+    /* An unconnected UDP socket auto-binds ephemerally for sendto(). */
+    const int64_t unconnected = nexus_linux_socket_create(2U, 2U, 0U);
+    assert(unconnected == 13);
+    const struct test_sockaddr_in unicast = {
+        .family = 2U, .port_be = {0U, 53U},
+        .address = {1U, 1U, 1U, 1U}
+    };
+    assert(nexus_linux_socket_sendto((uint64_t)unconnected,
+        (uint64_t)(uintptr_t)query, sizeof(query) - 1U, 0U,
+        (uint64_t)(uintptr_t)&unicast, sizeof(unicast)) ==
+        (int64_t)(sizeof(query) - 1U));
+    assert(udp_sent_source_port >= 49152U);
+    assert(udp_sent_destination_port == 53U);
+
+    /* A second socket cannot claim a port already bound by another socket. */
+    const int64_t conflict = nexus_linux_socket_create(2U, 2U, 17U);
+    assert(conflict == 14);
+    assert(nexus_linux_socket_bind((uint64_t)conflict,
+        (uint64_t)(uintptr_t)&local, sizeof(local)) == -98LL);
+    struct test_sockaddr_in nonlocal = local;
+    nonlocal.port_be[0] = 0U; nonlocal.port_be[1] = 0U;
+    nonlocal.address[0] = 203U; nonlocal.address[1] = 0U;
+    nonlocal.address[2] = 113U; nonlocal.address[3] = 7U;
+    assert(nexus_linux_socket_bind((uint64_t)conflict,
+        (uint64_t)(uintptr_t)&nonlocal, sizeof(nonlocal)) == -99LL);
+
+    assert(nexus_linux_socket_close((uint64_t)fd) == 0);
+    assert(nexus_linux_socket_is_fd((uint64_t)duplicate));
+    assert(nexus_linux_socket_close((uint64_t)duplicate) == 0);
+    assert(nexus_linux_socket_close((uint64_t)unconnected) == 0);
+    assert(nexus_linux_socket_close((uint64_t)conflict) == 0);
+}
+
 static void test_process_cleanup_does_not_remove_other_process_sockets(void) {
     current_pid = 200U;
     const int64_t first = nexus_linux_socket_create(2U, 1U, 6U);
@@ -408,6 +580,7 @@ int main(void) {
     test_socket_creation_and_validation();
     test_connect_send_receive_and_address_validation();
     test_socket_options_stat_and_duplication();
+    test_udp_socket_bind_send_recv_and_descriptor_dup();
     test_udp_socket_bind_send_recv_and_descriptor_dup();
     test_process_cleanup_does_not_remove_other_process_sockets();
     puts("NEXUS LINUX IPV4 TCP/UDP SOCKET TESTS PASSED");

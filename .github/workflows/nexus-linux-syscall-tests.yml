@@ -7,6 +7,11 @@ on:
     paths:
       - "kernel/src/linux_syscall*"
       - "kernel/src/linux_socket*"
+      - "kernel/src/net.c"
+      - "kernel/src/net.h"
+      - "kernel/src/linux_socket*"
+      - "kernel/src/net.c"
+      - "kernel/src/net.h"
       - "kernel/src/linux_vm*"
       - "kernel/src/paging.c"
       - "kernel/src/paging.h"
@@ -29,6 +34,9 @@ on:
       - "kernel/Makefile"
       - "kernel/tests/linux_syscall_test.c"
       - "kernel/tests/linux_socket_test.c"
+      - "kernel/tests/net_tcp_test.c"
+      - "kernel/tests/linux_socket_test.c"
+      - "kernel/tests/net_tcp_test.c"
       - "kernel/tests/usermode_linux_mmap_test.c"
       - "kernel/tests/linux_vm_test.c"
       - "build/release.py"
@@ -36,6 +44,7 @@ on:
   pull_request:
     branches:
       - nexus-original-kernel-roadmap
+      - nexus-gaming-desktop-expansion-20261202
     paths:
       - "kernel/src/linux_syscall*"
       - "kernel/src/linux_vm*"

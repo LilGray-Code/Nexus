@@ -13,6 +13,7 @@
 #define PAGE_CACHE_DISABLE 0x010ULL
 #define PAGE_LARGE 0x080ULL
 #define PAGE_NO_EXECUTE (1ULL << 63)
+#define PAGE_SOFTWARE_PROT_NONE 0x200ULL
 #define PAGE_ADDRESS_MASK 0x000FFFFFFFFFF000ULL
 #define CR4_LA57 (1ULL << 12)
 #define IA32_EFER_MSR 0xC0000080U
@@ -296,13 +297,17 @@ static bool validate_user_page_table(uint64_t table_physical,
     for (size_t i = 0U; i < 512U; ++i) {
         const uint64_t entry = table[i];
         if ((entry & PAGE_PRESENT) == 0U) continue;
-        if ((entry & PAGE_USER) == 0U) return false;
         const uint64_t child_or_leaf = entry & PAGE_ADDRESS_MASK;
         if (!memory_page_is_allocated(child_or_leaf)) return false;
         if (level > 1U) {
-            if ((entry & PAGE_LARGE) != 0U ||
+            if ((entry & PAGE_USER) == 0U ||
+                (entry & PAGE_LARGE) != 0U ||
                 !validate_user_page_table(child_or_leaf, level - 1U))
                 return false;
+        } else if ((entry & PAGE_USER) == 0U &&
+                   (entry & PAGE_SOFTWARE_PROT_NONE) == 0U) {
+            /* Only explicitly tagged supervisor leaves may be PROT_NONE. */
+            return false;
         }
     }
     return true;
@@ -723,8 +728,12 @@ static bool paging_get_user_leaf(uint64_t root_physical,
     }
     const unsigned int leaf_index =
         (unsigned int)((virtual_address >> 12) & 0x1FFU);
-    /* A present supervisor-only leaf represents a Linux PROT_NONE page. */
-    if ((table[leaf_index] & PAGE_PRESENT) == 0U) return false;
+    /* A tagged supervisor-only leaf represents a Linux PROT_NONE page. */
+    const uint64_t leaf_entry = table[leaf_index];
+    if ((leaf_entry & PAGE_PRESENT) == 0U ||
+        ((leaf_entry & PAGE_USER) == 0U &&
+         (leaf_entry & PAGE_SOFTWARE_PROT_NONE) == 0U))
+        return false;
     *leaf = &table[leaf_index];
     return true;
 }
@@ -765,8 +774,10 @@ bool paging_protect_user_page(uint64_t root_physical,
     if (!paging_get_user_leaf(root_physical, virtual_address, &leaf))
         return false;
     uint64_t entry = *leaf;
-    entry &= ~(PAGE_USER | PAGE_WRITABLE | PAGE_NO_EXECUTE);
+    entry &= ~(PAGE_USER | PAGE_WRITABLE | PAGE_NO_EXECUTE |
+               PAGE_SOFTWARE_PROT_NONE);
     if (user_accessible) entry |= PAGE_USER;
+    else entry |= PAGE_SOFTWARE_PROT_NONE;
     if (writable) entry |= PAGE_WRITABLE;
     if (!executable && nx_enabled) entry |= PAGE_NO_EXECUTE;
     *leaf = entry;

@@ -288,17 +288,20 @@ buffer and presented as partial updates through the existing VirtIO 2D
 scanout when available. The foreground app gets an isolated x87/SSE2 state
 context for floating-point/vector math; AVX remains disabled until XSAVE
 context management exists. This enables simple native 2D apps and game
-prototypes to draw without bypassing user-memory checks. USB HID gamepads are
-now parsed across up to eight independent input report IDs per interface;
+prototypes to draw without bypassing user-memory checks. USB HID and BLE
+HOGP gamepads are parsed across up to eight independent input report IDs;
 separate stick, button, and hat reports are merged into one full controller
-snapshot instead of overwriting one another. The app SDK exposes named D-pad
-directions, a stick-deadzone helper, and button helpers. The bundled Breakout
-sample supports keyboard, left-stick, D-pad, and primary-button controls.
-This covers standard USB HID joystick/gamepad collections only: proprietary
-XInput protocols, Bluetooth gamepads, rumble/force feedback, and physical
-controller certification remain unsupported or unverified. A first
-single-buffer AC'97 playback path is available; neither is a full SDL/audio
-stack. The renderer remains CPU-side rasterization, not a 3D API or GPU renderer. The current process launcher is foreground and
+snapshot instead of overwriting one another. Bluetooth LE notifications are
+matched to their Report Reference handles and the xHCI Bluetooth bridge
+delivers snapshots and disconnect events through the same app input queue.
+The app SDK exposes named D-pad directions, a stick-deadzone helper, and
+button helpers. The bundled Breakout sample supports keyboard, left-stick,
+D-pad, and primary-button controls. This targets standard USB HID and BLE
+HOGP joystick/gamepad collections only: proprietary XInput protocols,
+Bluetooth BR/EDR gamepad HIDP, rumble/force feedback, and physical controller
+certification remain unsupported or unverified. A first single-buffer AC'97
+playback path is available; neither is a full SDL/audio stack. The renderer
+remains CPU-side rasterization, not a 3D API or GPU renderer. The current process launcher is foreground and
 synchronous, and the ABI does not yet provide shared-library dynamic linking,
 multiple concurrent user processes, audio capture/mixing, or a full window manager. The ELF loader accepts ET_EXEC and a constrained static-PIE ET_DYN subset with only symbol-free R_X86_64_RELATIVE relocations; it is not a general-purpose dynamic linker. See
 [`docs/development/NATIVE-APP-SDK.md`](docs/development/NATIVE-APP-SDK.md)

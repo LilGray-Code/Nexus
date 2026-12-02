@@ -107,7 +107,8 @@ bool nexus_virgl_encode_indexed_triangles_rgba32(
     uint32_t target_resource_id, uint32_t vertex_resource_id,
     uint32_t index_resource_id, uint32_t index_count,
     uint32_t index_size, uint32_t index_offset,
-    uint32_t width, uint32_t height, const uint32_t rgba[4],
+    uint32_t maximum_index, uint32_t width, uint32_t height,
+    const uint32_t rgba[4],
     size_t *stream_dwords);
 
 #endif

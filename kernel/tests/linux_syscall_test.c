@@ -1,4 +1,5 @@
 #include "linux_syscall.h"
+#include "linux_socket.h"
 
 #include <assert.h>
 #include <stdint.h>
@@ -36,6 +37,8 @@ static uint64_t mock_statat_buffer;
 static uint64_t mock_statat_flags;
 static uint64_t mock_statx_args[5];
 static uint64_t mock_getdents_args[3];
+static bool mock_socket_active;
+static uint64_t mock_socket_args[6];
 static uint64_t mock_write_fd;
 static uint64_t mock_write_buffer;
 static uint64_t mock_write_length;
@@ -239,6 +242,94 @@ uint64_t nexus_linux_vm_brk(uint64_t requested) {
     return mock_brk_result;
 }
 uint32_t process_current_pid(void) { return mock_pid; }
+
+bool nexus_linux_socket_is_fd(uint64_t descriptor) {
+    return mock_socket_active && descriptor >= NEXUS_LINUX_SOCKET_FD_BASE &&
+           descriptor < NEXUS_LINUX_SOCKET_FD_BASE + NEXUS_LINUX_SOCKET_MAX;
+}
+int64_t nexus_linux_socket_create(uint64_t domain, uint64_t type,
+                                  uint64_t protocol) {
+    mock_socket_args[0] = domain; mock_socket_args[1] = type;
+    mock_socket_args[2] = protocol; mock_socket_active = true;
+    return (int64_t)NEXUS_LINUX_SOCKET_FD_BASE;
+}
+int64_t nexus_linux_socket_connect(uint64_t fd, uint64_t address,
+                                   uint64_t length) {
+    mock_socket_args[0] = fd; mock_socket_args[1] = address;
+    mock_socket_args[2] = length; return 41;
+}
+int64_t nexus_linux_socket_send(uint64_t fd, uint64_t buffer,
+                                uint64_t length, uint64_t flags) {
+    mock_socket_args[0] = fd; mock_socket_args[1] = buffer;
+    mock_socket_args[2] = length; mock_socket_args[3] = flags; return 42;
+}
+int64_t nexus_linux_socket_recv(uint64_t fd, uint64_t buffer,
+                                uint64_t length, uint64_t flags) {
+    mock_socket_args[0] = fd; mock_socket_args[1] = buffer;
+    mock_socket_args[2] = length; mock_socket_args[3] = flags; return 43;
+}
+int64_t nexus_linux_socket_readv(uint64_t fd, uint64_t iov,
+                                 uint64_t count) {
+    mock_socket_args[0] = fd; mock_socket_args[1] = iov;
+    mock_socket_args[2] = count; return 44;
+}
+int64_t nexus_linux_socket_writev(uint64_t fd, uint64_t iov,
+                                  uint64_t count) {
+    mock_socket_args[0] = fd; mock_socket_args[1] = iov;
+    mock_socket_args[2] = count; return 45;
+}
+int64_t nexus_linux_socket_sendto(uint64_t fd, uint64_t buffer,
+                                  uint64_t length, uint64_t flags,
+                                  uint64_t address, uint64_t address_length) {
+    mock_socket_args[0] = fd; mock_socket_args[1] = buffer;
+    mock_socket_args[2] = length; mock_socket_args[3] = flags;
+    mock_socket_args[4] = address; mock_socket_args[5] = address_length;
+    return 46;
+}
+int64_t nexus_linux_socket_recvfrom(uint64_t fd, uint64_t buffer,
+                                    uint64_t length, uint64_t flags,
+                                    uint64_t address, uint64_t address_length) {
+    mock_socket_args[0] = fd; mock_socket_args[1] = buffer;
+    mock_socket_args[2] = length; mock_socket_args[3] = flags;
+    mock_socket_args[4] = address; mock_socket_args[5] = address_length;
+    return 47;
+}
+int64_t nexus_linux_socket_close(uint64_t fd) {
+    mock_socket_args[0] = fd; mock_socket_active = false; return 48;
+}
+int64_t nexus_linux_socket_dup(uint64_t fd) {
+    mock_socket_args[0] = fd; return 12;
+}
+int64_t nexus_linux_socket_dup2(uint64_t old_fd, uint64_t new_fd,
+                                bool cloexec, bool same_is_success) {
+    mock_socket_args[0] = old_fd; mock_socket_args[1] = new_fd;
+    mock_socket_args[2] = (cloexec ? 1U : 0U) |
+                          (same_is_success ? 2U : 0U);
+    return (int64_t)new_fd;
+}
+int64_t nexus_linux_socket_fcntl(uint64_t fd, uint64_t command,
+                                 uint64_t argument) {
+    mock_socket_args[0] = fd; mock_socket_args[1] = command;
+    mock_socket_args[2] = argument; return 49;
+}
+int64_t nexus_linux_socket_fstat(uint64_t fd, uint64_t stat_buffer) {
+    mock_socket_args[0] = fd; mock_socket_args[1] = stat_buffer; return 50;
+}
+int64_t nexus_linux_socket_getsockopt(uint64_t fd, uint64_t level,
+                                      uint64_t option, uint64_t value,
+                                      uint64_t length) {
+    mock_socket_args[0] = fd; mock_socket_args[1] = level;
+    mock_socket_args[2] = option; mock_socket_args[3] = value;
+    mock_socket_args[4] = length; return 51;
+}
+int64_t nexus_linux_socket_setsockopt(uint64_t fd, uint64_t level,
+                                      uint64_t option, uint64_t value,
+                                      uint64_t length) {
+    mock_socket_args[0] = fd; mock_socket_args[1] = level;
+    mock_socket_args[2] = option; mock_socket_args[3] = value;
+    mock_socket_args[4] = length; return 52;
+}
+void nexus_linux_socket_process_remove(uint32_t pid) { (void)pid; }
 void scheduler_yield(void) { ++mock_yields; }
 bool paging_user_range_writable(uint64_t destination, size_t length) {
     mock_writable_address = destination;
@@ -513,6 +604,93 @@ static void test_getrandom_is_hardware_gated_and_bounded(void) {
     mock_rng_fill_ok = true;
 }
 
+static void test_linux_tcp_socket_syscall_dispatch(void) {
+    mock_socket_active = false;
+    struct nexus_linux_syscall_frame frame =
+        make_frame(NEXUS_LINUX_SYS_SOCKET);
+    frame.rdi = 2U; frame.rsi = 1U; frame.rdx = 6U;
+    assert(nexus_linux_syscall_dispatch(&frame) ==
+           (int64_t)NEXUS_LINUX_SOCKET_FD_BASE);
+    assert(mock_socket_args[0] == 2U && mock_socket_args[1] == 1U &&
+           mock_socket_args[2] == 6U);
+
+    frame = make_frame(NEXUS_LINUX_SYS_CONNECT);
+    frame.rdi = 11U; frame.rsi = 0x610000U; frame.rdx = 16U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 41);
+    assert(mock_socket_args[0] == 11U && mock_socket_args[1] == 0x610000U &&
+           mock_socket_args[2] == 16U);
+
+    frame = make_frame(NEXUS_LINUX_SYS_WRITE);
+    frame.rdi = 11U; frame.rsi = 0x620000U; frame.rdx = 512U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 42);
+    assert(mock_socket_args[0] == 11U && mock_socket_args[1] == 0x620000U &&
+           mock_socket_args[2] == 512U);
+
+    frame = make_frame(NEXUS_LINUX_SYS_READ);
+    frame.rdi = 11U; frame.rsi = 0x630000U; frame.rdx = 128U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 43);
+    assert(mock_socket_args[0] == 11U && mock_socket_args[3] == 0U);
+
+    frame = make_frame(NEXUS_LINUX_SYS_PREAD64);
+    frame.rdi = 11U; frame.rsi = 0x630000U;
+    frame.rdx = 128U; frame.r10 = 0U;
+    assert(nexus_linux_syscall_dispatch(&frame) == -29LL); /* ESPIPE */
+    frame = make_frame(NEXUS_LINUX_SYS_LSEEK);
+    frame.rdi = 11U; frame.rsi = 0U; frame.rdx = 0U;
+    assert(nexus_linux_syscall_dispatch(&frame) == -29LL);
+
+    frame = make_frame(NEXUS_LINUX_SYS_READV);
+    frame.rdi = 11U; frame.rsi = 0x640000U; frame.rdx = 2U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 44);
+    frame.rax = NEXUS_LINUX_SYS_WRITEV;
+    assert(nexus_linux_syscall_dispatch(&frame) == 45);
+
+    frame = make_frame(NEXUS_LINUX_SYS_SENDTO);
+    frame.rdi = 11U; frame.rsi = 0x650000U;
+    frame.rdx = 40U; frame.r10 = 0U;
+    frame.r8 = 0x660000U; frame.r9 = 16U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 46);
+    assert(mock_socket_args[4] == 0x660000U && mock_socket_args[5] == 16U);
+
+    frame = make_frame(NEXUS_LINUX_SYS_RECVFROM);
+    frame.rdi = 11U; frame.rsi = 0x650000U;
+    frame.rdx = 40U; frame.r10 = 0U;
+    frame.r8 = 0x660000U; frame.r9 = 0x670000U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 47);
+
+    frame = make_frame(NEXUS_LINUX_SYS_GETSOCKOPT);
+    frame.rdi = 11U; frame.rsi = 1U; frame.rdx = 4U;
+    frame.r10 = 0x680000U; frame.r8 = 0x690000U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 51);
+
+    frame = make_frame(NEXUS_LINUX_SYS_SETSOCKOPT);
+    frame.rdi = 11U; frame.rsi = 1U; frame.rdx = 4U;
+    frame.r10 = 0x680000U; frame.r8 = 4U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 52);
+
+    frame = make_frame(NEXUS_LINUX_SYS_DUP);
+    frame.rdi = 11U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 12);
+    frame = make_frame(NEXUS_LINUX_SYS_DUP2);
+    frame.rdi = 11U; frame.rsi = 12U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 12);
+    frame = make_frame(NEXUS_LINUX_SYS_DUP3);
+    frame.rdi = 11U; frame.rsi = 12U; frame.rdx = 0x80000U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 12);
+    assert(mock_socket_args[2] == 1U);
+
+    frame = make_frame(NEXUS_LINUX_SYS_FCNTL);
+    frame.rdi = 11U; frame.rsi = 1U; frame.rdx = 0U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 49);
+    frame = make_frame(NEXUS_LINUX_SYS_FSTAT);
+    frame.rdi = 11U; frame.rsi = 0x6A0000U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 50);
+
+    frame = make_frame(NEXUS_LINUX_SYS_CLOSE);
+    frame.rdi = 11U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 48);
+    assert(!mock_socket_active);
+}
 static void test_linux_getdents64_dispatch_registers(void) {
     struct nexus_linux_syscall_frame frame =
         make_frame(NEXUS_LINUX_SYS_GETDENTS64);
@@ -720,6 +898,7 @@ int main(void) {
     test_gettid_and_set_tid_address_lifecycle();
     test_linux_memory_syscalls_forward_linux_registers();
     test_linux_fcntl_dispatch();
+    test_linux_tcp_socket_syscall_dispatch();
     test_linux_getdents64_dispatch_registers();
     test_linux_statx_dispatch_registers();
     test_linux_pread_vectored_io_and_dup_dispatch();

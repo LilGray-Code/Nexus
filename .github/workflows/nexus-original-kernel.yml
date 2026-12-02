@@ -11,6 +11,7 @@ on:
       - "build/**"
       - "installer/**"
       - "userland/**"
+      - "sdk/**"
       - ".github/workflows/nexus-original-kernel.yml"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -336,6 +337,10 @@ jobs:
             kernel/tests/linux_syscall_test.c \
             -o /tmp/nexus-linux-syscall-test
           /tmp/nexus-linux-syscall-test
+
+      - name: Build native SDK applications including telemetry-enabled Breakout
+        run: |
+          make -C sdk clean all CC=gcc
 
       - name: Test per-process Linux VM and anonymous mapping lifecycle
         run: |

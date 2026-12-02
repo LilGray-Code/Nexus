@@ -404,6 +404,7 @@ bool paging_user_address_space_selftest(void) {
         return false;
     }
 
+    const uint64_t free_before_user_mappings = memory_free_bytes();
     bool valid = true;
     for (size_t i = 0U; i < 256U; ++i) {
         if (test_root[i] != 0U) valid = false;
@@ -508,6 +509,21 @@ bool paging_user_address_space_selftest(void) {
     if (!rejected_partial_destroy ||
         (test_root[0] & PAGE_PRESENT) == 0U ||
         (test_root[1] & PAGE_PRESENT) == 0U) valid = false;
+
+    /* Unmapping the final leaf from each branch must reclaim every
+       intermediate page-table page as well as the mapped data page. */
+    if (!paging_unmap_user_page(test_root_physical, 0x00400000ULL) ||
+        !paging_unmap_user_page(test_root_physical, second_user_address)) {
+        valid = false;
+    }
+    if (paging_user_page_is_mapped(test_root_physical, 0x00400000ULL) ||
+        paging_user_page_is_mapped(test_root_physical, second_user_address) ||
+        memory_page_is_allocated(user_page) ||
+        memory_page_is_allocated(second_user_page) ||
+        memory_free_bytes() != free_before_user_mappings ||
+        (test_root[0] & PAGE_PRESENT) != 0U ||
+        (test_root[1] & PAGE_PRESENT) != 0U)
+        valid = false;
 
     if (!paging_destroy_user_address_space(test_root_physical)) return false;
     return valid;

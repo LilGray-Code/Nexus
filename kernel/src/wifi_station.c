@@ -108,6 +108,14 @@ bool nexus_wifi_station_init(
         network->ssid_length > NEXUS_WIFI_SSID_MAX ||
         !valid_unicast_mac(network->bssid) ||
         network->channel == 0U ||
+        (network->band != NEXUS_WIFI_BAND_2GHZ &&
+         network->band != NEXUS_WIFI_BAND_5GHZ) ||
+        (network->band == NEXUS_WIFI_BAND_2GHZ &&
+         (network->channel > 14U ||
+          (network->frequency_mhz != 0U &&
+           network->frequency_mhz != (network->channel == 14U
+               ? 2484U
+               : (uint16_t)(2407U + 5U * (uint16_t)network->channel))))) ||
         (network->security != NEXUS_WIFI_SECURITY_OPEN &&
          network->security != NEXUS_WIFI_SECURITY_WPA2_PSK) ||
         ops == NULL || ops->send_management == NULL) return false;

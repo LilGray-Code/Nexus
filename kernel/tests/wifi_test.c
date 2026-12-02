@@ -70,6 +70,19 @@ int main(void) {
     assert(wifi_available());
     assert(wifi_band_scan_available());
     assert(wifi_get_state() == NEXUS_WIFI_READY);
+    assert(wifi_get_regulatory_domain() == NEXUS_WIFI_REGDOMAIN_UNKNOWN);
+    struct nexus_wifi_channel channels[NEXUS_WIFI_24GHZ_MAX_CHANNELS];
+    size_t channel_count = 0U;
+    assert(!wifi_get_24ghz_channel_plan(
+        channels, NEXUS_WIFI_24GHZ_MAX_CHANNELS, &channel_count));
+    assert(channel_count == 0U);
+    assert(!wifi_scan_band(NEXUS_WIFI_BAND_2GHZ));
+    assert(!wifi_set_regulatory_domain((enum nexus_wifi_regulatory_domain)-1));
+    assert(wifi_set_regulatory_domain(NEXUS_WIFI_REGDOMAIN_FCC));
+    assert(wifi_get_regulatory_domain() == NEXUS_WIFI_REGDOMAIN_FCC);
+    assert(wifi_get_24ghz_channel_plan(
+        channels, NEXUS_WIFI_24GHZ_MAX_CHANNELS, &channel_count));
+    assert(channel_count == 11U && channels[10].number == 11U);
     assert(wifi_start());
     assert(mock.starts == 1U);
 
@@ -78,6 +91,7 @@ int main(void) {
     assert(mock.band_scans == 1U);
     assert(mock.last_scan_band == NEXUS_WIFI_BAND_2GHZ);
     assert(wifi_get_state() == NEXUS_WIFI_SCANNING);
+    assert(!wifi_set_regulatory_domain(NEXUS_WIFI_REGDOMAIN_ETSI));
     assert(!wifi_scan());
     assert(!wifi_scan_band(NEXUS_WIFI_BAND_UNKNOWN));
     struct nexus_wifi_network two_ghz = {0};
@@ -96,6 +110,12 @@ int main(void) {
     assert(wifi_publish_scan_results(&two_ghz, 1U));
     assert(wifi_get_state() == NEXUS_WIFI_READY);
     assert(wifi_scan_result_count() == 1U);
+    assert(wifi_set_regulatory_domain(NEXUS_WIFI_REGDOMAIN_ETSI));
+    assert(wifi_get_regulatory_domain() == NEXUS_WIFI_REGDOMAIN_ETSI);
+    assert(wifi_scan_result_count() == 0U);
+    assert(wifi_get_24ghz_channel_plan(
+        channels, NEXUS_WIFI_24GHZ_MAX_CHANNELS, &channel_count));
+    assert(channel_count == 13U && channels[12].number == 13U);
 
     assert(wifi_scan_band(NEXUS_WIFI_BAND_5GHZ));
     assert(mock.last_scan_band == NEXUS_WIFI_BAND_5GHZ);
@@ -113,6 +133,7 @@ int main(void) {
     assert(wifi_get_state() == NEXUS_WIFI_FAILED);
     mock.fail_band_scan = false;
 
+    assert(wifi_set_regulatory_domain(NEXUS_WIFI_REGDOMAIN_FCC));
     assert(wifi_scan());
     assert(wifi_get_state() == NEXUS_WIFI_SCANNING);
     assert(!wifi_scan());
@@ -181,7 +202,12 @@ int main(void) {
     invalid.band = NEXUS_WIFI_BAND_2GHZ;
     invalid.frequency_mhz = 2400U;
     assert(!wifi_publish_scan_results(&invalid, 1U));
+    invalid.frequency_mhz = 2467U;
+    invalid.band = NEXUS_WIFI_BAND_2GHZ;
+    invalid.channel = 12U; /* FCC plan does not allow channel 12. */
+    assert(!wifi_publish_scan_results(&invalid, 1U));
     invalid.frequency_mhz = 2437U;
+    invalid.channel = 6U;
     invalid.band = (enum nexus_wifi_band)-1;
     assert(!wifi_publish_scan_results(&invalid, 1U));
     invalid.band = NEXUS_WIFI_BAND_2GHZ;
@@ -191,5 +217,8 @@ int main(void) {
     assert(wifi_get_state() == NEXUS_WIFI_FAILED);
     wifi_poll();
     assert(mock.polls == 1U);
+    assert(wifi_set_regulatory_domain(NEXUS_WIFI_REGDOMAIN_UNKNOWN));
+    assert(!wifi_scan_band(NEXUS_WIFI_BAND_2GHZ));
+    assert(wifi_set_regulatory_domain(NEXUS_WIFI_REGDOMAIN_FCC));
     return 0;
 }

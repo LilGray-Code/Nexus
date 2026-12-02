@@ -475,9 +475,9 @@ void kmain(void) {
     serial_write("NEXUS GDT TSS READY\r\n");
 
     if (nexus_linux_syscall_init()) {
-        serial_write("NEXUS LINUX X86-64 SYSCALL ENTRY READY\\r\\n");
+        serial_write("NEXUS LINUX X86-64 SYSCALL ENTRY READY\r\n");
     } else {
-        serial_write("WARNING: Linux x86-64 SYSCALL entry unavailable\\r\\n");
+        serial_write("WARNING: Linux x86-64 SYSCALL entry unavailable\r\n");
     }
 
     idt_init();
@@ -989,6 +989,9 @@ void kmain(void) {
         halt_forever();
     }
     serial_write("NEXUS USER SLEEP SYSCALL SCHEDULER INTEGRATION READY\r\n");
+    if (nexus_linux_syscall_available()) {
+        serial_write("NEXUS LINUX SYSCALL SMOKE TEST READY\r\n");
+    }
     scheduler_wait();
 #ifdef NEXUS_STORAGE_SELFTEST
     const enum nexus_desktop_process_test_result file_test =

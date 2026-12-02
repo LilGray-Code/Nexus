@@ -385,9 +385,10 @@ static void test_interleaved_vertex_layout_encodes_multiple_attributes(void) {
     assert(stream[vertex_elements_command + 6U] == 12U);
     assert(stream[vertex_elements_command + 7U] == 0U);
     assert(stream[vertex_elements_command + 8U] == 0U);
-    assert(stream[vertex_elements_command + 9U] == 0U);
-    assert(stream[vertex_elements_command + 10U] ==
+    assert(stream[vertex_elements_command + 9U] ==
            NEXUS_VIRGL_FORMAT_R32G32B32A32_FLOAT);
+    assert((stream[vertex_elements_command + 10U] & 0xFFU) ==
+           NEXUS_VIRGL_CMD_BIND_OBJECT);
 
     /* SET_VERTEX_BUFFERS uses the caller's interleaved stride, not 12 bytes. */
     bool stride_seen = false;

@@ -500,7 +500,8 @@ static void test_indexed_interleaved_tgsi_mesh_stream(void) {
     assert(stream[index_unbind + 1U] == 0U);
 
     assert(!nexus_virgl_encode_indexed_triangles_tgsi_layout_rgba32(
-        stream, 768U, 2U, 3U, 4U, 3U, 2U, 0U, 3U, 28U,
+        stream, 768U, 2U, 3U, 4U, 3U, 2U, 0U,
+        (4U * 1024U * 1024U) / 28U, 28U,
         elements, 2U, 16U, 16U, vertex, fragment, rgba, &dwords));
     assert(!nexus_virgl_encode_indexed_triangles_tgsi_layout_rgba32(
         stream, 768U, 2U, 3U, 4U, 4U, 2U, 0U, 2U, 28U,

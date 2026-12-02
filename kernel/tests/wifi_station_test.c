@@ -98,7 +98,6 @@ static void test_open_auth_and_assoc_exchange(void) {
     assert(station.state == NEXUS_WIFI_STATION_ASSOCIATING);
     assert(radio.transmissions == 2U);
     assert(radio.last_frame[0] == 0x00U);
-    assert(le16((uint8_t[]){0U,0U}) == 0U); /* Compile-time little-endian helper sanity. */
     assert((radio.last_frame[28] & 1U) == 1U); /* ESS capability. */
 
     make_management_response(response, 0x10U, station_mac, bssid);

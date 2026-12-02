@@ -215,6 +215,52 @@ static bool copy_sockaddr(uint64_t user_address, uint64_t address_length,
 }
 
 
+int64_t nexus_linux_socket_bind(uint64_t descriptor,
+                                uint64_t user_address,
+                                uint64_t address_length) {
+    size_t description_slot = 0U;
+    if (!resolve_socket(descriptor, NULL, &description_slot))
+        return -LINUX_ENOTSOCK;
+    struct linux_socket_description *description =
+        &descriptions[description_slot];
+    if (description->socket_type != LINUX_SOCK_DGRAM)
+        return -LINUX_EOPNOTSUPP;
+    if (description->bound) return -LINUX_EINVAL;
+
+    struct linux_sockaddr_in address;
+    if (!copy_sockaddr(user_address, address_length, &address))
+        return -LINUX_EFAULT;
+    if (address.family != LINUX_AF_INET)
+        return -LINUX_EAFNOSUPPORT;
+
+    struct nexus_net_info network;
+    if (!net_get_info(&network) || !network.ipv4_configured || !network.link_up)
+        return -LINUX_ENETDOWN;
+
+    uint8_t address_nonzero = 0U;
+    for (size_t i = 0U; i < 4U; ++i) address_nonzero |= address.address[i];
+    if (address_nonzero != 0U) {
+        bool is_local = true;
+        for (size_t i = 0U; i < 4U; ++i) {
+            if (address.address[i] != network.ipv4[i]) is_local = false;
+        }
+        if (!is_local) return -LINUX_EADDRNOTAVAIL;
+    }
+
+    const uint16_t requested_port =
+        (uint16_t)(((uint16_t)address.port_be[0] << 8) |
+                   address.port_be[1]);
+    if (requested_port == 0U)
+        return udp_assign_ephemeral_port(description_slot);
+    if (udp_port_is_used(requested_port, description_slot))
+        return -LINUX_EADDRINUSE;
+
+    description->local_port = requested_port;
+    description->bound = true;
+    return 0;
+}
+
+
 static bool udp_port_is_used(uint16_t port, size_t except_description) {
     for (size_t i = 0U; i < NEXUS_LINUX_SOCKET_MAX; ++i) {
         if (i == except_description || !descriptions[i].used) continue;
@@ -501,6 +547,24 @@ int64_t nexus_linux_socket_writev(uint64_t descriptor, uint64_t user_iov,
     }
     if (total == 0U) return 0;
 
+    size_t description_slot = 0U;
+    if (!resolve_socket(descriptor, NULL, &description_slot))
+        return -LINUX_ENOTSOCK;
+    if (descriptions[description_slot].socket_type == LINUX_SOCK_DGRAM) {
+        if (total > LINUX_UDP_MAX_PAYLOAD) return -LINUX_EMSGSIZE;
+        static uint8_t datagram[LINUX_UDP_MAX_PAYLOAD];
+        uint64_t offset = 0U;
+        for (uint64_t i = 0U; i < iov_count; ++i) {
+            if (entries[i].length == 0U) continue;
+            if (!paging_copy_from_user(datagram + offset,
+                    entries[i].base, (size_t)entries[i].length))
+                return -LINUX_EFAULT;
+            offset += entries[i].length;
+        }
+        return nexus_linux_socket_send(
+            descriptor, (uint64_t)(uintptr_t)datagram, total, 0U);
+    }
+
     uint64_t written = 0U;
     for (uint64_t i = 0U; i < iov_count; ++i) {
         uint64_t offset = 0U;
@@ -529,6 +593,31 @@ int64_t nexus_linux_socket_readv(uint64_t descriptor, uint64_t user_iov,
         total += entries[i].length;
     }
     if (total == 0U) return 0;
+
+    size_t description_slot = 0U;
+    if (!resolve_socket(descriptor, NULL, &description_slot))
+        return -LINUX_ENOTSOCK;
+    if (descriptions[description_slot].socket_type == LINUX_SOCK_DGRAM) {
+        static uint8_t datagram[LINUX_UDP_MAX_PAYLOAD];
+        const size_t capacity = total > sizeof(datagram)
+            ? sizeof(datagram) : (size_t)total;
+        const int64_t amount = nexus_linux_socket_recv(
+            descriptor, (uint64_t)(uintptr_t)datagram, capacity, 0U);
+        if (amount <= 0) return amount;
+        uint64_t offset = 0U;
+        uint64_t remaining = (uint64_t)amount;
+        for (uint64_t i = 0U; i < iov_count && remaining != 0U; ++i) {
+            const size_t copied = entries[i].length < remaining
+                ? (size_t)entries[i].length : (size_t)remaining;
+            if (copied != 0U &&
+                !paging_copy_to_user(entries[i].base, datagram + offset,
+                                     copied))
+                return -LINUX_EFAULT;
+            offset += copied;
+            remaining -= copied;
+        }
+        return amount;
+    }
 
     uint64_t received = 0U;
     for (uint64_t i = 0U; i < iov_count; ++i) {
@@ -728,7 +817,7 @@ int64_t nexus_linux_socket_fcntl(uint64_t descriptor, uint64_t command,
                 (argument & LINUX_FD_CLOEXEC) != 0U;
             return 0;
         case LINUX_F_GETFL:
-            return 0; /* blocking O_RDWR */
+            return 2; /* O_RDWR; sockets are never opened nonblocking here. */
         case LINUX_F_SETFL:
             return argument == 0U ? 0 : -LINUX_EOPNOTSUPP;
         case LINUX_F_DUPFD:
@@ -787,9 +876,13 @@ int64_t nexus_linux_socket_getsockopt(uint64_t descriptor, uint64_t level,
 
     int32_t value = 0;
     switch ((uint32_t)option) {
-        case LINUX_SO_TYPE: value = (int32_t)LINUX_SOCK_STREAM; break;
+        case LINUX_SO_TYPE:
+            value = (int32_t)descriptions[description_slot].socket_type;
+            break;
         case LINUX_SO_ERROR:
-            value = descriptions[description_slot].connected
+            value = (descriptions[description_slot].socket_type ==
+                         LINUX_SOCK_DGRAM ||
+                     descriptions[description_slot].connected)
                 ? 0 : (int32_t)LINUX_ENOTCONN;
             break;
         case LINUX_SO_SNDBUF:

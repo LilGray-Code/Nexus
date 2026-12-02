@@ -107,7 +107,7 @@ static uint8_t desktop_bt_classic_device_count;
 static const char *desktop_bt_status_message =
     "Bluetooth scan results appear here when a USB HCI adapter is available.";
 
-#define DESKTOP_WIFI_VISIBLE_NETWORKS 5U
+#define DESKTOP_WIFI_VISIBLE_NETWORKS 4U
 static size_t desktop_wifi_selected_network;
 static bool desktop_wifi_network_selected;
 static char desktop_wifi_passphrase[NEXUS_WIFI_PASSPHRASE_MAX + 1U];
@@ -3457,22 +3457,22 @@ static void draw_shell(void) {
             desktop_settings_draw_button(text_x + 145U, content_y + 190U,
                 104U, 32U, wifi_available() ? "SCAN ALL" : "NO RADIO",
                 wifi_available());
-            graphics_draw_text(text_x, content_y + 230U,
-                "REGULATORY REGION - SELECT BEFORE 2.4 GHZ SCANNING",
+            graphics_draw_text(text_x, content_y + 228U,
+                "REGULATORY REGION",
                 1U, 171U, 191U, 211U);
             const enum nexus_wifi_regulatory_domain wifi_region =
                 wifi_get_regulatory_domain();
-            desktop_settings_draw_button(text_x, content_y + 225U,
-                84U, 27U, "US / FCC",
+            desktop_settings_draw_button(text_x, content_y + 238U,
+                84U, 24U, "US / FCC",
                 wifi_region == NEXUS_WIFI_REGDOMAIN_FCC);
-            desktop_settings_draw_button(text_x + 91U, content_y + 225U,
-                84U, 27U, "EU / ETSI",
+            desktop_settings_draw_button(text_x + 91U, content_y + 238U,
+                84U, 24U, "EU / ETSI",
                 wifi_region == NEXUS_WIFI_REGDOMAIN_ETSI);
-            desktop_settings_draw_button(text_x + 182U, content_y + 225U,
-                84U, 27U, "JAPAN",
+            desktop_settings_draw_button(text_x + 182U, content_y + 238U,
+                84U, 24U, "JAPAN",
                 wifi_region == NEXUS_WIFI_REGDOMAIN_JAPAN);
             if (wifi_scan_result_count() == 0U) {
-                graphics_draw_text(text_x, content_y + 260U,
+                graphics_draw_text(text_x, content_y + 266U,
                     "NO WI-FI SCAN RESULTS YET.",
                     1U, 171U, 191U, 211U);
                 desktop_wifi_network_selected = false;
@@ -3492,17 +3492,17 @@ static void draw_shell(void) {
                     if (desktop_wifi_network_selected &&
                         i == desktop_wifi_selected_network) {
                         graphics_fill_rect(text_x - 4U,
-                            content_y + 256U + i * 20U, 494U, 19U,
+                            content_y + 262U + i * 20U, 494U, 19U,
                             34U, 78U, 105U);
                     }
                     desktop_wifi_format_scan_result(&result, result_line);
-                    graphics_draw_text(text_x, content_y + 260U + i * 20U,
+                    graphics_draw_text(text_x, content_y + 266U + i * 20U,
                         result_line, 1U, 225U, 235U, 245U);
                 }
                 if (wifi_scan_result_count() > visible_results) {
                     format_labeled_u64("MORE NETWORKS: ",
                         wifi_scan_result_count() - visible_results, line);
-                    graphics_draw_text(text_x + 310U, content_y + 260U,
+                    graphics_draw_text(text_x + 310U, content_y + 266U,
                         line, 1U, 171U, 191U, 211U);
                 }
             }
@@ -3524,7 +3524,11 @@ static void draw_shell(void) {
                 masked_password[0] != '\0' ? masked_password : "TYPE PASSWORD",
                 1U, 225U, 235U, 245U);
             desktop_settings_draw_button(text_x + 354U, content_y + 352U,
-                132U, 27U, "CONNECT", desktop_wifi_network_selected);
+                132U, 27U,
+                wifi_get_state() == NEXUS_WIFI_CONNECTED
+                    ? "DISCONNECT" : "CONNECT",
+                desktop_wifi_network_selected ||
+                    wifi_get_state() == NEXUS_WIFI_CONNECTED);
             graphics_draw_text(text_x, content_y + 392U,
                 desktop_wifi_status_message, 1U, 108U, 216U, 229U);
             graphics_draw_text(text_x, content_y + 415U,
@@ -7900,8 +7904,8 @@ void desktop_handle_input(const struct nexus_input_event *event) {
                     desktop_wifi_status_message = wifi_scan()
                         ? "Scanning available Wi-Fi bands."
                         : "The Wi-Fi scan could not be started.";
-                } else if (py >= content_y + 225U &&
-                           py < content_y + 252U &&
+                } else if (py >= content_y + 238U &&
+                           py < content_y + 262U &&
                            px >= sx && px < sx + 266U) {
                     enum nexus_wifi_regulatory_domain selected_domain =
                         NEXUS_WIFI_REGDOMAIN_UNKNOWN;
@@ -7912,22 +7916,25 @@ void desktop_handle_input(const struct nexus_input_event *event) {
                     else if (px >= sx + 182U && px < sx + 266U)
                         selected_domain = NEXUS_WIFI_REGDOMAIN_JAPAN;
                     if (selected_domain != NEXUS_WIFI_REGDOMAIN_UNKNOWN) {
-                        desktop_wifi_network_selected = false;
-                        desktop_wifi_clear_passphrase();
-                        desktop_wifi_status_message =
-                            wifi_set_regulatory_domain(selected_domain)
-                                ? "Regulatory region set. Run a new scan."
-                                : "Disconnect from Wi-Fi before changing its region.";
+                        if (wifi_set_regulatory_domain(selected_domain)) {
+                            desktop_wifi_network_selected = false;
+                            desktop_wifi_clear_passphrase();
+                            desktop_wifi_status_message =
+                                "Regulatory region set. Run a new scan.";
+                        } else {
+                            desktop_wifi_status_message =
+                                "Disconnect from Wi-Fi before changing its region.";
+                        }
                     }
-                } else if (py >= content_y + 256U &&
-                           py < content_y + 256U +
+                } else if (py >= content_y + 262U &&
+                           py < content_y + 262U +
                                (uint64_t)(wifi_scan_result_count() <
                                    DESKTOP_WIFI_VISIBLE_NETWORKS
                                    ? wifi_scan_result_count()
                                    : DESKTOP_WIFI_VISIBLE_NETWORKS) * 20U &&
                            px >= sx && px < sx + 494U) {
                     desktop_wifi_selected_network =
-                        (size_t)((py - (content_y + 256U)) / 20U);
+                        (size_t)((py - (content_y + 262U)) / 20U);
                     desktop_wifi_network_selected =
                         desktop_wifi_selected_network < wifi_scan_result_count();
                     desktop_wifi_clear_passphrase();
@@ -7940,6 +7947,13 @@ void desktop_handle_input(const struct nexus_input_event *event) {
                     desktop_wifi_password_focus = true;
                     desktop_wifi_status_message =
                         "Password entry is active; press Enter to connect.";
+                } else if (py >= content_y + 352U &&
+                    py < content_y + 379U &&
+                    px >= sx + 354U && px < sx + 486U &&
+                    wifi_get_state() == NEXUS_WIFI_CONNECTED) {
+                    wifi_disconnect();
+                    desktop_wifi_clear_passphrase();
+                    desktop_wifi_status_message = "Wi-Fi disconnected.";
                 } else if (desktop_wifi_network_selected &&
                     py >= content_y + 352U && py < content_y + 379U &&
                     px >= sx + 354U && px < sx + 486U) {

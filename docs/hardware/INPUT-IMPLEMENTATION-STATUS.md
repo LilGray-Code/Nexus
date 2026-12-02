@@ -1,12 +1,12 @@
 # Keyboard and Mouse Implementation Status
 
 **Branch:** `nexus-original-kernel-roadmap`  
-**Scope:** USB input transport, hubs, composite HID, Bluetooth, legacy host controllers, hot-plug/resume, installer/desktop testing.  
-**Status date:** 2026-12-01
+**Scope:** USB input transport, hubs, composite HID, gamepads, Bluetooth, legacy host controllers, hot-plug/resume, installer/desktop testing.  
+**Status date:** 2026-12-02
 
 This is an implementation ledger, not a hardware compatibility claim. A parser unit test does not prove that a USB device works through the complete controller, installer, and desktop path. Physical hardware results must be recorded separately.
 
-## Current implementation snapshot — December 1, 2026
+## Current implementation snapshot — December 2, 2026
 
 The current source tree and kernel build include the expanded xHCI USB input
 and Bluetooth code. This snapshot supersedes earlier chronological notes later
@@ -27,11 +27,22 @@ in this file; those notes are retained as the implementation history.
   16-bit pointer/wheel data, horizontal AC Pan scrolling, and up to 32 standard
   button usages. Resolution Multiplier and proprietary gaming extensions are
   not implemented.
+- **USB gamepads:** the xHCI path parses standard HID joystick/gamepad
+  collections with up to eight input Report IDs. Stick axes, button usages and
+  hat/D-pad values from separate reports merge into one persistent snapshot;
+  malformed/unknown reports are rejected without partially changing state.
+  The native app queue receives full snapshots and explicit disconnect events.
+- **Bluetooth gamepads:** BLE HOGP now reuses the same multi-report gamepad
+  parser, matches notifications to GATT Report Reference handles, merges
+  updates across report IDs, and forwards snapshots/disconnect events through
+  the shared gamepad queue. Reports remain behind the existing encrypted-link
+  gate. Classic BR/EDR gamepad HIDP and proprietary XInput are not implemented.
 - **Bluetooth:** the integrated USB HCI path supports LE scan/connect,
-  BLE GATT/HOGP notifications, encrypted HID input, Classic BR/EDR HIDP, and
-  Numeric Comparison approval for compatible peers. Just Works may be used
-  only for peers that do not request MITM and is unauthenticated. Passkey/OOB,
-  persistent bonds and IRKs, RPA resolution, and saved keys are absent.
+  BLE GATT/HOGP keyboard, mouse and standard gamepad notifications, encrypted
+  HID input, Classic BR/EDR keyboard/mouse HIDP, and Numeric Comparison
+  approval for compatible peers. Just Works may be used only for peers that do
+  not request MITM and is unauthenticated. Passkey/OOB, persistent bonds and
+  IRKs, RPA resolution, and saved keys are absent.
   Generic UART HCI transport is built and host-tested but is not automatically
   selected or started by platform discovery.
 - **Older host controllers:** EHCI controller reset/handoff and high-speed
@@ -64,8 +75,8 @@ boundaries above.
 
 - Root-port count is not the same as the number of input-device slots. Keyboard, mouse, and gamepad storage remains explicitly bounded.
 - USB hub interrupt-IN endpoint scheduling and bitmap dispatch are connected to xHCI; one initial GET_STATUS sweep handles devices already attached, and endpoint setup/transfer failures fall back to GET_STATUS polling. Full SuperSpeed companion-topology/endpoint-companion coverage and physical hub validation remain. Do not claim every USB3 topology works.
-- Composite HID supports a primary endpoint, one companion and bounded additional boot/generic keyboard/mouse endpoints on the same USB slot, up to the 16-interface descriptor-discovery limit. Each active endpoint has independent report state, DMA buffer, transfer ring and completion dispatch. Unsupported sibling gamepad/vendor HID interfaces are skipped; this is not arbitrary composite-class support.
-- Multi-report-ID support is for bounded generic keyboard/mouse reports. Generic relative X/Y movement, vertical wheel and Consumer AC Pan horizontal scroll preserve signed 16-bit values end to end. Generic mouse button collections retain a 32-bit bitmap for up to 32 standard button usages. Unsupported report layouts must fail closed and must not be misclassified as boot-protocol devices.
+- Composite HID supports a primary endpoint, one companion and bounded additional boot/generic keyboard/mouse endpoints on the same USB slot, up to the 16-interface descriptor-discovery limit. Each active endpoint has independent report state, DMA buffer, transfer ring and completion dispatch. Gamepad interfaces can be used when selected as the active generic HID interface, but are not yet configured as arbitrary additional siblings on a keyboard/mouse composite receiver; vendor-specific HID remains unsupported.
+- Generic keyboard/mouse reports support bounded multi-report IDs. Gamepad descriptors use a separate bounded parser for up to eight report IDs and merge axes indexed by Generic Desktop X..X+7, button usages 1..32, and an optional hat into one event snapshot. BLE HOGP adds the report ID from each characteristic's Report Reference handle before using the same parser; only standard HID GamePad/Joystick usages are recognized. Generic relative X/Y movement, vertical wheel and Consumer AC Pan horizontal scroll preserve signed 16-bit values end to end. Unsupported report layouts must fail closed and must not be misclassified as boot-protocol devices.
 - HCI framing and link-event decoding do not establish Bluetooth HID support. A controller is not "connected" to the input stack until a complete authenticated HIDP/HOGP path delivers reports.
 - EHCI work now includes a host-tested, DMA32-bounded qTD and QH descriptor construction layer, capability/legacy-register validation and root-port status decoding. This is schedule/transfer infrastructure only: there is no EHCI MMIO controller lifecycle, PCI BIOS-ownership handoff, async/periodic schedule activation, control/bulk/interrupt submission, enumeration, or EHCI input path. Keep EHCI marked unavailable until those pieces are implemented and exercised.
 - EHCI has a controller-core bring-up path (PCI legacy ownership, halt/reset, DMA32 asynchronous reclamation head, RUN/ASE verification and polled root-port connection detection). It now also supports bounded high-speed endpoint-zero control transfers using chained SETUP/DATA/STATUS qTDs and an IAA-verified asynchronous unlink. Bulk/periodic interrupt scheduling, root-port reset/address/configuration enumeration, companion routing and HID event delivery remain unfinished, so EHCI is not yet advertised as an operational input driver.
@@ -80,6 +91,8 @@ The workflow compiles host-side tests for:
 - composite HID interface discovery and companion keyboard/mouse selection;
 - multiple HID report IDs;
 - HCI framing, command bring-up, USB endpoint discovery, L2CAP/HIDP/HOGP, and BLE GATT discovery/request builders;
+- standard USB HID gamepad multi-report parsing and cross-report state merging;
+- BLE HOGP gamepad notifications associated with Report Reference handles, including multi-report state merging;
 - PCI host-controller classification;
 - existing boot-protocol and generic HID keyboard/mouse decoders.
 

@@ -31,6 +31,10 @@ int64_t usermode_sys_gamepad_poll(uint64_t user_event);
 int64_t usermode_sys_audio_write(uint64_t user_samples,
                                  uint64_t sample_frames);
 int64_t usermode_sys_cpu_info(uint64_t user_info);
+int64_t usermode_sys_render_device_query(uint64_t user_info);
+int64_t usermode_sys_render_resource_create(uint64_t user_request);
+int64_t usermode_sys_render_resource_destroy(uint64_t resource_id);
+int64_t usermode_sys_render_resource_clear(uint64_t user_request);
 
 extern volatile uint64_t usermode_exit_status;
 extern volatile bool usermode_exit_seen;

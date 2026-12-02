@@ -13,15 +13,16 @@ and Bluetooth code. This snapshot supersedes earlier chronological notes later
 in this file; those notes are retained as the implementation history.
 
 - **Direct USB/PS/2 input:** xHCI and PS/2 events use the common input queue.
-  The release workflow exercises direct-attached USB keyboard and mouse events
-  and a single-tier USB 2 hub topology through both installer and installed
-  desktop, including hot-unplug/reconnect checks. The hub scenario is configured
-  in CI but is not considered passing until its workflow run succeeds.
+  The distributable-ISO workflow run 46998240563 has passed direct USB keyboard
+  and mouse integration, USB 2 hub keyboard and mouse integration, and PS/2
+  keyboard and mouse integration in both the installer and installed desktop.
+  USB tests include hot-unplug/reconnect. This is QEMU evidence, not physical
+  motherboard or peripheral certification.
 - **Hubs:** xHCI recursively enumerates USB 2 and SuperSpeed hubs, schedules
   hub interrupt-IN notifications where available, and retains bounded
-  GET_STATUS polling as a fallback. CI now runs a single-tier USB 2 hub input
-  scenario in the installer and installed desktop. Multi-tier hub, SuperSpeed
-  companion/topology, and physical hub tests remain required.
+  GET_STATUS polling as a fallback. A single-tier USB 2 hub input scenario has
+  passed in the installer and installed desktop under QEMU. Multi-tier hub,
+  SuperSpeed companion/topology, and physical hub tests remain required.
 - **Composite HID:** multiple standard keyboard/mouse interfaces can be
   configured on one xHCI slot, bounded to 16 discovered interfaces with
   per-endpoint state. This does not provide arbitrary USB composite-class or
@@ -53,12 +54,12 @@ in this file; those notes are retained as the implementation history.
 - **Older host controllers:** EHCI controller reset/handoff and high-speed
   endpoint-zero control transfer foundations exist, but EHCI does not yet
   enumerate devices or deliver HID reports. OHCI/UHCI are identification-only.
-- **Release evidence:** host protocol tests plus direct-device and single-tier
-  USB 2 hub QEMU input scenarios are configured in the original-kernel and
-  distributable-ISO workflows. The newly added hub scenario is not considered
-  passing until GitHub records a successful run. No physical motherboard, USB
-  receiver, hub, Bluetooth adapter, or radio validation is recorded in this
-  branch.
+- **Release evidence:** host protocol tests and QEMU direct USB, USB 2 hub, and
+  PS/2 input scenarios have passed in workflow run 46998240563 for both the
+  installer and installed desktop. The overall ISO workflow is still running
+  its installed-disk and firmware boot checks; those checks must pass before
+  the workflow is a completed release. No physical motherboard, USB receiver,
+  hub, Bluetooth adapter, or radio validation is recorded in this branch.
 
 No row below means universal keyboard, mouse, hub, Bluetooth, or motherboard
 compatibility. Support remains restricted to the tested feature and transport
@@ -75,7 +76,7 @@ boundaries above.
 | 4 | Bluetooth | USB xHCI HCI transport; BLE legacy/extended advertising and connection; bounded HOGP ATT discovery, Report Map/CCCD subscription and keyboard/mouse input; LE Secure Connections P-256/DHKey f4/f5/f6/g2 with DisplayYesNo Numeric Comparison and explicit six-digit desktop approval for compatible MITM peers; Classic BR/EDR Inquiry/connection and encrypted HIDP; DisplayYesNo SSP Numeric Comparison for peer MITM requests with authenticated P-192/P-256 link-key enforcement, and Just Works only when peer does not request MITM. | Passkey entry, OOB, bonding and persistent bond/IRK storage are not implemented. Classic/LE Numeric Comparison is only supported when both sides have compatible IO capability and the user confirms the same displayed code. Non-MITM Just Works remains unauthenticated. Session keys are volatile. RPA resolution, physical radio validation, platform-selected UART startup and complete EHCI/OHCI/UHCI input drivers remain incomplete. |
 | 5 | Older USB host controllers | PCI identification for UHCI/OHCI/EHCI/xHCI; xHCI remains the only advertised input driver. EHCI now performs BIOS ownership handoff, halt/reset, DMA32 async schedule startup, polled root-port connection monitoring and bounded high-speed EP0 SETUP/DATA/STATUS qTD transfers with IAA-safe unlink. | EHCI root-port reset/address/configuration enumeration, hub/companion TT routing, periodic interrupt scheduling, and HID keyboard/mouse delivery are still absent; UHCI/OHCI remain PCI recognition only. EHCI must not be treated as a working mouse/keyboard driver yet. |
 | 6 | Hot-plug/recovery/resume | xHCI root ports and hub-child ports are monitored; child trees detach recursively. The xHCI poll watchdog checks RUN/HALTED/CNR after wake and invokes a full halt/cleanup/DMA-ring+DCBAA+scratchpad rebuild/restart/root-port rescan when controller state is lost. It retains DMA memory if halt cannot be proven. | Wire recovery into real ACPI S3/platform wake notifications; restore firmware ownership and reinitialize after D3/cold power transitions; rebuild and re-enumerate nested hubs; test actual suspend/resume and cold power transitions on physical hardware. |
-| 7 | Installer and desktop validation | The QEMU input script verifies USB keyboard make/break, USB mouse movement/clicks, and keyboard/mouse hot-unplug/replug recovery. The distributable-ISO workflow is configured to run direct and single-tier USB 2 hub topologies in the live installer and installed desktop. | CI execution must pass; multi-tier/SuperSpeed hub, composite/Bluetooth/legacy-controller virtual-device coverage where supported, and physical motherboard, front-panel, USB-C, receiver, and Bluetooth test results remain. |
+| 7 | Installer and desktop validation | The QEMU input script verifies USB keyboard make/break, USB mouse movement/clicks, USB hot-unplug/replug recovery, and PS/2 keyboard/mouse events in the live installer and installed desktop. Direct USB, single-tier USB 2 hub, and PS/2 scenarios passed in workflow run 46998240563. | Complete release boot checks; multi-tier/SuperSpeed hub, composite/Bluetooth/legacy-controller virtual-device coverage where supported, and physical motherboard, front-panel, USB-C, receiver, and Bluetooth test results remain. |
 
 ## Important implementation details
 
@@ -102,7 +103,7 @@ The workflow compiles host-side tests for:
 - PCI host-controller classification;
 - existing boot-protocol and generic HID keyboard/mouse decoders.
 
-The QEMU end-to-end workflow is configured to check direct-attached USB keyboard/mouse input and the same devices behind a single-tier USB 2 hub, including disconnect/reconnect, in both the live installer and installed desktop. The hub scenario was added to the distributable-ISO workflow and remains unverified until that workflow run passes. Multi-tier/SuperSpeed hub topology still needs separate coverage. Composite runtime currently has descriptor/companion-selection host tests; it has not yet been exercised with a real composite receiver or a faithful QEMU composite device. A successful CI result is still not a substitute for physical testing on different motherboard chipsets, rear and front-panel ports, USB-C ports, powered/unpowered hubs, 2.4 GHz receivers, Bluetooth adapters, and legacy ports.
+The QEMU end-to-end workflow has passed direct-attached USB keyboard/mouse input, the same devices behind a single-tier USB 2 hub, and PS/2 keyboard/mouse input in both the live installer and installed desktop (workflow run 46998240563). USB scenarios include disconnect/reconnect. Multi-tier/SuperSpeed hub topology still needs separate coverage. Composite runtime currently has descriptor/companion-selection host tests; it has not yet been exercised with a real composite receiver or a faithful QEMU composite device. A successful CI result is still not a substitute for physical testing on different motherboard chipsets, rear and front-panel ports, USB-C ports, powered/unpowered hubs, 2.4 GHz receivers, Bluetooth adapters, and legacy ports.
 
 ## Physical validation
 

@@ -223,22 +223,48 @@ static bool append_triangle_pipeline_cleanup(uint32_t *stream,
     return true;
 }
 
-bool nexus_virgl_encode_triangles_tgsi_rgba32(
+static uint32_t vertex_format_size_bytes(uint32_t format) {
+    switch (format) {
+        case NEXUS_VIRGL_FORMAT_R32_FLOAT: return 4U;
+        case NEXUS_VIRGL_FORMAT_R32G32_FLOAT: return 8U;
+        case NEXUS_VIRGL_FORMAT_R32G32B32_FLOAT: return 12U;
+        case NEXUS_VIRGL_FORMAT_R32G32B32A32_FLOAT: return 16U;
+        default: return 0U;
+    }
+}
+
+bool nexus_virgl_encode_triangles_tgsi_layout_rgba32(
     uint32_t *stream, size_t capacity,
     uint32_t target_resource_id, uint32_t vertex_resource_id,
-    uint32_t vertex_count, uint32_t width, uint32_t height,
+    uint32_t vertex_count, uint32_t vertex_stride,
+    const struct nexus_virgl_vertex_element *elements,
+    uint32_t element_count, uint32_t width, uint32_t height,
     const char *vertex_shader, const char *fragment_shader,
     const uint32_t rgba[4], size_t *stream_dwords) {
     if (stream == NULL || rgba == NULL || stream_dwords == NULL ||
+        elements == NULL || element_count == 0U ||
+        element_count > NEXUS_VIRGL_MAX_VERTEX_ELEMENTS ||
         target_resource_id == 0U || vertex_resource_id == 0U ||
         target_resource_id == vertex_resource_id ||
         vertex_count < 3U || (vertex_count % 3U) != 0U ||
-        vertex_count > (4U * 1024U * 1024U) / 12U ||
+        vertex_stride == 0U || vertex_stride > (4U * 1024U * 1024U) ||
+        vertex_count > (4U * 1024U * 1024U) / vertex_stride ||
         width == 0U || height == 0U ||
         width > 16384U || height > 16384U ||
-        !tgsi_has_prefix(vertex_shader, "VERT\n") ||
-        !tgsi_has_prefix(fragment_shader, "FRAG\n") ||
+        !tgsi_has_prefix(vertex_shader, "VERT\\n") ||
+        !tgsi_has_prefix(fragment_shader, "FRAG\\n") ||
         !rgba32_is_finite(rgba)) return false;
+
+    for (uint32_t i = 0U; i < element_count; ++i) {
+        const struct nexus_virgl_vertex_element *element = &elements[i];
+        const uint32_t format_size =
+            vertex_format_size_bytes(element->src_format);
+        if (format_size == 0U || element->vertex_buffer_index != 0U ||
+            element->instance_divisor != 0U ||
+            element->src_offset > vertex_stride ||
+            format_size > vertex_stride - element->src_offset)
+            return false;
+    }
 
     size_t cursor = 0U;
 
@@ -277,16 +303,27 @@ bool nexus_virgl_encode_triangles_tgsi_rgba32(
         !append_dword(stream, capacity, &cursor, 0U))
         return false;
 
-    /* One float3 vertex element at offset zero. */
+    /*
+     * Bind caller-described interleaved attributes to one vertex-buffer slot.
+     * Each element carries offset, divisor, buffer index and PIPE_FORMAT.
+     */
+    const uint32_t element_payload_dwords = 1U + element_count * 4U;
     if (!append_dword(stream, capacity, &cursor,
-            command_header(1U, NEXUS_VIRGL_OBJECT_VERTEX_ELEMENTS, 5U)) ||
-        !append_dword(stream, capacity, &cursor, 13U) ||
-        !append_dword(stream, capacity, &cursor, 0U) ||
-        !append_dword(stream, capacity, &cursor, 0U) ||
-        !append_dword(stream, capacity, &cursor, 0U) ||
-        !append_dword(stream, capacity, &cursor,
-                      NEXUS_VIRGL_FORMAT_R32G32B32_FLOAT) ||
-        !append_bind_object(stream, capacity, &cursor,
+            command_header(1U, NEXUS_VIRGL_OBJECT_VERTEX_ELEMENTS,
+                           (uint16_t)element_payload_dwords)) ||
+        !append_dword(stream, capacity, &cursor, 13U))
+        return false;
+    for (uint32_t i = 0U; i < element_count; ++i) {
+        const struct nexus_virgl_vertex_element *element = &elements[i];
+        if (!append_dword(stream, capacity, &cursor, element->src_offset) ||
+            !append_dword(stream, capacity, &cursor,
+                          element->instance_divisor) ||
+            !append_dword(stream, capacity, &cursor,
+                          element->vertex_buffer_index) ||
+            !append_dword(stream, capacity, &cursor, element->src_format))
+            return false;
+    }
+    if (!append_bind_object(stream, capacity, &cursor,
                             NEXUS_VIRGL_OBJECT_VERTEX_ELEMENTS, 13U))
         return false;
 
@@ -352,7 +389,7 @@ bool nexus_virgl_encode_triangles_tgsi_rgba32(
         !append_dword(stream, capacity, &cursor,
             command_header(NEXUS_VIRGL_CMD_SET_VERTEX_BUFFERS, 0U, 3U)) ||
         !append_dword(stream, capacity, &cursor,
-                      12U) ||
+                      vertex_stride) ||
         !append_dword(stream, capacity, &cursor, 0U) ||
         !append_dword(stream, capacity, &cursor, vertex_resource_id) ||
         !append_dword(stream, capacity, &cursor,
@@ -382,6 +419,25 @@ bool nexus_virgl_encode_triangles_tgsi_rgba32(
 
     *stream_dwords = cursor;
     return true;
+}
+
+bool nexus_virgl_encode_triangles_tgsi_rgba32(
+    uint32_t *stream, size_t capacity,
+    uint32_t target_resource_id, uint32_t vertex_resource_id,
+    uint32_t vertex_count, uint32_t width, uint32_t height,
+    const char *vertex_shader, const char *fragment_shader,
+    const uint32_t rgba[4], size_t *stream_dwords) {
+    const struct nexus_virgl_vertex_element position = {
+        .src_offset = 0U,
+        .instance_divisor = 0U,
+        .vertex_buffer_index = 0U,
+        .src_format = NEXUS_VIRGL_FORMAT_R32G32B32_FLOAT
+    };
+    return nexus_virgl_encode_triangles_tgsi_layout_rgba32(
+        stream, capacity, target_resource_id, vertex_resource_id,
+        vertex_count, NEXUS_VIRGL_TRIANGLE_VERTEX_BYTES,
+        &position, 1U, width, height, vertex_shader, fragment_shader,
+        rgba, stream_dwords);
 }
 
 bool nexus_virgl_encode_triangles_rgba32(

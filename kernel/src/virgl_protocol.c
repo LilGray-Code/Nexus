@@ -151,11 +151,12 @@ static bool append_bind_object(uint32_t *stream, size_t capacity,
            append_dword(stream, capacity, cursor, handle);
 }
 
-bool nexus_virgl_encode_triangle_red(
+bool nexus_virgl_encode_triangle_rgba32(
     uint32_t *stream, size_t capacity,
     uint32_t target_resource_id, uint32_t vertex_resource_id,
-    uint32_t width, uint32_t height, size_t *stream_dwords) {
-    if (stream == NULL || stream_dwords == NULL ||
+    uint32_t width, uint32_t height, const uint32_t rgba[4],
+    size_t *stream_dwords) {
+    if (stream == NULL || rgba == NULL || stream_dwords == NULL ||
         target_resource_id == 0U || vertex_resource_id == 0U ||
         target_resource_id == vertex_resource_id ||
         width == 0U || height == 0U ||
@@ -170,9 +171,9 @@ bool nexus_virgl_encode_triangle_red(
         "END\n";
     const char *fragment_shader =
         "FRAG\n"
+        "DCL CONST[0]\n"
         "DCL OUT[0], COLOR\n"
-        "IMM[0] FLT32 { 1.0, 0.0, 0.0, 1.0 }\n"
-        "MOV OUT[0], IMM[0]\n"
+        "MOV OUT[0], CONST[0]\n"
         "END\n";
 
     /* Create and bind a passthrough vertex shader and constant-red pixel shader. */
@@ -182,6 +183,21 @@ bool nexus_virgl_encode_triangle_red(
         !append_shader_text(stream, capacity, &cursor, 12U, 1U,
                             fragment_shader) ||
         !append_bind_shader(stream, capacity, &cursor, 12U, 1U))
+        return false;
+
+    /*
+     * Set one fragment constant buffer containing the binary32 RGBA value.
+     * This keeps color data out of the shader text and lets callers choose
+     * any finite color without rebuilding the shader string.
+     */
+    if (!append_dword(stream, capacity, &cursor,
+            command_header(NEXUS_VIRGL_CMD_SET_CONSTANT_BUFFER, 0U, 6U)) ||
+        !append_dword(stream, capacity, &cursor, 1U) ||
+        !append_dword(stream, capacity, &cursor, 0U) ||
+        !append_dword(stream, capacity, &cursor, rgba[0]) ||
+        !append_dword(stream, capacity, &cursor, rgba[1]) ||
+        !append_dword(stream, capacity, &cursor, rgba[2]) ||
+        !append_dword(stream, capacity, &cursor, rgba[3]))
         return false;
 
     /* Surface object over the target texture. */
@@ -292,6 +308,18 @@ bool nexus_virgl_encode_triangle_red(
 
     *stream_dwords = cursor;
     return true;
+}
+
+bool nexus_virgl_encode_triangle_red(
+    uint32_t *stream, size_t capacity,
+    uint32_t target_resource_id, uint32_t vertex_resource_id,
+    uint32_t width, uint32_t height, size_t *stream_dwords) {
+    static const uint32_t opaque_red[4] = {
+        0x3F800000U, 0U, 0U, 0x3F800000U
+    };
+    return nexus_virgl_encode_triangle_rgba32(
+        stream, capacity, target_resource_id, vertex_resource_id,
+        width, height, opaque_red, stream_dwords);
 }
 
 bool nexus_virgl_convert_bgra8_to_rgba8(

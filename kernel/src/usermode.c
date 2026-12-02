@@ -632,6 +632,30 @@ int64_t usermode_sys_audio_mix_write(uint64_t user_streams,
     return accepted != 0U ? (int64_t)accepted : -NEXUS_EAGAIN;
 }
 
+int64_t usermode_sys_audio_set_gain(uint64_t left_q15,
+                                          uint64_t right_q15) {
+    if (left_q15 > NEXUS_AUDIO_GAIN_Q15_ONE ||
+        right_q15 > NEXUS_AUDIO_GAIN_Q15_ONE)
+        return -NEXUS_EINVAL;
+    audio_mix_syscall_lock_acquire();
+    const uint32_t stream_id = audio_stream_for_current_process();
+    const bool updated = stream_id != 0U &&
+        nexus_audio_stream_set_gain(stream_id, (uint16_t)left_q15,
+                                    (uint16_t)right_q15);
+    audio_mix_syscall_lock_release();
+    return updated ? 0 : -NEXUS_ENODEV;
+}
+
+int64_t usermode_sys_audio_set_paused(uint64_t paused) {
+    if (paused > 1U) return -NEXUS_EINVAL;
+    audio_mix_syscall_lock_acquire();
+    const uint32_t stream_id = audio_stream_for_current_process();
+    const bool updated = stream_id != 0U &&
+        nexus_audio_stream_set_paused(stream_id, paused != 0U);
+    audio_mix_syscall_lock_release();
+    return updated ? 0 : -NEXUS_ENODEV;
+}
+
 int64_t usermode_sys_gamepad_poll(uint64_t user_event) {
     if (!paging_user_range_writable(
             user_event, sizeof(struct nexus_app_gamepad_event)))

@@ -14,6 +14,14 @@ The browser's HTTPS reader does not treat a short idle interval as end-of-respon
 
 The current browser remains text-oriented: it does not implement CSS layout, JavaScript, cookies, tabs, or a modern DOM engine. The Wi-Fi state manager and 802.11 parser do not make arbitrary wireless chipsets usable; no general physical Wi-Fi driver matrix is yet established.
 
+### 2.4 GHz Wi-Fi implementation status
+
+The 802.11 beacon/probe-response parser identifies 2.4 GHz channels 1-14 and derives the corresponding center frequency. A separate conservative channel planner accepts an explicit regulatory domain: FCC exposes channels 1-11, ETSI 1-13, and Japan 1-14. Channel 14 is marked legacy-802.11b-only. An unknown domain fails closed; the planner does not guess a country from the machine locale or network name. Radio drivers must still enforce the actual regulatory domain, permitted bandwidth, power limits and hardware capabilities before transmitting.
+
+The Wi-Fi manager now accepts a band-scoped scan request for 2.4 or 5 GHz when the registered driver supplies the optional band-scan callback. It rejects results that do not match the requested band. Network Settings exposes a 2.4 GHz scan action and displays up to two discovered network records (SSID, channel, signal and advertised security) when a compatible driver is present.
+
+**This is not yet live 2.4 GHz connectivity.** The current tree has no bound Wi-Fi chipset driver or radio firmware, so no physical scan, authentication, association, DHCP-over-Wi-Fi or wireless internet session is available. The WPA2 supplicant/CCMP components are isolated protocol engines and are not wired to a functioning radio. WPA3-SAE supplicant/association, radio calibration, firmware loading, power management and physical adapter validation remain outstanding. The desktop scan controls stay unavailable until a driver advertises the required capability.
+
 Do not describe Nexus as Windows/Chrome-equivalent or claim all Wi-Fi hardware works. HTTPS support must still pass the release build, emulator, and physical hardware acceptance tests.
 
 ## Layered architecture

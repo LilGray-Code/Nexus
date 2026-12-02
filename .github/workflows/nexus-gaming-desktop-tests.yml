@@ -28,6 +28,11 @@ on:
     paths:
       - "kernel/src/gaming*"
       - "kernel/src/game_library*"
+      - "kernel/src/gpu.*"
+      - "kernel/src/virtio_gpu.*"
+      - "kernel/src/virgl_protocol.*"
+      - "kernel/tests/gpu_test.c"
+      - "kernel/tests/virgl_protocol_test.c"
       - "kernel/src/desktop.c"
       - "kernel/Makefile"
       - "kernel/tests/gaming*"
@@ -45,6 +50,14 @@ jobs:
     steps:
       - name: Check out Nexus
         uses: actions/checkout@v4
+
+      - name: Test GPU discovery, truthful acceleration state, and readback status
+        run: |
+          set -euo pipefail
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/gpu.c kernel/tests/gpu_test.c \
+            -o /tmp/nexus-gpu-test
+          /tmp/nexus-gpu-test
 
       - name: Test actual capability discovery and compatibility policy
         run: |

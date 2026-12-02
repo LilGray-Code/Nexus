@@ -986,6 +986,58 @@ int64_t usermode_sys_frame_present(void) {
     return 0;
 }
 
+int64_t usermode_sys_game_perf_query(uint64_t user_telemetry) {
+    struct nexus_app_game_telemetry request;
+    if (!paging_user_range_writable(
+            user_telemetry, sizeof(struct nexus_app_game_telemetry)))
+        return -NEXUS_EFAULT;
+    uint32_t requested_size = 0U;
+    if (!paging_copy_from_user(&requested_size, user_telemetry,
+                               sizeof(requested_size)))
+        return -NEXUS_EFAULT;
+    if (requested_size < sizeof(struct nexus_app_game_telemetry))
+        return -NEXUS_EINVAL;
+
+    const uint32_t pid = process_current_pid();
+    if (pid == 0U) return -NEXUS_ENODEV;
+
+    struct nexus_gaming_perf_report report;
+    uint64_t present_events = 0U;
+    uint64_t cpu_busy_ns = 0U;
+    if (!nexus_gaming_runtime_get_live_report(
+            pid, timer_monotonic_ns(), &report,
+            &present_events, &cpu_busy_ns))
+        return -NEXUS_ENODEV;
+
+    request = (struct nexus_app_game_telemetry){
+        .structure_size = sizeof(struct nexus_app_game_telemetry),
+        .abi_version = NEXUS_APP_ABI_VERSION,
+        .flags = 0U,
+        .pid = pid,
+        .elapsed_ns = report.elapsed_ns,
+        .present_events = present_events,
+        .frame_count = report.frame_count,
+        .dropped_frames = report.dropped_frames,
+        .average_fps_milli = report.average_fps_milli,
+        .average_frame_time_ns = report.average_frame_time_ns,
+        .minimum_frame_time_ns = report.minimum_frame_time_ns,
+        .maximum_frame_time_ns = report.maximum_frame_time_ns,
+        .cpu_busy_ns = cpu_busy_ns,
+        .cpu_utilization_basis_points =
+            report.cpu_utilization_basis_points,
+        .loading_time_ns = report.loading_time_ns
+    };
+    if (report.cpu_utilization_valid)
+        request.flags |= NEXUS_APP_GAME_TELEMETRY_CPU_VALID;
+    if (report.frame_count != 0U)
+        request.flags |= NEXUS_APP_GAME_TELEMETRY_FRAME_TIMING_VALID;
+    if (report.loading_time_valid)
+        request.flags |= NEXUS_APP_GAME_TELEMETRY_LOADING_TIME_VALID;
+
+    return paging_copy_to_user(user_telemetry, &request, sizeof(request))
+        ? 0 : -NEXUS_EFAULT;
+}
+
 int64_t usermode_sys_sleep_ticks(uint64_t ticks) {
     /* Keep the syscall limit synchronized with the public native SDK ABI. */
     if (ticks > NEXUS_APP_MAX_SLEEP_TICKS) return -NEXUS_EINVAL;

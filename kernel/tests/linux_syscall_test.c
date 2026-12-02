@@ -9,6 +9,10 @@ static uint64_t mock_read_fd;
 static uint64_t mock_read_buffer;
 static uint64_t mock_read_length;
 static uint64_t mock_open_path;
+static bool mock_open_cloexec;
+static uint64_t mock_fcntl_fd;
+static uint64_t mock_fcntl_command;
+static uint64_t mock_fcntl_argument;
 static uint64_t mock_close_fd;
 static uint64_t mock_fstat_fd;
 static uint64_t mock_fstat_buffer;
@@ -90,6 +94,18 @@ int64_t usermode_sys_read(uint64_t descriptor, uint64_t address,
 int64_t usermode_sys_open(uint64_t path) {
     mock_open_path = path;
     return 9;
+}
+int64_t usermode_sys_open_flags(uint64_t path, bool close_on_exec) {
+    mock_open_path = path;
+    mock_open_cloexec = close_on_exec;
+    return 9;
+}
+int64_t usermode_sys_fcntl(uint64_t descriptor, uint64_t command,
+                           uint64_t argument) {
+    mock_fcntl_fd = descriptor;
+    mock_fcntl_command = command;
+    mock_fcntl_argument = argument;
+    return 37;
 }
 int64_t usermode_sys_close(uint64_t descriptor) {
     mock_close_fd = descriptor;
@@ -235,6 +251,13 @@ static void test_read_openat_and_close_dispatch(void) {
     frame.r10 = 0U;
     assert(nexus_linux_syscall_dispatch(&frame) == 9);
     assert(mock_open_path == 0x500000U);
+    assert(!mock_open_cloexec);
+    frame.rdx = 0x80000U; /* O_CLOEXEC */
+    assert(nexus_linux_syscall_dispatch(&frame) == 9);
+    assert(mock_open_cloexec);
+    frame.rdx = 0x80000U | 0x800U; /* Unsupported O_NONBLOCK. */
+    assert(nexus_linux_syscall_dispatch(&frame) == -NEXUS_LINUX_EINVAL);
+    frame.rdx = 0U;
     frame.rdi = 5U;
     assert(nexus_linux_syscall_dispatch(&frame) == -NEXUS_LINUX_EINVAL);
 
@@ -429,6 +452,24 @@ static void test_getrandom_is_hardware_gated_and_bounded(void) {
     mock_rng_fill_ok = true;
 }
 
+static void test_linux_fcntl_dispatch(void) {
+    struct nexus_linux_syscall_frame frame =
+        make_frame(NEXUS_LINUX_SYS_FCNTL);
+    frame.rdi = 9U;
+    frame.rsi = 1U; /* F_GETFD */
+    frame.rdx = 0U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 37);
+    assert(mock_fcntl_fd == 9U && mock_fcntl_command == 1U);
+    frame.rsi = 2U; /* F_SETFD */
+    frame.rdx = 1U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 37);
+    assert(mock_fcntl_argument == 1U);
+    frame.rsi = 0U; /* F_DUPFD */
+    frame.rdx = 4U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 37);
+    assert(mock_fcntl_command == 0U && mock_fcntl_argument == 4U);
+}
+
 static void test_linux_file_private_mmap_and_rollback(void) {
     const uint64_t mapped_address = 0x1000000000ULL;
     struct nexus_linux_syscall_frame frame =
@@ -551,6 +592,7 @@ int main(void) {
     test_getpid_yield_uname_and_monotonic_clock();
     test_gettid_and_set_tid_address_lifecycle();
     test_linux_memory_syscalls_forward_linux_registers();
+    test_linux_fcntl_dispatch();
     test_linux_file_private_mmap_and_rollback();
     test_arch_prctl_fs_and_gs_thread_bases();
     test_getrandom_is_hardware_gated_and_bounded();

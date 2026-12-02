@@ -75,13 +75,22 @@ static bool append_dword(uint32_t *stream, size_t capacity,
     return true;
 }
 
-static uint32_t float32_bits(float value) {
-    union {
-        float as_float;
-        uint32_t as_bits;
-    } bits;
-    bits.as_float = value;
-    return bits.as_bits;
+/*
+ * Return the IEEE-754 binary32 encoding of value/2 using integer-only
+ * arithmetic. The kernel is built with general-register-only code generation,
+ * so the command encoder must not require floating-point instructions.
+ * Values are bounded by the caller to 1..16384 and are exactly representable.
+ */
+static uint32_t float32_bits_u32_half(uint32_t value) {
+    if (value == 0U) return 0U;
+    uint32_t most_significant_bit = 0U;
+    for (uint32_t bit = 0U; bit < 32U; ++bit)
+        if ((value & (1U << bit)) != 0U)
+            most_significant_bit = bit;
+    const uint32_t exponent = most_significant_bit + 126U;
+    const uint32_t significand =
+        (value << (23U - most_significant_bit)) & 0x7FFFFFU;
+    return (exponent << 23U) | significand;
 }
 
 static bool append_shader_text(uint32_t *stream, size_t capacity,
@@ -204,11 +213,11 @@ bool nexus_virgl_encode_triangle_red(
             command_header(1U, NEXUS_VIRGL_OBJECT_RASTERIZER, 9U)) ||
         !append_dword(stream, capacity, &cursor, 14U) ||
         !append_dword(stream, capacity, &cursor, (1U << 1) | (1U << 29)) ||
-        !append_dword(stream, capacity, &cursor, float32_bits(1.0f)) ||
+        !append_dword(stream, capacity, &cursor, 0x3F800000U) ||
         !append_dword(stream, capacity, &cursor, 0U) ||
         !append_dword(stream, capacity, &cursor, 0U) ||
         !append_dword(stream, capacity, &cursor, float32_bits(1.0f)) ||
-        !append_dword(stream, capacity, &cursor, float32_bits(0.0f)) ||
+        !append_dword(stream, capacity, &cursor, 0x00000000U) ||
         !append_dword(stream, capacity, &cursor, float32_bits(0.0f)) ||
         !append_dword(stream, capacity, &cursor, float32_bits(0.0f)) ||
         !append_bind_object(stream, capacity, &cursor,
@@ -242,8 +251,8 @@ bool nexus_virgl_encode_triangle_red(
         return false;
 
     /* Bind framebuffer, viewport, vertex buffer and draw three vertices. */
-    const float half_width = (float)width * 0.5f;
-    const float half_height = (float)height * 0.5f;
+    const uint32_t half_width_bits = float32_bits_u32_half(width);
+    const uint32_t half_height_bits = float32_bits_u32_half(height);
     if (!append_dword(stream, capacity, &cursor,
             command_header(5U, 0U, 3U)) ||
         !append_dword(stream, capacity, &cursor, 1U) ||
@@ -252,12 +261,12 @@ bool nexus_virgl_encode_triangle_red(
         !append_dword(stream, capacity, &cursor,
             command_header(NEXUS_VIRGL_CMD_SET_VIEWPORT_STATE, 0U, 7U)) ||
         !append_dword(stream, capacity, &cursor, 0U) ||
-        !append_dword(stream, capacity, &cursor, float32_bits(half_width)) ||
-        !append_dword(stream, capacity, &cursor, float32_bits(half_height)) ||
-        !append_dword(stream, capacity, &cursor, float32_bits(0.5f)) ||
-        !append_dword(stream, capacity, &cursor, float32_bits(half_width)) ||
-        !append_dword(stream, capacity, &cursor, float32_bits(half_height)) ||
-        !append_dword(stream, capacity, &cursor, float32_bits(0.5f)) ||
+        !append_dword(stream, capacity, &cursor, half_width_bits) ||
+        !append_dword(stream, capacity, &cursor, half_height_bits) ||
+        !append_dword(stream, capacity, &cursor, 0x3F000000U) ||
+        !append_dword(stream, capacity, &cursor, half_width_bits) ||
+        !append_dword(stream, capacity, &cursor, half_height_bits) ||
+        !append_dword(stream, capacity, &cursor, 0x3F000000U) ||
         !append_dword(stream, capacity, &cursor,
             command_header(NEXUS_VIRGL_CMD_SET_VERTEX_BUFFERS, 0U, 3U)) ||
         !append_dword(stream, capacity, &cursor,

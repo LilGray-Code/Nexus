@@ -104,6 +104,23 @@ bool virtio_gpu_3d_resource_create(
 /* Detach and unreference a resource created by the API above. */
 bool virtio_gpu_3d_resource_destroy(uint32_t resource_id);
 /*
+ * Upload caller-owned bytes to a tracked PIPE_BUFFER resource bound as a
+ * vertex buffer. The resource width must equal data_length. Upload is
+ * synchronous and bounded to 4 MiB; a true return means TRANSFER_TO_HOST_3D
+ * completed. Any ambiguous DMA backing remains tracked until safe detachment.
+ */
+bool virtio_gpu_3d_resource_upload(uint32_t resource_id,
+                                  const void *data, size_t data_length);
+/*
+ * Draw one triangle from a tracked 36-byte PIPE_BUFFER containing three
+ * tightly packed float3 clip-space vertices. rgba contains binary32 R,G,B,A
+ * bit patterns. This executes a bounded Virgl shader/pipeline/draw stream;
+ * pixel verification is a separate virtio_gpu_3d_readback_rgba8 call.
+ */
+bool virtio_gpu_3d_draw_triangle_rgba32(
+    uint32_t render_target_resource_id, uint32_t vertex_resource_id,
+    const uint32_t rgba[4], uint64_t *completed_fence);
+/*
  * Execute a Virgl color clear on a tracked 2D render-target resource.
  * rgba contains IEEE-754 binary32 channel bit patterns. A true return means
  * the device acknowledged the command stream's completion fence; it does not

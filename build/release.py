@@ -103,7 +103,8 @@ SOURCE_GROUPS = (
 
 REQUIRED_PACK_ENTRIES = {
     "SYSTEM.MAN", "NEXUS-README.TXT", "NEXUS-APPS.TXT",
-    "KINETIC.ELF", "GAMEPAD.ELF", "AUDIO.ELF", "PIE.ELF", "ARCADE.ELF",
+    "KINETIC.ELF", "GAMEPAD.ELF", "AUDIO.ELF", "AUDIO_MIX.ELF",
+    "PIE.ELF", "ARCADE.ELF",
 }
 
 REQUIRED_KERNEL_SYMBOLS = {
@@ -292,7 +293,8 @@ def parse_pack(path: Path) -> dict[str, bytes]:
         if zlib.crc32(contents) & 0xFFFFFFFF != expected_crc:
             raise RuntimeError(f"system pack entry checksum mismatch: {name}")
         entries[name] = contents
-    for name in ("KINETIC.ELF", "GAMEPAD.ELF", "AUDIO.ELF", "PIE.ELF", "ARCADE.ELF"):
+    for name in ("KINETIC.ELF", "GAMEPAD.ELF", "AUDIO.ELF", "AUDIO_MIX.ELF",
+                 "PIE.ELF", "ARCADE.ELF"):
         elf = entries.get(name)
         if elf is None or len(elf) < 64 or elf[:6] != b"\x7fELF\x02\x01":
             raise RuntimeError(f"system pack is missing a valid ELF64 application: {name}")

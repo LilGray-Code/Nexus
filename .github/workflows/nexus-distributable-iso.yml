@@ -58,7 +58,7 @@ jobs:
           cc -std=gnu11 -O2 -Wall -Wextra -Werror -DNEXUS_INPUT_HOST_TEST -ffunction-sections -fdata-sections -Ikernel/src kernel/src/input.c kernel/tests/input_queue_test.c -Wl,--gc-sections -o /tmp/nexus-input-queue-test
           /tmp/nexus-input-queue-test
 
-      - name: Validate USB hub, composite HID, and Bluetooth runtime protocols
+      - name: Validate USB hub, composite HID, multi-report gamepads, and Bluetooth runtime protocols
         shell: bash
         run: |
           set -euo pipefail
@@ -75,6 +75,10 @@ jobs:
             kernel/src/usb_hid_interfaces.c kernel/tests/usb_hid_interfaces_test.c \
             -o /tmp/nexus-usb-hid-interfaces-test
           /tmp/nexus-usb-hid-interfaces-test
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Ikernel/src \
+            kernel/src/usb_hid.c kernel/tests/usb_hid_gamepad_test.c \
+            -o /tmp/nexus-usb-hid-gamepad-test
+          /tmp/nexus-usb-hid-gamepad-test
           cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Ikernel/src \
             kernel/src/usb_hid_generic.c kernel/tests/usb_hid_multi_report_test.c \
             -o /tmp/nexus-usb-hid-multi-report-test

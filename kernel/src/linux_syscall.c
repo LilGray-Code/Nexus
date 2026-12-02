@@ -415,6 +415,10 @@ int64_t nexus_linux_syscall_dispatch(
             return usermode_sys_newfstatat(frame->rdi, frame->rsi,
                                            frame->rdx, frame->r10);
 
+        case NEXUS_LINUX_SYS_STATX:
+            return usermode_sys_statx(frame->rdi, frame->rsi,
+                                      frame->rdx, frame->r10, frame->r8);
+
         case NEXUS_LINUX_SYS_LSEEK:
             return usermode_sys_lseek(frame->rdi, frame->rsi,
                                       frame->rdx);

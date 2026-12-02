@@ -2,6 +2,8 @@
 
 #include "elf64.h"
 #include "linux_vm.h"
+#include "gaming_runtime.h"
+#include "timer.h"
 #include "paging.h"
 #include "usermode.h"
 #include "vfs.h"
@@ -204,9 +206,12 @@ bool process_run(uint32_t pid, uint64_t *exit_status) {
         (process->kernel_stack + sizeof(process->kernel_stack));
     uint64_t status = UINT64_MAX;
     running_pid = pid;
+    (void)nexus_gaming_runtime_process_start(pid);
     const bool executed =
         usermode_execute(process->address_space, process->entry_point,
                          process->stack_pointer, kernel_stack_top, &status);
+    nexus_gaming_runtime_process_finish(
+        pid, timer_monotonic_ns(), !executed);
     running_pid = 0U;
     const bool reclaimed =
         paging_destroy_user_address_space(process->address_space);

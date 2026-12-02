@@ -215,52 +215,6 @@ static bool copy_sockaddr(uint64_t user_address, uint64_t address_length,
 }
 
 
-int64_t nexus_linux_socket_bind(uint64_t descriptor,
-                                uint64_t user_address,
-                                uint64_t address_length) {
-    size_t description_slot = 0U;
-    if (!resolve_socket(descriptor, NULL, &description_slot))
-        return -LINUX_ENOTSOCK;
-    struct linux_socket_description *description =
-        &descriptions[description_slot];
-    if (description->socket_type != LINUX_SOCK_DGRAM)
-        return -LINUX_EOPNOTSUPP;
-    if (description->bound) return -LINUX_EINVAL;
-
-    struct linux_sockaddr_in address;
-    if (!copy_sockaddr(user_address, address_length, &address))
-        return -LINUX_EFAULT;
-    if (address.family != LINUX_AF_INET)
-        return -LINUX_EAFNOSUPPORT;
-
-    struct nexus_net_info network;
-    if (!net_get_info(&network) || !network.ipv4_configured || !network.link_up)
-        return -LINUX_ENETDOWN;
-
-    uint8_t address_nonzero = 0U;
-    for (size_t i = 0U; i < 4U; ++i) address_nonzero |= address.address[i];
-    if (address_nonzero != 0U) {
-        bool is_local = true;
-        for (size_t i = 0U; i < 4U; ++i) {
-            if (address.address[i] != network.ipv4[i]) is_local = false;
-        }
-        if (!is_local) return -LINUX_EADDRNOTAVAIL;
-    }
-
-    const uint16_t requested_port =
-        (uint16_t)(((uint16_t)address.port_be[0] << 8) |
-                   address.port_be[1]);
-    if (requested_port == 0U)
-        return udp_assign_ephemeral_port(description_slot);
-    if (udp_port_is_used(requested_port, description_slot))
-        return -LINUX_EADDRINUSE;
-
-    description->local_port = requested_port;
-    description->bound = true;
-    return 0;
-}
-
-
 static bool udp_port_is_used(uint16_t port, size_t except_description) {
     for (size_t i = 0U; i < NEXUS_LINUX_SOCKET_MAX; ++i) {
         if (i == except_description || !descriptions[i].used) continue;
@@ -406,6 +360,51 @@ static int64_t udp_receive_from(size_t description_slot,
             return -LINUX_EFAULT;
     }
     return (int64_t)received;
+}
+
+int64_t nexus_linux_socket_bind(uint64_t descriptor,
+                                uint64_t user_address,
+                                uint64_t address_length) {
+    size_t description_slot = 0U;
+    if (!resolve_socket(descriptor, NULL, &description_slot))
+        return -LINUX_ENOTSOCK;
+    struct linux_socket_description *description =
+        &descriptions[description_slot];
+    if (description->socket_type != LINUX_SOCK_DGRAM)
+        return -LINUX_EOPNOTSUPP;
+    if (description->bound) return -LINUX_EINVAL;
+
+    struct linux_sockaddr_in address;
+    if (!copy_sockaddr(user_address, address_length, &address))
+        return -LINUX_EFAULT;
+    if (address.family != LINUX_AF_INET)
+        return -LINUX_EAFNOSUPPORT;
+
+    struct nexus_net_info network;
+    if (!net_get_info(&network) || !network.ipv4_configured || !network.link_up)
+        return -LINUX_ENETDOWN;
+
+    uint8_t address_nonzero = 0U;
+    for (size_t i = 0U; i < 4U; ++i) address_nonzero |= address.address[i];
+    if (address_nonzero != 0U) {
+        bool is_local = true;
+        for (size_t i = 0U; i < 4U; ++i) {
+            if (address.address[i] != network.ipv4[i]) is_local = false;
+        }
+        if (!is_local) return -LINUX_EADDRNOTAVAIL;
+    }
+
+    const uint16_t requested_port =
+        (uint16_t)(((uint16_t)address.port_be[0] << 8) |
+                   address.port_be[1]);
+    if (requested_port == 0U)
+        return udp_assign_ephemeral_port(description_slot);
+    if (udp_port_is_used(requested_port, description_slot))
+        return -LINUX_EADDRINUSE;
+
+    description->local_port = requested_port;
+    description->bound = true;
+    return 0;
 }
 
 int64_t nexus_linux_socket_connect(uint64_t descriptor,

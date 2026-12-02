@@ -258,6 +258,11 @@ int64_t nexus_linux_socket_connect(uint64_t fd, uint64_t address,
     mock_socket_args[0] = fd; mock_socket_args[1] = address;
     mock_socket_args[2] = length; return 41;
 }
+int64_t nexus_linux_socket_bind(uint64_t fd, uint64_t address,
+                                uint64_t length) {
+    mock_socket_args[0] = fd; mock_socket_args[1] = address;
+    mock_socket_args[2] = length; return 40;
+}
 int64_t nexus_linux_socket_send(uint64_t fd, uint64_t buffer,
                                 uint64_t length, uint64_t flags) {
     mock_socket_args[0] = fd; mock_socket_args[1] = buffer;
@@ -613,6 +618,13 @@ static void test_linux_tcp_socket_syscall_dispatch(void) {
            (int64_t)NEXUS_LINUX_SOCKET_FD_BASE);
     assert(mock_socket_args[0] == 2U && mock_socket_args[1] == 1U &&
            mock_socket_args[2] == 6U);
+
+    frame = make_frame(NEXUS_LINUX_SYS_BIND);
+    frame.rdi = 11U; frame.rsi = 0x610000U; frame.rdx = 16U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 40);
+    assert(mock_socket_args[0] == 11U &&
+           mock_socket_args[1] == 0x610000U &&
+           mock_socket_args[2] == 16U);
 
     frame = make_frame(NEXUS_LINUX_SYS_CONNECT);
     frame.rdi = 11U; frame.rsi = 0x610000U; frame.rdx = 16U;

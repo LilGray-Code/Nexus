@@ -22,6 +22,12 @@ int64_t usermode_sys_open(uint64_t user_path);
 int64_t usermode_sys_read(uint64_t descriptor, uint64_t user_buffer,
                           uint64_t length);
 int64_t usermode_sys_close(uint64_t descriptor);
+int64_t usermode_sys_fstat(uint64_t descriptor,
+                             uint64_t user_stat);
+int64_t usermode_sys_lseek(uint64_t descriptor, uint64_t offset,
+                           uint64_t whence);
+int64_t usermode_sys_nanosleep(uint64_t user_request,
+                               uint64_t user_remainder);
 int64_t usermode_sys_file_write(uint64_t user_path, uint64_t user_buffer,
                                 uint64_t length);
 int64_t usermode_sys_input_poll(uint64_t user_event);

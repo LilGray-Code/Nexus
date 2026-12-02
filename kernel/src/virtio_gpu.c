@@ -1754,7 +1754,8 @@ bool virtio_gpu_3d_draw_indexed_triangles_rgba32(
         stream, sizeof(stream) / sizeof(stream[0]),
         render_target_resource_id, vertex_resource_id, index_resource_id,
         index_resource->index_count, index_resource->index_size, 0U,
-        target->width, target->height, rgba, &stream_dwords);
+        index_resource->maximum_index, target->width, target->height,
+        rgba, &stream_dwords);
     if (!encoded) {
         gpu_resource_table_unlock();
         return false;

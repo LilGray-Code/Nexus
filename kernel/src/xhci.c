@@ -228,6 +228,7 @@ struct xhci_bluetooth_link {
     uint8_t smp_tx_pdu[65];
     uint8_t smp_tx_length;
     uint32_t mouse_buttons;
+    bool gamepad_active;
     bool classic_encrypted;
     bool classic_hid_active;
     bool classic_auth_request_pending;
@@ -1462,6 +1463,16 @@ static void xhci_bluetooth_release_link_input(
         input_usb_mouse_event(&released);
         link->mouse_buttons = 0U;
     }
+    if (link->gamepad_active) {
+        const struct nexus_usb_gamepad_event released = {
+            .device_id = link->link.handle,
+            .flags = NEXUS_USB_GAMEPAD_EVENT_DISCONNECTED,
+            .axis_count = 0U,
+            .hat = NEXUS_USB_GAMEPAD_HAT_NEUTRAL
+        };
+        input_usb_gamepad_event(&released);
+        link->gamepad_active = false;
+    }
 }
 
 static void xhci_bluetooth_fail_pairing(
@@ -1767,6 +1778,14 @@ static void xhci_bluetooth_process_l2cap(
             if (decoded.mouse_valid) {
                 input_usb_mouse_event(&decoded.mouse_event);
                 link->mouse_buttons = decoded.mouse_event.buttons;
+            }
+            if (decoded.gamepad_valid) {
+                struct nexus_usb_gamepad_event gamepad = decoded.gamepad_event;
+                /* HCI connection handles are unique for the lifetime of this
+                 * controller session and distinguish concurrent BLE pads. */
+                gamepad.device_id = link->link.handle;
+                input_usb_gamepad_event(&gamepad);
+                link->gamepad_active = true;
             }
         }
         /* ATT indications require confirmation even when the value handle is

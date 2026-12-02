@@ -48,6 +48,8 @@ struct nexus_wifi_driver_ops {
                     const char *passphrase);
     void (*disconnect)(void *context);
     void (*poll)(void *context);
+    /* Optional channel/band-scoped scan. UNKNOWN requests a full-band scan. */
+    bool (*scan_band)(void *context, enum nexus_wifi_band band);
 };
 
 /* The hardware driver owns radio operations; this layer validates requests
@@ -59,6 +61,9 @@ bool wifi_register_driver(const struct nexus_wifi_driver_ops *ops,
                           void *context);
 bool wifi_start(void);
 bool wifi_scan(void);
+/* A band-targeted scan requires an explicit scan_band-capable radio driver. */
+bool wifi_scan_band(enum nexus_wifi_band band);
+bool wifi_band_scan_available(void);
 bool wifi_publish_scan_results(const struct nexus_wifi_network *results,
                                size_t count);
 size_t wifi_scan_result_count(void);

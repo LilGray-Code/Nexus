@@ -310,6 +310,19 @@ multiple concurrent user processes, audio capture/mixing, or a full window manag
 [`docs/development/NATIVE-APP-SDK.md`](docs/development/NATIVE-APP-SDK.md)
 for the SDK and compatibility limits.
 
+The Gaming and Desktop Expansion adds a persistent native game library and
+compatibility assessment. In the desktop Terminal, `games` lists registered
+titles and their actual status; `game NEXUS_BREAKOUT` launches the bundled
+Breakout ELF through the existing Nexus process loader. Profiles are stored in
+checksummed `GAMES.NXL` metadata on writable NXFS; a damaged library is not
+silently overwritten. The frame-pacing/performance-report module is included
+and host-tested, but live per-game samples are not yet connected to the
+foreground process or compositor. The current renderer remains 2D CPU-side
+rasterization: this update does not add OpenGL, Vulkan, DirectX, Steam, Wine,
+Proton, Win32, or anti-cheat support. See
+[`docs/architecture/GAMING-DESKTOP-EXPANSION.md`](docs/architecture/GAMING-DESKTOP-EXPANSION.md)
+for the supported native path and the staged compatibility roadmap.
+
 The software distribution layer now has a preview native `.NUP` package
 format, a signed catalog parser, and an NXFS-backed installer that writes
 versioned ELF payloads before atomically replacing each app's signed receipt.

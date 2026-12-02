@@ -287,6 +287,77 @@ int64_t nexus_linux_socket_recv(uint64_t descriptor, uint64_t user_buffer,
         ? (int64_t)received : -LINUX_EFAULT;
 }
 
+struct linux_socket_iovec {
+    uint64_t base;
+    uint64_t length;
+};
+#define LINUX_SOCKET_IOV_MAX 16U
+
+static bool copy_iovec_array(uint64_t user_iov, uint64_t iov_count,
+                             struct linux_socket_iovec entries[LINUX_SOCKET_IOV_MAX]) {
+    if (iov_count > LINUX_SOCKET_IOV_MAX ||
+        iov_count == 0U ||
+        !paging_copy_from_user(entries, user_iov,
+            (size_t)iov_count * sizeof(entries[0])))
+        return false;
+    return true;
+}
+
+int64_t nexus_linux_socket_writev(uint64_t descriptor, uint64_t user_iov,
+                                  uint64_t iov_count) {
+    struct linux_socket_iovec entries[LINUX_SOCKET_IOV_MAX];
+    if (!copy_iovec_array(user_iov, iov_count, entries))
+        return -LINUX_EINVAL;
+    uint64_t total = 0U;
+    for (uint64_t i = 0U; i < iov_count; ++i) {
+        if (entries[i].length > UINT64_MAX - total)
+            return -LINUX_EINVAL;
+        total += entries[i].length;
+    }
+    if (total == 0U) return 0;
+
+    uint64_t written = 0U;
+    for (uint64_t i = 0U; i < iov_count; ++i) {
+        uint64_t offset = 0U;
+        while (offset < entries[i].length) {
+            const uint64_t amount = entries[i].length - offset;
+            const int64_t sent = nexus_linux_socket_send(
+                descriptor, entries[i].base + offset, amount, 0U);
+            if (sent < 0) return written != 0U ? (int64_t)written : sent;
+            if (sent == 0) return (int64_t)written;
+            offset += (uint64_t)sent;
+            written += (uint64_t)sent;
+        }
+    }
+    return (int64_t)written;
+}
+
+int64_t nexus_linux_socket_readv(uint64_t descriptor, uint64_t user_iov,
+                                 uint64_t iov_count) {
+    struct linux_socket_iovec entries[LINUX_SOCKET_IOV_MAX];
+    if (!copy_iovec_array(user_iov, iov_count, entries))
+        return -LINUX_EINVAL;
+    uint64_t total = 0U;
+    for (uint64_t i = 0U; i < iov_count; ++i) {
+        if (entries[i].length > UINT64_MAX - total)
+            return -LINUX_EINVAL;
+        total += entries[i].length;
+    }
+    if (total == 0U) return 0;
+
+    uint64_t received = 0U;
+    for (uint64_t i = 0U; i < iov_count; ++i) {
+        if (entries[i].length == 0U) continue;
+        const int64_t amount = nexus_linux_socket_recv(
+            descriptor, entries[i].base, entries[i].length, 0U);
+        if (amount < 0) return received != 0U ? (int64_t)received : amount;
+        if (amount == 0) break;
+        received += (uint64_t)amount;
+        if ((uint64_t)amount < entries[i].length) break;
+    }
+    return (int64_t)received;
+}
+
 int64_t nexus_linux_socket_sendto(uint64_t descriptor, uint64_t user_buffer,
                                   uint64_t length, uint64_t flags,
                                   uint64_t user_address,
@@ -482,15 +553,17 @@ int64_t nexus_linux_socket_fstat(uint64_t descriptor, uint64_t user_stat) {
 int64_t nexus_linux_socket_getsockopt(uint64_t descriptor, uint64_t level,
                                       uint64_t option, uint64_t user_value,
                                       uint64_t user_length) {
-    if (!nexus_linux_socket_is_fd(descriptor)) return -LINUX_ENOTSOCK;
+    size_t description_slot = 0U;
+    if (!resolve_socket(descriptor, NULL, &description_slot))
+        return -LINUX_ENOTSOCK;
     if (level != LINUX_SOL_SOCKET) return -LINUX_ENOPROTOOPT;
 
     int32_t value = 0;
     switch ((uint32_t)option) {
         case LINUX_SO_TYPE: value = (int32_t)LINUX_SOCK_STREAM; break;
         case LINUX_SO_ERROR:
-            value = descriptions[descriptor -
-                NEXUS_LINUX_SOCKET_FD_BASE].connected ? 0 : (int32_t)LINUX_ENOTCONN;
+            value = descriptions[description_slot].connected
+                ? 0 : (int32_t)LINUX_ENOTCONN;
             break;
         case LINUX_SO_SNDBUF:
         case LINUX_SO_RCVBUF: value = (int32_t)LINUX_ATOMIC_IO_MAX; break;
@@ -510,7 +583,6 @@ int64_t nexus_linux_socket_getsockopt(uint64_t descriptor, uint64_t level,
                                sizeof(supplied_length))
         ? 0 : -LINUX_EFAULT;
 }
-
 int64_t nexus_linux_socket_setsockopt(uint64_t descriptor, uint64_t level,
                                       uint64_t option, uint64_t user_value,
                                       uint64_t value_length) {

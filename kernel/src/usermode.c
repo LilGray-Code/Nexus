@@ -592,7 +592,9 @@ int64_t usermode_sys_render_device_query(uint64_t user_info) {
 
 int64_t usermode_sys_render_resource_create(uint64_t user_request) {
     struct nexus_app_render_resource request;
-    if (!paging_copy_from_user(&request, user_request, sizeof(request)))
+    if (!paging_user_range_writable(user_request,
+                                    sizeof(struct nexus_app_render_resource)) ||
+        !paging_copy_from_user(&request, user_request, sizeof(request)))
         return -NEXUS_EFAULT;
     if (request.structure_size != sizeof(request) ||
         request.abi_version != NEXUS_APP_ABI_VERSION ||
@@ -619,13 +621,17 @@ int64_t usermode_sys_render_resource_create(uint64_t user_request) {
 }
 
 int64_t usermode_sys_render_resource_destroy(uint64_t resource_id) {
+    if (resource_id == 0U || resource_id > UINT32_MAX)
+        return -NEXUS_EINVAL;
     return nexus_render_resource_destroy(process_current_pid(),
                                          (uint32_t)resource_id);
 }
 
 int64_t usermode_sys_render_resource_clear(uint64_t user_request) {
     struct nexus_app_render_clear request;
-    if (!paging_copy_from_user(&request, user_request, sizeof(request)))
+    if (!paging_user_range_writable(user_request,
+                                    sizeof(struct nexus_app_render_clear)) ||
+        !paging_copy_from_user(&request, user_request, sizeof(request)))
         return -NEXUS_EFAULT;
     if (request.structure_size != sizeof(request) ||
         request.abi_version != NEXUS_APP_ABI_VERSION ||

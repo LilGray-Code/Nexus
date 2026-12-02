@@ -224,10 +224,12 @@ static inline uint8_t nexus_app_gamepad_button_pressed(
         (event->buttons & (UINT32_C(1) << button)) != 0U ? 1U : 0U;
 }
 
-/* Queue up to 1024 interleaved signed 16-bit stereo frames at 48 kHz.
- * Returns 0 when accepted, -NEXUS_APP_EAGAIN when the single DMA buffer is
- * still busy, -NEXUS_APP_ENODEV when no audio device is present, -EFAULT for
- * an invalid pointer, or -NEXUS_APP_EINVAL for an invalid frame count.
+/* Queue up to 1024 interleaved signed 16-bit stereo frames at 48 kHz
+ * into this process's bounded audio stream. Returns the number of frames
+ * accepted (which may be partial), -NEXUS_APP_EAGAIN when that stream queue
+ * is full, -NEXUS_APP_ENODEV when no audio device/service is present, or a
+ * negative errno for an invalid pointer or frame count. Queued audio is mixed
+ * with other process streams and drained after the process exits.
  */
 static inline int64_t nexus_app_audio_write_48k_s16_stereo(
     const int16_t *interleaved_samples, uint32_t sample_frames) {
@@ -236,10 +238,11 @@ static inline int64_t nexus_app_audio_write_48k_s16_stereo(
 }
 
 /*
- * Mix up to eight independent stereo sources into one output block.
- * Returns -NEXUS_APP_EAGAIN if the AC97 DMA block is still playing,
- * -NEXUS_APP_ENODEV when no audio device is ready, or -NEXUS_APP_EFAULT /
- * -NEXUS_APP_EINVAL for bad pointers, descriptors, gains or frame counts.
+ * Mix up to eight independent stereo sources into one queued block
+ * owned by the calling process. Returns the number of frames accepted
+ * (possibly partial), -NEXUS_APP_EAGAIN when the process stream queue is full,
+ * -NEXUS_APP_ENODEV when no audio device is ready, or a negative errno for
+ * bad pointers, descriptors, gains or frame counts.
  */
 static inline int64_t nexus_app_audio_mix_write_48k_s16_stereo(
     const struct nexus_app_audio_mix_stream *streams, uint32_t stream_count,

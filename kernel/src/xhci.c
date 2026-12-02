@@ -206,6 +206,8 @@ struct xhci_hid_device {
 
 #define XHCI_BT_MAX_CONNECTIONS 4U
 #define XHCI_BT_PDU_QUEUE_DEPTH 4U
+/* Keep BLE HCI connection handles disjoint from xHCI USB slot IDs. */
+#define XHCI_BT_GAMEPAD_DEVICE_ID_PREFIX 0x8000U
 
 enum xhci_bluetooth_security_mode {
     XHCI_BT_SECURITY_NONE = 0U,
@@ -1465,7 +1467,8 @@ static void xhci_bluetooth_release_link_input(
     }
     if (link->gamepad_active) {
         const struct nexus_usb_gamepad_event released = {
-            .device_id = link->link.handle,
+            .device_id = (uint16_t)(XHCI_BT_GAMEPAD_DEVICE_ID_PREFIX |
+                (link->link.handle & 0x0FFFU)),
             .flags = NEXUS_USB_GAMEPAD_EVENT_DISCONNECTED,
             .axis_count = 0U,
             .hat = NEXUS_USB_GAMEPAD_HAT_NEUTRAL
@@ -1783,7 +1786,9 @@ static void xhci_bluetooth_process_l2cap(
                 struct nexus_usb_gamepad_event gamepad = decoded.gamepad_event;
                 /* HCI connection handles are unique for the lifetime of this
                  * controller session and distinguish concurrent BLE pads. */
-                gamepad.device_id = link->link.handle;
+                gamepad.device_id = (uint16_t)(
+                    XHCI_BT_GAMEPAD_DEVICE_ID_PREFIX |
+                    (link->link.handle & 0x0FFFU));
                 input_usb_gamepad_event(&gamepad);
                 link->gamepad_active = true;
             }

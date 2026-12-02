@@ -1,73 +1,63 @@
 # Nexus Gaming and Desktop Expansion
 
-Status: implementation foundation added to the original-kernel development line. This document distinguishes code that is present from work that is still required for broad PC-game and Windows-application compatibility.
+Status: native game-library and performance foundations are implemented; a first bounded native render-service API is now wired into the Nexus kernel and SDK. This is a description of Nexus-owned interfaces, not a plan to implement another operating system's ABI or runtime.
 
-## What this update adds
+## Native game library
 
-### Native game library
-
-The desktop Terminal now accepts:
+The desktop Terminal accepts:
 
 - `games` — list registered game profiles and their current compatibility status.
-- `game NEXUS_BREAKOUT` — run the bundled first-party Breakout game through the existing Nexus native-process loader.
+- `game NEXUS_BREAKOUT` — run the bundled first-party Breakout game through the Nexus process loader.
 
-The default profile is registered only when a game-library file does not already exist. The library is stored as `GAMES.NXL` on writable NXFS and supports up to 24 entries. Each record stores a stable ID, title, native executable leaf name, game version, compatibility declaration, tested build ID, test note, GPU/driver identity, launch count, and last-played ticks.
+The library is stored as checksummed `GAMES.NXL` metadata on writable NXFS, supports up to 24 entries, rejects corrupted files, and is not silently overwritten with defaults. The first launch backend is limited to root-level static Nexus ELF files supported by the current foreground process runner.
 
-The file has a versioned header and SHA-256 payload checksum. Invalid or corrupt files are rejected and are not automatically overwritten with defaults. When NXFS is not writable, the bundled profile can still be used for the current boot, but changes cannot be persisted.
+## Native compatibility and capability reporting
 
-The first launch backend is intentionally restricted to root-level static Nexus ELF files supported by the existing process runner. A requested game ID never routes an arbitrary file to the native loader.
+The game assessor reports whether a profile's stated requirements are present, missing, untested, or require retesting after hardware/driver changes. It does not infer support from PCI names, website links, or Store labels. It reports the bounded Nexus static-ELF path, standard HID gamepad input, 2D display, and AC'97 playback when available. The restricted Virgl render service is separately exposed as a native app capability; it is not advertised as a general-purpose 3D graphics API or proof of physical-GPU execution.
 
-### Capability-based compatibility assessment
+The current process model runs one foreground user application synchronously. It does not yet provide independent concurrent user processes, a complete window compositor, a dynamic application library loader, or system-wide resource accounting.
 
-A game profile states its platform, graphics API, anti-cheat requirements, and additional required capabilities. The assessor reports one of the explicit states:
+## Native Render Service
 
-- ready to test;
-- verified on this exact configuration;
-- playable with recorded limitations;
-- missing a required runtime or driver;
-- anti-cheat unavailable or unknown;
-- retest required after a GPU/driver change;
-- tested and unsupported.
+The first app-facing graphics resource interface is described in [Nexus Render Service](NEXUS-RENDER-SERVICE.md). The service uses Nexus ABI calls 16–19 and the kernel's own process identity:
 
-A verified result is bound to the tested game capabilities and GPU/driver IDs. A hardware change invalidates the old result and requires a retest.
+- Query the current render backend and its verified feature bits.
+- Create an app-owned BGRA8 color target within strict per-process and per-resource bounds.
+- Clear the target using a fenced Virgl command sequence and receive the completed fence value.
+- Destroy a target explicitly or have the kernel reclaim it when its owner process exits.
 
-System capability discovery reports only known Nexus interfaces: the bounded native static-ELF process path, standard HID gamepad input, an active 2D display, AC'97 playback when the codec is ready, SSE3 when exposed by CPUID, and GPU acceleration only when a graphics driver has explicitly marked the runtime acceleration flag active. PCI identification alone never enables a GPU API.
+The only current adapter is VirtIO-GPU/Virgl, and it is advertised only after the driver has negotiated a supported capset, created a context, and completed its fenced submission check. A software-rendered virtual host can satisfy that protocol, so fence completion does not certify physical GPU acceleration.
 
-The assessment deliberately leaves Linux syscall/POSIX ABI, glibc, dynamic linking, Steam, Wine, Proton, Win32, OpenGL, Vulkan, DXVK, VKD3D, GPU fence synchronization, and anti-cheat integration unavailable until their complete runtimes exist. This prevents Store entries or detected GPUs from being mislabeled as working game support.
+The API intentionally does not expose raw Virgl command streams to applications. It does not yet support general triangle/mesh drawing, shaders, compute dispatch, textures/samplers, depth/stencil, blend pipelines, GPU readback, or an accelerated Nexus desktop. The desktop remains CPU-rasterized with its existing 2D presentation path.
 
-### Frame pacing and performance-report core
+## Frame pacing and performance metrics
 
-The kernel now includes a monotonic frame-deadline pacer and a bounded performance aggregation module. Given actual samples from a future compositor/process instrumentation path, it can calculate average frame time/FPS, frame-time p50/p95/p99 buckets, missed frame deadlines, CPU/GPU busy-time ratios, input-to-present latency percentiles, loading duration, and resident/GPU-memory peaks.
+The kernel includes a monotonic frame-deadline pacer and bounded metric aggregation for frame time/FPS, percentiles, dropped frames, CPU/GPU usage, input-to-present latency, loading duration, and memory usage. Measurement validity is explicit, so missing data is not presented as zero. The current foreground process and compositor do not yet feed all of these live samples into the report.
 
-Every measurement source has an explicit validity flag. Missing GPU, CPU, input, or memory samples remain unavailable rather than being reported as a fabricated zero. Deadline arithmetic rejects overflow, and the pacer advances absolute deadlines without busy-waiting.
-
-This is a tested reporting foundation, not yet a live Game Bar or Task Manager overlay: the current game process path is synchronous and the compositor/driver does not yet feed live per-game GPU, CPU, memory, or present timestamps into the module.
-
-## Present capabilities and limits
+## Current state
 
 | Area | Current state |
 |---|---|
-| Bundled native Nexus game | Breakout ELF is included in the system pack and can be launched with `game NEXUS_BREAKOUT` |
-| Standard controller input | USB HID and BLE HOGP gamepad snapshots are exposed through the Nexus app ABI |
-| 2D graphics | CPU-side raster/framebuffer and current VirtIO 2D scanout path |
-| Audio | AC'97 PCM path when supported hardware initializes |
-| Game profiles | Persistent, checksummed NXFS library with explicit compatibility states |
-| Frame performance math | Implemented and host-tested; not connected to live per-game samples yet |
-| OpenGL / Vulkan | Not implemented as general userspace graphics APIs |
-| Hardware 3D acceleration | Not generally implemented or certified |
-| Steam / Linux games | No Linux syscall ABI, POSIX environment, glibc runtime, Steam client, or dynamic ELF stack |
-| Windows games | No PE loader, Win32 API, DirectX runtime, Wine/Proton, or DXVK/VKD3D |
-| Anti-cheat | No provider integration; unknown/kernel anti-cheat profiles fail closed |
-| Physical gaming certification | Not performed; QEMU/host tests do not certify arbitrary PC hardware |
+| Native game catalog | Persistent checksummed `GAMES.NXL` library |
+| Bundled game | Nexus Breakout static ELF |
+| Controller input | Standard USB HID and BLE HOGP snapshots through the native SDK |
+| 2D graphics | CPU rasterizer and VirtIO 2D scanout |
+| Native 3D resource API | Bounded VirtIO/Virgl color targets, clear and completion fences |
+| General 3D rendering | Not implemented |
+| General shaders/compute | Not implemented |
+| Native performance math | Host-tested; live data integration is incomplete |
+| Physical GPU certification | Not performed; VirtIO/Virgl may use host software rendering |
+| Audio | AC'97 PCM playback on supported hardware; no general mixer yet |
+| Process model | One synchronous foreground user application |
 
-## Roadmap toward broader Windows-like desktop and gaming support
+## Native-only next milestones
 
-1. **Process/runtime base:** preemptive process scheduling, multiple independently protected processes, robust thread lifecycle, dynamic ELF linking, shared libraries, signals, and stable process resource accounting.
-2. **Graphics base:** driver-owned GPU memory and command queues, fences/synchronization, safe reset/recovery, then a Vulkan implementation and a compatible OpenGL path/translation layer with conformance tests. Hardware support must be per-device and per-driver.
-3. **Gaming APIs:** SDL-like input/window/audio interfaces, XInput-compatible controller mapping, hot-plug, rumble/haptics where the device supports it, low-latency audio mixing, fullscreen/presentation timing, frame pacing, screenshots, and overlay telemetry.
-4. **Linux application compatibility:** stable Linux syscall ABI, POSIX semantics, 32/64-bit dynamic ELF loader, glibc runtime, thread/TLS support, filesystems, sockets, audio server, D-Bus session, and a supported window-system interface.
-5. **Windows application compatibility:** PE/COFF loading, Win32 API surface, registry/configuration model, graphics/audio/input mappings, and a separately tested compatibility layer. PE file recognition alone is not Windows compatibility.
-6. **Game translation/runtime:** Wine/Proton integration, DXVK/VKD3D only after Vulkan and synchronization are reliable, Steam runtime and client support, controlled runtime updates, and per-game regression testing.
-7. **Validation:** QEMU smoke tests followed by real Intel/AMD CPU, Intel/AMD/NVIDIA GPU, NVMe/SATA, keyboard/mouse, wired/wireless controller, audio, display, suspend/resume, and network matrices. Anti-cheat must use an authorized provider path; never bypass or spoof it.
+1. **Expand the Nexus graphics contract:** add validated triangle/vertex-buffer operations, texture resources, pipeline state, and resource transfer only after the corresponding driver commands and cleanup tests exist.
+2. **Improve display integration:** connect app-owned render surfaces to a safe presentation/swap operation and damage tracking, while preserving the CPU raster fallback and verified recovery path.
+3. **Add a native audio engine:** multi-stream queues, mixing, resampling, latency controls, device discovery and recovery across supported audio hardware.
+4. **Complete the Nexus app process model:** safe independent processes, preemptive app scheduling, resource quotas, window lifetime, application startup/shutdown and crash recovery.
+5. **Improve game input:** stable controller profiles, hot-plug, deadzones, mapping, and haptics where the device protocol supports them.
+6. **Build the native app ecosystem:** signed Nexus packages, dependency metadata, install/update/rollback, permissions, and verified downloadable content.
+7. **Validate per device:** QEMU/virtual-device tests followed by physical Intel/AMD CPUs, GPU adapters, NVMe/SATA storage, wired/wireless controllers, audio devices, and suspend/resume tests. Anti-cheat or protected-content mechanisms must never be bypassed or spoofed.
 
-The update keeps the custom Nexus kernel and desktop as the platform foundation. It does not replace them with a prebuilt Linux distribution, and it does not claim Windows parity until the corresponding APIs and applications pass real compatibility tests.
+Nexus may borrow useful interaction ideas from existing operating systems, but its kernel, native interfaces, application runtime, package format, and drivers remain Nexus implementations.

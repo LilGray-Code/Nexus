@@ -399,6 +399,7 @@ bool usermode_execute(uint64_t root_physical, uint64_t entry_point,
         return false;
     }
 
+    if (linux_syscall_active) nexus_linux_user_context_begin();
     usermode_close_all_files();
     usermode_output_reset();
     usermode_exit_status = UINT64_MAX;
@@ -410,6 +411,7 @@ bool usermode_execute(uint64_t root_physical, uint64_t entry_point,
 
     const bool exited = usermode_exit_seen;
     const uint64_t status = usermode_exit_status;
+    if (linux_syscall_active) nexus_linux_user_context_end();
     const bool fpu_restored = nexus_fpu_user_end();
     usermode_close_all_files();
     const bool stack_restored = gdt_set_kernel_stack(previous_kernel_stack);

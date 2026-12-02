@@ -14,6 +14,10 @@ static uint64_t mock_write_fd;
 static uint64_t mock_write_buffer;
 static uint64_t mock_write_length;
 static uint32_t mock_pid = 71U;
+static uint64_t mock_vm_args[6];
+static int64_t mock_vm_result = 0x1000000000LL;
+static uint64_t mock_brk_request;
+static uint64_t mock_brk_result = 0x00402000ULL;
 static int32_t mock_yields;
 static int64_t mock_ticks = 12345;
 volatile uint64_t usermode_exit_status;
@@ -42,6 +46,29 @@ int64_t usermode_sys_close(uint64_t descriptor) {
     return 0;
 }
 int64_t usermode_sys_clock_ticks(void) { return mock_ticks; }
+
+int64_t nexus_linux_vm_mmap(uint64_t address, uint64_t length,
+                            uint64_t protection, uint64_t flags,
+                            uint64_t descriptor, uint64_t offset) {
+    mock_vm_args[0] = address; mock_vm_args[1] = length;
+    mock_vm_args[2] = protection; mock_vm_args[3] = flags;
+    mock_vm_args[4] = descriptor; mock_vm_args[5] = offset;
+    return mock_vm_result;
+}
+int64_t nexus_linux_vm_munmap(uint64_t address, uint64_t length) {
+    mock_vm_args[0] = address; mock_vm_args[1] = length;
+    return 0;
+}
+int64_t nexus_linux_vm_mprotect(uint64_t address, uint64_t length,
+                                uint64_t protection) {
+    mock_vm_args[0] = address; mock_vm_args[1] = length;
+    mock_vm_args[2] = protection;
+    return 0;
+}
+uint64_t nexus_linux_vm_brk(uint64_t requested) {
+    mock_brk_request = requested;
+    return mock_brk_result;
+}
 uint32_t process_current_pid(void) { return mock_pid; }
 void scheduler_yield(void) { ++mock_yields; }
 bool paging_copy_to_user(uint64_t destination,
@@ -144,6 +171,40 @@ static void test_getpid_yield_uname_and_monotonic_clock(void) {
            -NEXUS_LINUX_EINVAL);
 }
 
+static void test_linux_memory_syscalls_forward_linux_registers(void) {
+    struct nexus_linux_syscall_frame frame =
+        make_frame(NEXUS_LINUX_SYS_MMAP);
+    frame.rdi = 0x100000000ULL;
+    frame.rsi = 0x3000U;
+    frame.rdx = 3U;
+    frame.r10 = 0x22U;
+    frame.r8 = UINT64_MAX;
+    frame.r9 = 0x2000U;
+    assert(nexus_linux_syscall_dispatch(&frame) == mock_vm_result);
+    assert(mock_vm_args[0] == frame.rdi && mock_vm_args[1] == frame.rsi &&
+           mock_vm_args[2] == frame.rdx && mock_vm_args[3] == frame.r10 &&
+           mock_vm_args[4] == frame.r8 && mock_vm_args[5] == frame.r9);
+
+    frame = make_frame(NEXUS_LINUX_SYS_MPROTECT);
+    frame.rdi = 0x1000000000ULL;
+    frame.rsi = 0x2000U;
+    frame.rdx = 1U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 0);
+    assert(mock_vm_args[0] == frame.rdi &&
+           mock_vm_args[1] == frame.rsi && mock_vm_args[2] == frame.rdx);
+
+    frame = make_frame(NEXUS_LINUX_SYS_MUNMAP);
+    frame.rdi = 0x1000000000ULL;
+    frame.rsi = 0x4000U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 0);
+    assert(mock_vm_args[0] == frame.rdi && mock_vm_args[1] == frame.rsi);
+
+    frame = make_frame(NEXUS_LINUX_SYS_BRK);
+    frame.rdi = 0x00403000U;
+    assert((uint64_t)nexus_linux_syscall_dispatch(&frame) == mock_brk_result);
+    assert(mock_brk_request == frame.rdi);
+}
+
 static void test_exit_uses_kernel_return_sentinel(void) {
     struct nexus_linux_syscall_frame frame = make_frame(
         NEXUS_LINUX_SYS_EXIT);
@@ -166,6 +227,7 @@ int main(void) {
     test_write_is_fd_checked_and_partial();
     test_read_openat_and_close_dispatch();
     test_getpid_yield_uname_and_monotonic_clock();
+    test_linux_memory_syscalls_forward_linux_registers();
     test_exit_uses_kernel_return_sentinel();
     puts("NEXUS LINUX X86-64 SYSCALL ABI TESTS PASSED");
     return 0;

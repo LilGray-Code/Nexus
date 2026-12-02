@@ -22,6 +22,8 @@ on:
       - "kernel/src/interrupts.c"
       - "kernel/src/desktop.c"
       - "userland/include/nexus/syscall.h"
+      - "kernel/include/nexus/app.h"
+      - "sdk/**"
       - "kernel/tests/gaming_runtime_test.c"
       - "kernel/Makefile"
       - "kernel/tests/linux_syscall_test.c"
@@ -93,6 +95,12 @@ jobs:
             kernel/src/gaming_perf.c kernel/tests/gaming_runtime_test.c \
             -o /tmp/nexus-gaming-runtime-test
           /tmp/nexus-gaming-runtime-test
+
+      - name: Build the native SDK and telemetry-enabled bundled Breakout ELF
+        run: |
+          set -euo pipefail
+          make -C sdk clean all CC=gcc
+          test -s sdk/build/breakout_game.elf
 
       - name: Build the full freestanding custom kernel and SYSCALL entry
         run: |

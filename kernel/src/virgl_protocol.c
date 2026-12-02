@@ -116,7 +116,7 @@ static bool append_shader_text(uint32_t *stream, size_t capacity,
         !append_dword(stream, capacity, cursor, handle) ||
         !append_dword(stream, capacity, cursor, shader_type) ||
         !append_dword(stream, capacity, cursor, (uint32_t)text_bytes) ||
-        !append_dword(stream, capacity, cursor, 4096U) ||
+        !append_dword(stream, capacity, cursor, 5U) ||
         !append_dword(stream, capacity, cursor, 0U)) return false;
 
     for (size_t d = 0U; d < text_dwords; ++d) {
@@ -286,7 +286,7 @@ bool nexus_virgl_encode_triangle_red(
         !append_dword(stream, capacity, &cursor, 0U) ||
         !append_dword(stream, capacity, &cursor, 0U) ||
         !append_dword(stream, capacity, &cursor, 0U) ||
-        !append_dword(stream, capacity, &cursor, UINT32_MAX) ||
+        !append_dword(stream, capacity, &cursor, 2U) ||
         !append_dword(stream, capacity, &cursor, 0U))
         return false;
 

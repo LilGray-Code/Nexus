@@ -93,6 +93,24 @@ static uint32_t float32_bits_u32_half(uint32_t value) {
     return (exponent << 23U) | significand;
 }
 
+static bool tgsi_has_prefix(const char *text, const char *prefix) {
+    if (text == NULL || prefix == NULL) return false;
+    size_t i = 0U;
+    while (prefix[i] != '\0') {
+        if (text[i] == '\0' || text[i] != prefix[i]) return false;
+        ++i;
+    }
+    return true;
+}
+
+static bool rgba32_is_finite(const uint32_t rgba[4]) {
+    if (rgba == NULL) return false;
+    for (size_t channel = 0U; channel < 4U; ++channel)
+        if (((rgba[channel] >> 23U) & 0xFFU) == 0xFFU)
+            return false;
+    return true;
+}
+
 static bool append_shader_text(uint32_t *stream, size_t capacity,
                                size_t *cursor, uint32_t handle,
                                uint32_t shader_type, const char *text) {
@@ -165,7 +183,10 @@ bool nexus_virgl_encode_triangles_tgsi_rgba32(
         vertex_count < 3U || (vertex_count % 3U) != 0U ||
         vertex_count > (4U * 1024U * 1024U) / 12U ||
         width == 0U || height == 0U ||
-        width > 16384U || height > 16384U) return false;
+        width > 16384U || height > 16384U ||
+        !tgsi_has_prefix(vertex_shader, "VERT\n") ||
+        !tgsi_has_prefix(fragment_shader, "FRAG\n") ||
+        !rgba32_is_finite(rgba)) return false;
 
     size_t cursor = 0U;
 

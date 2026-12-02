@@ -26,6 +26,8 @@ on:
       - "kernel/src/graphics.h"
       - "kernel/src/usermode.c"
       - "kernel/src/usermode.h"
+      - "kernel/include/nexus/app.h"
+      - "sdk/**"
       - "kernel/src/interrupts.c"
       - "kernel/src/elf64.c"
       - "kernel/tests/ac97_format_test.c"

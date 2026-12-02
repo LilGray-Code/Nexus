@@ -80,6 +80,14 @@ static void cpuid(uint32_t leaf, uint32_t subleaf,
     if (d != NULL) *d = edx;
 }
 
+#ifdef NEXUS_LINUX_SYSCALL_HOST_TEST
+static uint64_t read_msr(uint32_t msr) {
+    return nexus_linux_test_read_msr(msr);
+}
+static void write_msr(uint32_t msr, uint64_t value) {
+    nexus_linux_test_write_msr(msr, value);
+}
+#else
 static uint64_t read_msr(uint32_t msr) {
     uint32_t low = 0U;
     uint32_t high = 0U;
@@ -95,6 +103,8 @@ static void write_msr(uint32_t msr, uint64_t value) {
     __asm__ volatile ("wrmsr" : :
                       "c"(msr), "a"(low), "d"(high) : "memory");
 }
+
+#endif
 
 static bool cpu_supports_syscall(void) {
     uint32_t maximum = 0U;

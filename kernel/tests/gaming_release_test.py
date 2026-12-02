@@ -33,11 +33,13 @@ required_symbols = {
     "usermode_sys_audio_mix_write",
     "virtio_gpu_3d_readback_rgba8",
     "virtio_gpu_3d_resource_upload",
+    "virtio_gpu_3d_draw_mesh_tgsi_rgba32",
     "virtio_gpu_3d_draw_triangle_rgba32",
     "virtio_gpu_3d_draw_triangles_rgba32",
     "nexus_virgl_encode_triangle_rgba32",
     "nexus_virgl_encode_triangles_rgba32",
     "nexus_virgl_encode_triangles_tgsi_rgba32",
+    "nexus_virgl_encode_triangles_tgsi_layout_rgba32",
     "nexus_virgl_encode_triangle_red",
 }
 missing_symbols = sorted(required_symbols - release["REQUIRED_KERNEL_SYMBOLS"])
@@ -75,6 +77,8 @@ assert "nexus_virgl_encode_triangles_tgsi_rgba32" in (ROOT / "kernel" / "src" / 
 assert "nexus_virgl_encode_triangle_rgba32" in (ROOT / "kernel" / "src" / "virgl_protocol.c").read_text(encoding="utf-8")
 assert "render_readback_verified" in gpu_header
 assert "gpu_virgl_triangle_readback_test" in gpu
+assert "virtio_gpu_3d_draw_mesh_tgsi_rgba32" in gpu
+assert "nexus_virgl_encode_triangles_tgsi_layout_rgba32" in (ROOT / "kernel" / "src" / "virgl_protocol.c").read_text(encoding="utf-8")
 assert "nexus_virgl_encode_triangle_red" in (ROOT / "kernel" / "src" / "virgl_protocol.c").read_text(encoding="utf-8")
 
 desktop = (ROOT / "kernel" / "src" / "desktop.c").read_text(encoding="utf-8")

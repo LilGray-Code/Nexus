@@ -26,12 +26,14 @@
 /* Minimal Gallium draw pipeline values used by the bounded triangle test. */
 #define NEXUS_VIRGL_PIPE_BUFFER 0U
 #define NEXUS_VIRGL_PIPE_BIND_VERTEX_BUFFER (1U << 4)
+#define NEXUS_VIRGL_PIPE_BIND_INDEX_BUFFER (1U << 5)
 #define NEXUS_VIRGL_FORMAT_R32G32B32_FLOAT 30U
 #define NEXUS_VIRGL_PIPE_PRIM_TRIANGLES 4U
 #define NEXUS_VIRGL_CMD_BIND_OBJECT 2U
 #define NEXUS_VIRGL_CMD_SET_VIEWPORT_STATE 4U
 #define NEXUS_VIRGL_CMD_SET_VERTEX_BUFFERS 6U
 #define NEXUS_VIRGL_CMD_SET_CONSTANT_BUFFER 12U
+#define NEXUS_VIRGL_CMD_SET_INDEX_BUFFER 11U
 #define NEXUS_VIRGL_CMD_DRAW_VBO 8U
 #define NEXUS_VIRGL_CMD_BIND_SHADER 31U
 #define NEXUS_VIRGL_CMD_DESTROY_OBJECT 3U
@@ -43,6 +45,7 @@
 #define NEXUS_VIRGL_OBJECT_SURFACE 8U
 #define NEXUS_VIRGL_TRIANGLE_VERTEX_BYTES 36U
 #define NEXUS_VIRGL_TRIANGLE_CLEANUP_DWORDS 32U
+#define NEXUS_VIRGL_INDEXED_TRIANGLE_EXTRA_DWORDS 6U
 #define NEXUS_VIRGL_MAX_SHADER_TEXT_BYTES 4096U
 
 /*
@@ -94,5 +97,17 @@ bool nexus_virgl_encode_triangle_red(
     uint32_t *stream, size_t stream_capacity_dwords,
     uint32_t target_resource_id, uint32_t vertex_resource_id,
     uint32_t width, uint32_t height, size_t *stream_dwords);
+/*
+ * Encode an indexed triangle-list draw. index_size is 2 or 4 bytes and
+ * index_offset must be aligned to it. The caller validates the actual index
+ * contents against its vertex buffer before submitting this command stream.
+ */
+bool nexus_virgl_encode_indexed_triangles_rgba32(
+    uint32_t *stream, size_t stream_capacity_dwords,
+    uint32_t target_resource_id, uint32_t vertex_resource_id,
+    uint32_t index_resource_id, uint32_t index_count,
+    uint32_t index_size, uint32_t index_offset,
+    uint32_t width, uint32_t height, const uint32_t rgba[4],
+    size_t *stream_dwords);
 
 #endif

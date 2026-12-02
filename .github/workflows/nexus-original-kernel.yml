@@ -245,7 +245,7 @@ jobs:
             -o /tmp/nexus-bluetooth-gatt-test
           /tmp/nexus-bluetooth-gatt-test
 
-      - name: Test BLE HOGP discovery and keyboard/mouse/gamepad input report decoding
+      - name: Test BLE HOGP discovery and keyboard/mouse/multi-report gamepad decoding
         run: |
           cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
             -Ikernel/src kernel/src/bluetooth_gatt.c kernel/src/bluetooth_hid.c \

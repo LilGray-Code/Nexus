@@ -27,6 +27,7 @@
 #define NEXUS_SYS_GAMEPAD_POLL 13ULL
 #define NEXUS_SYS_AUDIO_WRITE 14ULL
 #define NEXUS_SYS_CPU_INFO 15ULL
+#define NEXUS_SYS_FRAME_PRESENT 16ULL
 #define NEXUS_SYSCALL_ABI_VERSION 1ULL
 
 /* CPU capabilities exposed to apps; AVX flags mean OS XSAVE/YMM state is live. */
@@ -112,6 +113,10 @@ static inline int64_t nexus_read(int descriptor, void *buffer, size_t length) {
 
 static inline int64_t nexus_close(int descriptor) {
     return nexus_syscall3(NEXUS_SYS_CLOSE, (uint64_t)descriptor, 0U, 0U);
+}
+
+static inline int64_t nexus_frame_present(void) {
+    return nexus_syscall3(NEXUS_SYS_FRAME_PRESENT, 0U, 0U, 0U);
 }
 
 static inline int64_t nexus_query_cpu_capabilities(

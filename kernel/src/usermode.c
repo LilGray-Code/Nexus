@@ -23,6 +23,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
+_Static_assert(NEXUS_APP_AUDIO_MAX_STREAMS == NEXUS_AUDIO_MIX_MAX_STREAMS,
+               "native SDK and kernel audio stream limits must match");
+_Static_assert(NEXUS_APP_AUDIO_MAX_FRAMES == NEXUS_AC97_MAX_FRAMES,
+               "native SDK and AC97 audio frame limits must match");
+_Static_assert(NEXUS_APP_AUDIO_CHANNELS == NEXUS_AC97_CHANNELS,
+               "native SDK and AC97 channel counts must match");
+
 #define USER_CODE_VA 0x00400000ULL
 #define USER_EXIT_STATUS 42U
 #define TEST_ELF_FILE_CAPACITY 8192U

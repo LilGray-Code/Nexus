@@ -209,21 +209,24 @@ framebuffer desktop; it is not a Linux, Debian, or FreeBSD distribution.
   no certificate-verification bypass or silent downgrade.
   The network-device layer supports multiple registered adapters and tags
   wired Ethernet versus Wi-Fi media, but only the E1000 Ethernet driver is
-  implemented; no Wi-Fi chipset driver or firmware is registered, so live radio
-  scanning and association are not available. A bounded 802.11 beacon and
-  probe-response parser plus generic Wi-Fi state/driver interface are included
-  as a test-backed foundation only. The state manager preserves synchronous
-  scan-result and connection-completion callbacks from a driver.
+  implemented; no Wi-Fi chipset driver or firmware is registered. Nexus now
+  has country-scoped 2.4 GHz channel planning (FCC channels 1-11, ETSI 1-13,
+  Japan 1-14, with channel 14 restricted to legacy 802.11b) and a band-targeted
+  scan request API that rejects results from the wrong band. Network Settings
+  exposes a 2.4 GHz scan control and bounded scan-result details when a
+  compatible driver registers. These features are tested as planning and
+  driver-interface code only: physical radio scanning, authentication,
+  association, DHCP over Wi-Fi, and wireless internet access remain unavailable
+  until a real chipset driver and firmware are integrated and validated.
   WPA2-Personal PMK/PTK derivation, EAPOL-Key MIC verification, AES-128-CCM,
   RFC 3394 key unwrap, EAPOL-Key/GTK parsing, and a bounded supplicant M1-M4
   handshake engine have known-answer or integration tests. The engine
   requires a caller-supplied cryptographically random SNonce and callbacks
   for EAPOL transmission and hardware key installation. The CCMP layer builds
   802.11 AAD/nonces, protects data frames, and enforces per-TID replay windows.
-  A bounded 802.11 beacon/probe-response parser and generic Wi-Fi driver/state
-  interface can describe discovered networks and security advertisements,
-  but no radio driver is registered and no live scans or associations occur.
-  Retransmission timers and hardware key programming remain platform work.
+  These cryptographic components are not yet connected to an active radio
+  driver; WPA3-SAE authentication and physical Wi-Fi association remain
+  unimplemented.
   SHA-256, HMAC-SHA256, and HKDF-SHA256 primitives have known-answer tests as
   TLS building blocks; they do not constitute TLS.
 - The browser validates bounded HTTP/1.x response framing, including

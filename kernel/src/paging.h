@@ -24,7 +24,8 @@ bool paging_map_user_page(uint64_t root_physical, uint64_t virtual_address,
 /* Mutate active or inactive user page tables for process VM syscalls. */
 bool paging_unmap_user_page(uint64_t root_physical, uint64_t virtual_address);
 bool paging_protect_user_page(uint64_t root_physical, uint64_t virtual_address,
-                              bool writable, bool executable);
+                              bool user_accessible, bool writable,
+                              bool executable);
 bool paging_user_page_is_mapped(uint64_t root_physical,
                                 uint64_t virtual_address);
 bool paging_copy_from_user(void *destination, uint64_t source, size_t length);

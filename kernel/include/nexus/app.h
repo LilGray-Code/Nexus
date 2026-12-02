@@ -319,7 +319,7 @@ static inline int64_t nexus_app_blit(uint32_t x, uint32_t y,
 }
 
 /*
- * Nexus hardware render service, first native 3D milestone:
+ * Nexus Virgl render service, first native 3D resource milestone:
  * query the real backend, create an owned BGRA8 color target, and clear it
  * with a completed fence. The current contract is not a shader/draw API.
  */

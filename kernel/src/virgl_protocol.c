@@ -99,10 +99,11 @@ static bool append_shader_text(uint32_t *stream, size_t capacity,
     if (stream == NULL || cursor == NULL || text == NULL || handle == 0U)
         return false;
     size_t text_bytes = 0U;
-    while (text[text_bytes] != '\0') {
-        if (text_bytes >= UINT16_MAX * 4U) return false;
+    while (text_bytes < NEXUS_VIRGL_MAX_SHADER_TEXT_BYTES &&
+           text[text_bytes] != '\0')
         ++text_bytes;
-    }
+    if (text_bytes == 0U ||
+        text_bytes == NEXUS_VIRGL_MAX_SHADER_TEXT_BYTES) return false;
     ++text_bytes; /* TGSI text is sent with its trailing NUL. */
     const size_t text_dwords = (text_bytes + 3U) / 4U;
     const size_t payload_dwords = 5U + text_dwords;
@@ -116,8 +117,8 @@ static bool append_shader_text(uint32_t *stream, size_t capacity,
         !append_dword(stream, capacity, cursor, handle) ||
         !append_dword(stream, capacity, cursor, shader_type) ||
         !append_dword(stream, capacity, cursor, (uint32_t)text_bytes) ||
-        /* TGSI decoder workspace capacity, not exact token count. */
-        !append_dword(stream, capacity, cursor, 64U) ||
+        /* Conservative parser workspace capacity, bounded by source bytes. */
+        !append_dword(stream, capacity, cursor, (uint32_t)text_bytes) ||
         !append_dword(stream, capacity, cursor, 0U)) return false;
 
     for (size_t d = 0U; d < text_dwords; ++d) {
@@ -152,10 +153,11 @@ static bool append_bind_object(uint32_t *stream, size_t capacity,
            append_dword(stream, capacity, cursor, handle);
 }
 
-bool nexus_virgl_encode_triangles_rgba32(
+bool nexus_virgl_encode_triangles_tgsi_rgba32(
     uint32_t *stream, size_t capacity,
     uint32_t target_resource_id, uint32_t vertex_resource_id,
     uint32_t vertex_count, uint32_t width, uint32_t height,
+    const char *vertex_shader, const char *fragment_shader,
     const uint32_t rgba[4], size_t *stream_dwords) {
     if (stream == NULL || rgba == NULL || stream_dwords == NULL ||
         target_resource_id == 0U || vertex_resource_id == 0U ||
@@ -166,18 +168,6 @@ bool nexus_virgl_encode_triangles_rgba32(
         width > 16384U || height > 16384U) return false;
 
     size_t cursor = 0U;
-    const char *vertex_shader =
-        "VERT\n"
-        "DCL IN[0]\n"
-        "DCL OUT[0], POSITION\n"
-        "MOV OUT[0], IN[0]\n"
-        "END\n";
-    const char *fragment_shader =
-        "FRAG\n"
-        "DCL CONST[0]\n"
-        "DCL OUT[0], COLOR\n"
-        "MOV OUT[0], CONST[0]\n"
-        "END\n";
 
     /* Create and bind a passthrough vertex shader and constant-red pixel shader. */
     if (!append_shader_text(stream, capacity, &cursor, 11U, 0U,
@@ -311,6 +301,29 @@ bool nexus_virgl_encode_triangles_rgba32(
 
     *stream_dwords = cursor;
     return true;
+}
+
+bool nexus_virgl_encode_triangles_rgba32(
+    uint32_t *stream, size_t capacity,
+    uint32_t target_resource_id, uint32_t vertex_resource_id,
+    uint32_t vertex_count, uint32_t width, uint32_t height,
+    const uint32_t rgba[4], size_t *stream_dwords) {
+    static const char vertex_shader[] =
+        "VERT\n"
+        "DCL IN[0]\n"
+        "DCL OUT[0], POSITION\n"
+        "MOV OUT[0], IN[0]\n"
+        "END\n";
+    static const char fragment_shader[] =
+        "FRAG\n"
+        "DCL CONST[0]\n"
+        "DCL OUT[0], COLOR\n"
+        "MOV OUT[0], CONST[0]\n"
+        "END\n";
+    return nexus_virgl_encode_triangles_tgsi_rgba32(
+        stream, capacity, target_resource_id, vertex_resource_id,
+        vertex_count, width, height, vertex_shader, fragment_shader,
+        rgba, stream_dwords);
 }
 
 bool nexus_virgl_encode_triangle_rgba32(

@@ -410,12 +410,20 @@ bool virtio_pci_queue_init(struct nexus_virtio_pci *device,
 
 bool virtio_pci_finish(struct nexus_virtio_pci *device) {
     if (device == NULL || !device->opened) return false;
+    const uint8_t before_status = device->common[20];
     memory_barrier();
     set_status(device, NEXUS_VIRTIO_STATUS_ACKNOWLEDGE |
                        NEXUS_VIRTIO_STATUS_DRIVER |
                        NEXUS_VIRTIO_STATUS_FEATURES_OK |
                        NEXUS_VIRTIO_STATUS_DRIVER_OK);
-    if ((device->common[20] & NEXUS_VIRTIO_STATUS_DRIVER_OK) == 0U) {
+    memory_barrier();
+    const uint8_t after_status = device->common[20];
+    serial_write("VIRTIO PCI: DRIVER_OK status transition before/after=");
+    serial_write_hex(before_status);
+    serial_write("/");
+    serial_write_hex(after_status);
+    serial_write("\r\n");
+    if ((after_status & NEXUS_VIRTIO_STATUS_DRIVER_OK) == 0U) {
         virtio_pci_fail(device);
         return false;
     }
@@ -566,6 +574,10 @@ bool virtio_pci_queue_submit_pair(struct nexus_virtio_queue *queue,
             serial_write_hex(*queue->available_index_ptr);
             serial_write(" used=");
             serial_write_hex(*queue->used_index_ptr);
+            serial_write(" status=");
+            serial_write_hex(queue->device->common[20]);
+            serial_write(" notify=");
+            serial_write_hex((uint64_t)(uintptr_t)queue->notify_address);
             serial_write(" spins=");
             serial_write_hex(spins);
             serial_write("\r\n");

@@ -29,6 +29,7 @@
 #define NEXUS_APP_SYS_GAMEPAD_POLL 13ULL
 #define NEXUS_APP_SYS_AUDIO_WRITE 14ULL
 #define NEXUS_APP_SYS_CPU_INFO 15ULL
+#define NEXUS_APP_SYS_FRAME_PRESENT 16ULL
 
 #define NEXUS_APP_INPUT_KEYBOARD 1U
 #define NEXUS_APP_INPUT_MOUSE 2U
@@ -227,6 +228,11 @@ static inline int64_t nexus_app_get_display(
 }
 
 /* Returns zero on success or a negative errno value. */
+/* Mark one completed application frame for presentation and telemetry. */
+static inline int64_t nexus_app_frame_present(void) {
+    return nexus_app_syscall3(NEXUS_APP_SYS_FRAME_PRESENT, 0U, 0U, 0U);
+}
+
 static inline int64_t nexus_app_get_cpu_info(
     struct nexus_app_cpu_info *info) {
     return nexus_app_syscall3(NEXUS_APP_SYS_CPU_INFO,

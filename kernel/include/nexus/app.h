@@ -8,6 +8,7 @@
  * initial runtime is single-foreground-process and has no POSIX/libc or
  * dynamic-linker guarantee. All syscall pointers must reference app memory.
  */
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 

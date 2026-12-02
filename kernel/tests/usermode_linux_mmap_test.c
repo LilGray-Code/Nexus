@@ -17,6 +17,19 @@ static bool test_copy_to_user_allowed = true;
 static bool test_read_fail_enabled;
 static uint32_t test_read_calls;
 static uint32_t test_fail_on_read_call;
+static char serial_capture[256U];
+static size_t serial_capture_length;
+
+void serial_write_n(const char *text, size_t length) {
+    if (text == NULL) return;
+    size_t available = sizeof(serial_capture) - serial_capture_length;
+    if (length > available) length = available;
+    memcpy(serial_capture + serial_capture_length, text, length);
+    serial_capture_length += length;
+}
+void serial_write(const char *text) {
+    if (text != NULL) serial_write_n(text, strlen(text));
+}
 
 bool vfs_has_filesystem(void) { return true; }
 
@@ -161,6 +174,98 @@ static void test_shared_open_file_descriptions_and_fcntl(void) {
            -NEXUS_EBADF);
 }
 
+static void test_pread64_and_readv_preserve_expected_offsets(void) {
+    const int64_t descriptor = open_test_descriptor();
+    assert(descriptor == 3);
+    uint8_t pread_buffer[5U] = {0};
+    assert(usermode_sys_pread64((uint64_t)descriptor,
+        (uint64_t)(uintptr_t)pread_buffer, sizeof(pread_buffer), 4096U) == 5);
+    for (size_t i = 0U; i < sizeof(pread_buffer); ++i)
+        assert(pread_buffer[i] == test_file[4096U + i]);
+
+    /* pread64 never changes the descriptor's shared sequential offset. */
+    uint8_t first = 0U;
+    assert(usermode_sys_read((uint64_t)descriptor,
+        (uint64_t)(uintptr_t)&first, 1U) == 1);
+    assert(first == test_file[0]);
+
+    struct test_iovec { uint64_t base; uint64_t length; };
+    uint8_t part_a[2U] = {0}, part_b[3U] = {0};
+    struct test_iovec vectors[2] = {
+        {(uint64_t)(uintptr_t)part_a, sizeof(part_a)},
+        {(uint64_t)(uintptr_t)part_b, sizeof(part_b)}
+    };
+    assert(usermode_sys_readv((uint64_t)descriptor,
+        (uint64_t)(uintptr_t)vectors, 2U) == 5);
+    assert(part_a[0] == test_file[1] && part_a[1] == test_file[2]);
+    assert(part_b[0] == test_file[3] && part_b[1] == test_file[4] &&
+           part_b[2] == test_file[5]);
+
+    assert(usermode_sys_readv((uint64_t)descriptor,
+        (uint64_t)(uintptr_t)vectors, 17U) == -NEXUS_EINVAL);
+    assert(usermode_sys_close((uint64_t)descriptor) == 0);
+}
+
+static void test_writev_emits_vectors_in_order(void) {
+    char one[] = "Nexus ";
+    char two[] = "native I/O";
+    struct test_iovec { uint64_t base; uint64_t length; };
+    struct test_iovec vectors[2] = {
+        {(uint64_t)(uintptr_t)one, sizeof(one) - 1U},
+        {(uint64_t)(uintptr_t)two, sizeof(two) - 1U}
+    };
+    serial_capture_length = 0U;
+    assert(usermode_sys_writev(1U, (uint64_t)(uintptr_t)vectors, 2U) ==
+           (int64_t)(sizeof(one) + sizeof(two) - 2U));
+    char output[64U] = {0};
+    bool truncated = false;
+    const size_t output_length = usermode_console_output_copy(
+        output, sizeof(output), &truncated);
+    assert(!truncated);
+    assert(output_length == sizeof(one) + sizeof(two) - 2U);
+    assert(memcmp(output, "Nexus native I/O", output_length) == 0);
+    assert(usermode_sys_writev(3U, (uint64_t)(uintptr_t)vectors, 2U) ==
+           -NEXUS_EBADF);
+    assert(usermode_sys_writev(1U, (uint64_t)(uintptr_t)vectors, 17U) ==
+           -NEXUS_EINVAL);
+}
+
+static void test_dup_dup2_and_dup3_share_open_file_description(void) {
+    const int64_t original = open_test_descriptor();
+    assert(original == 3);
+    const int64_t duplicate = usermode_sys_dup((uint64_t)original);
+    assert(duplicate == 4);
+    const int64_t fixed = usermode_sys_dup2(
+        (uint64_t)original, 6U, false, true);
+    assert(fixed == 6);
+    const int64_t cloexec = usermode_sys_dup2(
+        (uint64_t)original, 7U, true, false);
+    assert(cloexec == 7);
+    assert(usermode_sys_dup2((uint64_t)original, 3U, false, false) ==
+           -NEXUS_EINVAL);
+    assert(usermode_sys_fcntl(7U, 1U, 0U) == 1);
+
+    uint8_t a = 0U, b = 0U;
+    assert(usermode_sys_read((uint64_t)original,
+        (uint64_t)(uintptr_t)&a, 1U) == 1);
+    assert(usermode_sys_read((uint64_t)duplicate,
+        (uint64_t)(uintptr_t)&b, 1U) == 1);
+    assert(a == test_file[0] && b == test_file[1]);
+
+    /* dup2 atomically replaces a destination and keeps source alive. */
+    assert(usermode_sys_dup2((uint64_t)duplicate, 6U, false, true) == 6);
+    assert(usermode_sys_close((uint64_t)original) == 0);
+    assert(usermode_sys_read(6U, (uint64_t)(uintptr_t)&a, 1U) == 1);
+    assert(a == test_file[2]);
+
+    assert(usermode_sys_close((uint64_t)duplicate) == 0);
+    assert(usermode_sys_close(6U) == 0);
+    assert(usermode_sys_read(7U, (uint64_t)(uintptr_t)&a, 1U) == 1);
+    assert(a == test_file[3]);
+    assert(usermode_sys_close(7U) == 0);
+    assert(usermode_sys_close(7U) == -NEXUS_EBADF);
+}
+
 static void test_invalid_bounds_and_descriptor_are_rejected(void) {
     uint8_t mapping[64U] = {0};
     int64_t descriptor = open_test_descriptor();
@@ -211,6 +316,9 @@ int main(void) {
     fill_test_file();
     test_eager_private_file_mapping_and_offset_preservation();
     test_shared_open_file_descriptions_and_fcntl();
+    test_pread64_and_readv_preserve_expected_offsets();
+    test_writev_emits_vectors_in_order();
+    test_dup_dup2_and_dup3_share_open_file_description();
     test_invalid_bounds_and_descriptor_are_rejected();
     test_short_read_and_copy_fault_restore_file_offset();
     puts("NEXUS LINUX FILE-BACKED PRIVATE MMAP TESTS PASSED");

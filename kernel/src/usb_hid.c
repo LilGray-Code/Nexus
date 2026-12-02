@@ -248,24 +248,28 @@ static bool hid_gamepad_add_input(
                     layout->hat_minimum = global->logical_minimum;
                     layout->hat_maximum = global->logical_maximum;
                 } else {
-                    if (layout->axis_count >= NEXUS_USB_GAMEPAD_MAX_AXES)
+                    const uint8_t axis_index = (uint8_t)(id - 0x30U);
+                    const uint8_t axis_bit = (uint8_t)(1U << axis_index);
+                    if ((layout->axis_valid_mask & axis_bit) != 0U)
                         return false;
+                    layout->axis_valid_mask |= axis_bit;
                     struct nexus_usb_gamepad_axis *axis =
-                        &layout->axes[layout->axis_count++];
+                        &layout->axes[axis_index];
                     axis->bit_offset = field_offset;
                     axis->bit_size = (uint8_t)global->report_size;
                     axis->usage = (uint8_t)id;
                     axis->logical_minimum = global->logical_minimum;
                     axis->logical_maximum = global->logical_maximum;
+                    if (layout->axis_count <= axis_index)
+                        layout->axis_count = (uint8_t)(axis_index + 1U);
                 }
             } else if (page == HID_PAGE_BUTTON && id >= 1U &&
                        id <= NEXUS_USB_GAMEPAD_MAX_BUTTONS) {
-                if (layout->button_count >=
-                    NEXUS_USB_GAMEPAD_MAX_BUTTONS) return false;
                 const uint8_t button = (uint8_t)(id - 1U);
-                for (uint8_t prior = 0U; prior < layout->button_count; ++prior) {
-                    if ((uint8_t)(prior + 1U) == id) return false;
-                }
+                const uint32_t button_bit = UINT32_C(1) << button;
+                if ((layout->button_valid_mask & button_bit) != 0U)
+                    return false;
+                layout->button_valid_mask |= button_bit;
                 layout->button_offsets[button] = field_offset;
                 layout->button_sizes[button] = (uint8_t)global->report_size;
                 if (layout->button_count <= button)
@@ -277,27 +281,26 @@ static bool hid_gamepad_add_input(
     return true;
 }
 
-bool usb_hid_gamepad_parse_descriptor(
+bool usb_hid_gamepad_parse_descriptor_multi(
     const uint8_t *descriptor, size_t length,
-    struct nexus_usb_gamepad_layout *layout) {
+    struct nexus_usb_gamepad_multi_layout *layout) {
     if (descriptor == NULL || layout == NULL || length == 0U ||
         length > 512U) return false;
 
-    struct nexus_usb_gamepad_layout parsed = {0};
+    struct nexus_usb_gamepad_multi_layout parsed = {0};
     struct hid_global_state global = {0};
     struct hid_global_state global_stack[HID_GAMEPAD_GLOBAL_STACK];
     struct hid_local_state local = {0};
+    uint32_t bit_offsets[NEXUS_USB_GAMEPAD_MAX_REPORTS] = {0U};
     uint8_t global_depth = 0U;
     uint8_t collection_depth = 0U;
     bool in_gamepad = false;
     bool saw_report_id = false;
     bool saw_report_without_id = false;
-    uint8_t selected_report_id = 0U;
-    uint32_t bit_offset = 0U;
 
     for (size_t offset = 0U; offset < length;) {
         const uint8_t prefix = descriptor[offset++];
-        if (prefix == 0xFEU) return false; /* Long items are not needed here. */
+        if (prefix == 0xFEU) return false;
         const uint8_t size_code = prefix & 0x03U;
         const uint8_t item_size = size_code == 3U ? 4U : size_code;
         const uint8_t item_type = (prefix >> 2) & 0x03U;
@@ -307,41 +310,41 @@ bool usb_hid_gamepad_parse_descriptor(
             descriptor + offset, item_size);
         offset += item_size;
 
-        if (item_type == 1U) { /* Global item. */
+        if (item_type == 1U) {
             switch (item_tag) {
-                case 0U: /* Usage Page */
+                case 0U:
                     if (value > 0xFFFFU) return false;
                     global.usage_page = (uint16_t)value;
                     break;
-                case 1U: /* Logical Minimum */
+                case 1U:
                     global.logical_minimum =
                         hid_item_signed(value, item_size);
                     break;
-                case 2U: /* Logical Maximum */
+                case 2U:
                     global.logical_maximum =
                         global.logical_minimum < 0
                         ? hid_item_signed(value, item_size)
                         : (value > INT32_MAX ? INT32_MAX : (int32_t)value);
                     break;
-                case 7U: /* Report Size */
+                case 7U:
                     if (value > 32U) return false;
                     global.report_size = value;
                     break;
-                case 8U: /* Report ID */
+                case 8U:
                     if (value == 0U || value > 255U) return false;
                     global.report_id = (uint8_t)value;
                     break;
-                case 9U: /* Report Count */
+                case 9U:
                     if (value > 64U) return false;
                     global.report_count = value;
                     break;
-                case 10U: /* Push */
+                case 10U:
                     if (item_size != 0U ||
                         global_depth >= HID_GAMEPAD_GLOBAL_STACK)
                         return false;
                     global_stack[global_depth++] = global;
                     break;
-                case 11U: /* Pop */
+                case 11U:
                     if (item_size != 0U || global_depth == 0U)
                         return false;
                     global = global_stack[--global_depth];
@@ -352,20 +355,20 @@ bool usb_hid_gamepad_parse_descriptor(
             continue;
         }
 
-        if (item_type == 2U) { /* Local item. */
+        if (item_type == 2U) {
             const uint32_t usage = hid_local_usage(
                 value, global.usage_page, item_size);
             switch (item_tag) {
-                case 0U: /* Usage */
+                case 0U:
                     if (local.usage_count >= HID_GAMEPAD_MAX_LOCAL_USAGES)
                         return false;
                     local.usages[local.usage_count++] = usage;
                     break;
-                case 1U: /* Usage Minimum */
+                case 1U:
                     local.usage_minimum = value & 0xFFFFU;
                     local.has_usage_range = true;
                     break;
-                case 2U: /* Usage Maximum */
+                case 2U:
                     local.usage_maximum = value & 0xFFFFU;
                     break;
                 default:
@@ -374,9 +377,9 @@ bool usb_hid_gamepad_parse_descriptor(
             continue;
         }
 
-        if (item_type != 0U) continue; /* Reserved type. */
+        if (item_type != 0U) continue;
 
-        if (item_tag == 10U) { /* Collection */
+        if (item_tag == 10U) {
             if (collection_depth >= 8U) return false;
             uint32_t usage = 0U;
             if (hid_gamepad_usage_for_field(&local, 0U,
@@ -384,44 +387,91 @@ bool usb_hid_gamepad_parse_descriptor(
                 (value & 0xFFU) == 1U &&
                 (usage >> 16) == HID_PAGE_GENERIC_DESKTOP &&
                 ((uint16_t)usage == 0x04U ||
-                 (uint16_t)usage == 0x05U)) {
+                 (uint16_t)usage == 0x05U))
                 in_gamepad = true;
-            }
             ++collection_depth;
-        } else if (item_tag == 12U) { /* End Collection */
+        } else if (item_tag == 12U) {
             if (item_size != 0U || collection_depth == 0U) return false;
             --collection_depth;
             if (collection_depth == 0U) in_gamepad = false;
-        } else if (item_tag == 8U) { /* Input */
-            if (global.report_id != 0U) {
-                if (saw_report_without_id ||
-                    (saw_report_id &&
-                     selected_report_id != global.report_id))
-                    return false;
+        } else if (item_tag == 8U) {
+            const uint8_t report_id = global.report_id;
+            if (report_id != 0U) {
+                if (saw_report_without_id) return false;
                 saw_report_id = true;
-                selected_report_id = global.report_id;
-                if (bit_offset == 0U) bit_offset = 8U;
-            } else if (saw_report_id) {
-                return false;
             } else {
+                if (saw_report_id) return false;
                 saw_report_without_id = true;
             }
-            if (!hid_gamepad_add_input(&parsed, &global, &local,
-                    value, &bit_offset, in_gamepad)) return false;
+
+            uint8_t report_index = 0U;
+            bool found = false;
+            for (uint8_t i = 0U; i < parsed.report_count; ++i) {
+                if (parsed.reports[i].report_id == report_id) {
+                    report_index = i;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                if (parsed.report_count >= NEXUS_USB_GAMEPAD_MAX_REPORTS)
+                    return false;
+                report_index = parsed.report_count++;
+                parsed.reports[report_index].report_id = report_id;
+                bit_offsets[report_index] = report_id == 0U ? 0U : 8U;
+            }
+
+            if (!hid_gamepad_add_input(
+                    &parsed.reports[report_index], &global, &local,
+                    value, &bit_offsets[report_index], in_gamepad))
+                return false;
         }
-        /* Local usage state is scoped to one Main item. */
         local = (struct hid_local_state){0};
     }
 
-    if (collection_depth != 0U || parsed.axis_count == 0U ||
-        (parsed.button_count == 0U && parsed.hat_size == 0U) ||
-        bit_offset == 0U || bit_offset > 512U) return false;
-    parsed.report_id = selected_report_id;
-    parsed.report_bytes = (uint8_t)((bit_offset + 7U) / 8U);
-    if (parsed.report_bytes == 0U ||
-        parsed.report_bytes > NEXUS_USB_GAMEPAD_MAX_REPORT_BYTES)
-        return false;
+    if (collection_depth != 0U) return false;
+
+    uint8_t compact_count = 0U;
+    for (uint8_t i = 0U; i < parsed.report_count; ++i) {
+        struct nexus_usb_gamepad_layout candidate = parsed.reports[i];
+        if (bit_offsets[i] == 0U || bit_offsets[i] > 512U) return false;
+        candidate.report_bytes = (uint8_t)((bit_offsets[i] + 7U) / 8U);
+        if (candidate.report_bytes == 0U ||
+            candidate.report_bytes > NEXUS_USB_GAMEPAD_MAX_REPORT_BYTES)
+            return false;
+
+        /* Ignore status/battery reports which contain no game controls. */
+        if (candidate.axis_valid_mask == 0U &&
+            candidate.button_valid_mask == 0U &&
+            candidate.hat_size == 0U) continue;
+
+        parsed.reports[compact_count++] = candidate;
+        parsed.max_report_bytes =
+            candidate.report_bytes > parsed.max_report_bytes
+                ? candidate.report_bytes : parsed.max_report_bytes;
+        parsed.axis_valid_mask |= candidate.axis_valid_mask;
+        parsed.button_valid_mask |= candidate.button_valid_mask;
+        if (parsed.axis_count < candidate.axis_count)
+            parsed.axis_count = candidate.axis_count;
+    }
+    parsed.report_count = compact_count;
+    if (parsed.report_count == 0U || parsed.axis_valid_mask == 0U ||
+        (parsed.button_valid_mask == 0U &&
+         parsed.reports[0].hat_size == 0U)) return false;
+
     *layout = parsed;
+    return true;
+}
+
+bool usb_hid_gamepad_parse_descriptor(
+    const uint8_t *descriptor, size_t length,
+    struct nexus_usb_gamepad_layout *layout) {
+    if (layout == NULL) return false;
+    struct nexus_usb_gamepad_multi_layout multi = {0};
+    if (!usb_hid_gamepad_parse_descriptor_multi(
+            descriptor, length, &multi) || multi.report_count != 1U)
+        return false;
+    *layout = multi.reports[0];
     return true;
 }
 
@@ -471,69 +521,121 @@ static int16_t hid_gamepad_normalize_axis(
     return (int16_t)normalized;
 }
 
+bool usb_hid_gamepad_update_state(
+    const struct nexus_usb_gamepad_multi_layout *layout,
+    const uint8_t *report, size_t report_length,
+    uint16_t device_id, uint16_t vendor_id, uint16_t product_id,
+    struct nexus_usb_gamepad_event *state) {
+    if (layout == NULL || report == NULL || state == NULL ||
+        layout->report_count == 0U ||
+        layout->report_count > NEXUS_USB_GAMEPAD_MAX_REPORTS ||
+        layout->axis_count > NEXUS_USB_GAMEPAD_MAX_AXES ||
+        report_length == 0U || report_length > 4096U)
+        return false;
+
+    const uint8_t report_id = report[0];
+    const struct nexus_usb_gamepad_layout *selected = NULL;
+    for (uint8_t i = 0U; i < layout->report_count; ++i) {
+        if (layout->reports[i].report_id == report_id) {
+            selected = &layout->reports[i];
+            break;
+        }
+    }
+    if (selected == NULL || selected->report_bytes == 0U ||
+        selected->report_bytes > NEXUS_USB_GAMEPAD_MAX_REPORT_BYTES ||
+        report_length < selected->report_bytes ||
+        (selected->report_id == 0U && report_length < selected->report_bytes))
+        return false;
+
+    struct nexus_usb_gamepad_event updated = *state;
+    if (updated.device_id != device_id ||
+        updated.vendor_id != vendor_id || updated.product_id != product_id) {
+        updated = (struct nexus_usb_gamepad_event){0};
+        updated.device_id = device_id;
+        updated.vendor_id = vendor_id;
+        updated.product_id = product_id;
+        updated.hat = 0xFFU;
+    }
+    updated.flags = 0U;
+    updated.axis_count = layout->axis_count;
+
+    for (uint8_t axis_index = 0U;
+         axis_index < NEXUS_USB_GAMEPAD_MAX_AXES; ++axis_index) {
+        if ((selected->axis_valid_mask & (uint8_t)(1U << axis_index)) == 0U)
+            continue;
+        const struct nexus_usb_gamepad_axis *axis =
+            &selected->axes[axis_index];
+        uint32_t raw_bits = 0U;
+        if (!hid_gamepad_extract_bits(report, report_length,
+                axis->bit_offset, axis->bit_size, &raw_bits))
+            return false;
+        const int32_t raw = axis->logical_minimum < 0
+            ? hid_gamepad_signed_value(raw_bits, axis->bit_size)
+            : (raw_bits > INT32_MAX ? INT32_MAX : (int32_t)raw_bits);
+        updated.axes[axis_index] = hid_gamepad_normalize_axis(
+            raw, axis->logical_minimum, axis->logical_maximum);
+    }
+
+    for (uint8_t button = 0U;
+         button < NEXUS_USB_GAMEPAD_MAX_BUTTONS; ++button) {
+        const uint32_t mask = UINT32_C(1) << button;
+        if ((selected->button_valid_mask & mask) == 0U) continue;
+        uint32_t raw = 0U;
+        if (!hid_gamepad_extract_bits(report, report_length,
+                selected->button_offsets[button],
+                selected->button_sizes[button], &raw))
+            return false;
+        if (raw != 0U) updated.buttons |= mask;
+        else updated.buttons &= ~mask;
+    }
+
+    if (selected->hat_size != 0U) {
+        uint32_t raw_bits = 0U;
+        if (!hid_gamepad_extract_bits(report, report_length,
+                selected->hat_offset, selected->hat_size, &raw_bits))
+            return false;
+        const int32_t raw = selected->hat_minimum < 0
+            ? hid_gamepad_signed_value(raw_bits, selected->hat_size)
+            : (int32_t)raw_bits;
+        updated.hat = 0xFFU;
+        if (raw >= selected->hat_minimum &&
+            raw <= selected->hat_maximum &&
+            selected->hat_maximum >= selected->hat_minimum) {
+            const int64_t range =
+                (int64_t)selected->hat_maximum -
+                (int64_t)selected->hat_minimum + 1LL;
+            const int64_t position =
+                (int64_t)raw - (int64_t)selected->hat_minimum;
+            if (range > 0LL) {
+                updated.hat = (uint8_t)((position * 8LL) / range);
+                if (updated.hat > 7U) updated.hat = 7U;
+            }
+        }
+    }
+
+    *state = updated;
+    return true;
+}
+
 bool usb_hid_gamepad_decode(
     const struct nexus_usb_gamepad_layout *layout,
     const uint8_t *report, size_t report_length,
     uint16_t device_id, uint16_t vendor_id, uint16_t product_id,
     struct nexus_usb_gamepad_event *event) {
-    if (layout == NULL || report == NULL || event == NULL ||
-        layout->report_bytes == 0U ||
-        layout->report_bytes > NEXUS_USB_GAMEPAD_MAX_REPORT_BYTES ||
-        layout->axis_count > NEXUS_USB_GAMEPAD_MAX_AXES ||
-        report_length < layout->report_bytes || report_length > 4096U)
-        return false;
-    if (layout->report_id != 0U &&
-        (report_length == 0U || report[0] != layout->report_id))
-        return false;
+    if (layout == NULL || event == NULL) return false;
+    struct nexus_usb_gamepad_multi_layout multi = {0};
+    multi.report_count = 1U;
+    multi.max_report_bytes = layout->report_bytes;
+    multi.axis_count = layout->axis_count;
+    multi.axis_valid_mask = layout->axis_valid_mask;
+    multi.button_valid_mask = layout->button_valid_mask;
+    multi.reports[0] = *layout;
 
-    const struct nexus_usb_gamepad_layout *p = layout;
     struct nexus_usb_gamepad_event decoded = {0};
-    decoded.device_id = device_id;
-    decoded.vendor_id = vendor_id;
-    decoded.product_id = product_id;
-    decoded.axis_count = p->axis_count;
     decoded.hat = 0xFFU;
-
-    for (uint8_t i = 0U; i < p->axis_count; ++i) {
-        const struct nexus_usb_gamepad_axis *axis = &p->axes[i];
-        uint32_t raw_bits = 0U;
-        if (!hid_gamepad_extract_bits(report, report_length,
-                axis->bit_offset, axis->bit_size, &raw_bits)) return false;
-        const int32_t raw = axis->logical_minimum < 0
-            ? hid_gamepad_signed_value(raw_bits, axis->bit_size)
-            : (raw_bits > INT32_MAX ? INT32_MAX : (int32_t)raw_bits);
-        decoded.axes[i] = hid_gamepad_normalize_axis(
-            raw, axis->logical_minimum, axis->logical_maximum);
-    }
-
-    for (uint8_t i = 0U; i < p->button_count; ++i) {
-        if (p->button_sizes[i] == 0U) continue;
-        uint32_t raw = 0U;
-        if (!hid_gamepad_extract_bits(report, report_length,
-                p->button_offsets[i], p->button_sizes[i], &raw))
-            return false;
-        if (raw != 0U) decoded.buttons |= 1U << i;
-    }
-
-    if (p->hat_size != 0U) {
-        uint32_t raw_bits = 0U;
-        if (!hid_gamepad_extract_bits(report, report_length,
-                p->hat_offset, p->hat_size, &raw_bits)) return false;
-        const int32_t raw = p->hat_minimum < 0
-            ? hid_gamepad_signed_value(raw_bits, p->hat_size)
-            : (int32_t)raw_bits;
-        if (raw >= p->hat_minimum && raw <= p->hat_maximum &&
-            p->hat_maximum >= p->hat_minimum) {
-            const int64_t range =
-                (int64_t)p->hat_maximum - (int64_t)p->hat_minimum + 1LL;
-            const int64_t position =
-                (int64_t)raw - (int64_t)p->hat_minimum;
-            if (range > 0LL) {
-                decoded.hat = (uint8_t)((position * 8LL) / range);
-                if (decoded.hat > 7U) decoded.hat = 7U;
-            }
-        }
-    }
+    if (!usb_hid_gamepad_update_state(
+            &multi, report, report_length, device_id, vendor_id,
+            product_id, &decoded)) return false;
     *event = decoded;
     return true;
 }

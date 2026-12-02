@@ -11,7 +11,8 @@ The first Nexus-owned native application ABI targets x86-64 **static ELF64 ET_EX
 - display size, pixel format, and byte stride;
 - monotonic timer ticks and interruptible sleep;
 - bounded XRGB8888 framebuffer blits;
-- optional AC'97 48 kHz, signed 16-bit stereo PCM playback in one bounded DMA chunk (maximum 1,024 frames per submission).
+- optional AC'97 48 kHz, signed 16-bit stereo PCM playback in one bounded DMA chunk (maximum 1,024 frames per submission);
+- a multi-source audio mix syscall that combines up to eight user-supplied S16 stereo blocks with per-channel Q15 gain into one output block.
 
 The kernel checks user pointers before copying data. Frame submission is capped at 16,384 source pixels per call. Input events and all SDK structures have fixed layout assertions in `kernel/tests/app_abi_layout_test.c`.
 
@@ -24,7 +25,7 @@ make -C sdk
 make -C sdk inspect
 ```
 
-This produces `sdk/build/kinetic_demo.elf`, `sdk/build/gamepad_demo.elf`, `sdk/build/audio_demo.elf`, and `sdk/build/pie_demo.elf`. The first three are static ET_EXEC images. The PIE demo is a static ET_DYN image that verifies the kernel's relative-relocation handling; none of these demos requires external shared libraries or a dynamic interpreter. Put a demo on a readable Nexus volume and use the desktop Files app's Run action to launch it. Press Escape to exit each demo. The gamepad demo displays normalized axis bars and button state, and clears its connected state when xHCI reports a controller disconnect. The audio demo requests one 1,024-frame AC'97 PCM chunk at a time and plays a 440 Hz stereo test tone when a supported controller is present.
+This produces `sdk/build/kinetic_demo.elf`, `sdk/build/gamepad_demo.elf`, `sdk/build/audio_demo.elf`, `sdk/build/audio_mix_demo.elf`, and `sdk/build/pie_demo.elf`. The first three are static ET_EXEC images. The PIE demo is a static ET_DYN image that verifies the kernel's relative-relocation handling; none of these demos requires external shared libraries or a dynamic interpreter. Put a demo on a readable Nexus volume and use the desktop Files app's Run action to launch it. Press Escape to exit each demo. The gamepad demo displays normalized axis bars and button state, and clears its connected state when xHCI reports a controller disconnect. The audio demo requests one 1,024-frame AC'97 PCM chunk at a time and plays a 440 Hz stereo test tone when a supported controller is present. The audio-mix demo supplies 440 Hz and 660 Hz streams with independent left/right gains to the new multi-source mix syscall.
 
 
 The `inspect` target also reports ELF headers/program headers and a short disassembly using `file`, `readelf`, and `objdump`. It is a host-side build/inspection workflow; these tools are not yet shipped as native Nexus applications.

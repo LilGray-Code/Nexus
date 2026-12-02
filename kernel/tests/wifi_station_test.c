@@ -426,9 +426,56 @@ static void test_wpa2_ccmp_ethernet_data_and_replay_protection(void) {
         &station, protected_frame, protected_length,
         received, sizeof(received), &received_length));
     assert(received_length == sizeof(ethernet));
-    assert(copy /* avoid accidental pointer-based checks */ != NULL);
     for (size_t i = 14U; i < received_length; ++i)
         assert(received[i] == ethernet[i]);
+    assert(!nexus_wifi_station_parse_ethernet_mpdu(
+        &station, protected_frame, protected_length,
+        received, sizeof(received), &received_length)); /* Group replay. */
+
+    /* A failed MIC must not consume a group replay-window packet number. */
+    assert(nexus_wpa2_ccmp_protect_frame(
+        group_tk, 1U, 4U, incoming_header, sizeof(incoming_header),
+        plaintext, 8U + sizeof(ethernet) - 14U,
+        protected_frame, sizeof(protected_frame), &protected_length));
+    protected_frame[protected_length - 1U] ^= 0x80U;
+    assert(!nexus_wifi_station_parse_ethernet_mpdu(
+        &station, protected_frame, protected_length,
+        received, sizeof(received), &received_length));
+    assert(nexus_wpa2_ccmp_protect_frame(
+        group_tk, 1U, 4U, incoming_header, sizeof(incoming_header),
+        plaintext, 8U + sizeof(ethernet) - 14U,
+        protected_frame, sizeof(protected_frame), &protected_length));
+    assert(nexus_wifi_station_parse_ethernet_mpdu(
+        &station, protected_frame, protected_length,
+        received, sizeof(received), &received_length));
+}
+
+static void test_fragmented_from_ds_data_is_rejected(void) {
+    static const uint8_t station_mac[6] =
+        {0x02U,0xAAU,0xBBU,0xCCU,0xDDU,0xEEU};
+    static const uint8_t bssid[6] =
+        {0x00U,0x11U,0x22U,0x33U,0x44U,0x55U};
+    static const uint8_t remote_mac[6] =
+        {0x02U,0x66U,0x77U,0x88U,0x99U,0xAAU};
+    struct mock_radio radio = {0};
+    struct nexus_wifi_station station;
+    associate_station(&station, &radio, NEXUS_WIFI_SECURITY_OPEN);
+
+    uint8_t frame[40] = {0U};
+    frame[0] = 0x08U;
+    frame[1] = 0x06U; /* From-DS + More Fragments. */
+    copy(frame + 4U, station_mac, 6U);
+    copy(frame + 10U, bssid, 6U);
+    copy(frame + 16U, remote_mac, 6U);
+    uint8_t ethernet[64];
+    size_t ethernet_length = 0U;
+    assert(!nexus_wifi_station_parse_ethernet_mpdu(
+        &station, frame, 40U, ethernet, sizeof(ethernet), &ethernet_length));
+
+    frame[1] = 0x02U;
+    le16(frame + 22U, 1U); /* Fragment number != 0. */
+    assert(!nexus_wifi_station_parse_ethernet_mpdu(
+        &station, frame, 40U, ethernet, sizeof(ethernet), &ethernet_length));
 }
 
 static void test_invalid_frames_and_security_modes_fail_closed(void) {
@@ -471,6 +518,7 @@ int main(void) {
     test_eapol_data_encapsulation_and_receive();
     test_open_ethernet_encapsulation_and_decapsulation();
     test_wpa2_ccmp_ethernet_data_and_replay_protection();
+    test_fragmented_from_ds_data_is_rejected();
     test_invalid_frames_and_security_modes_fail_closed();
     return 0;
 }

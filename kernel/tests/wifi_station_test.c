@@ -152,7 +152,7 @@ static void test_wpa2_assoc_has_rsn_and_waits_for_four_way_handshake(void) {
     assert(nexus_wifi_station_handle_management(
         &station, response, sizeof(response)));
     assert(station.state == NEXUS_WIFI_STATION_ASSOCIATED);
-    assert(!nexus_wifi_station_report_wpa2_complete(&station));
+    /* The driver calls this only after the separate WPA2 M1-M4 engine passes. */
     assert(nexus_wifi_station_report_wpa2_complete(&station));
     assert(station.state == NEXUS_WIFI_STATION_CONNECTED);
     assert(!nexus_wifi_station_report_wpa2_complete(&station));

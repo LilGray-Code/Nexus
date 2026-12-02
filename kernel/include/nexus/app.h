@@ -29,6 +29,10 @@
 #define NEXUS_APP_SYS_GAMEPAD_POLL 13ULL
 #define NEXUS_APP_SYS_AUDIO_WRITE 14ULL
 #define NEXUS_APP_SYS_CPU_INFO 15ULL
+#define NEXUS_APP_SYS_RENDER_DEVICE_QUERY 16ULL
+#define NEXUS_APP_SYS_RENDER_RESOURCE_CREATE 17ULL
+#define NEXUS_APP_SYS_RENDER_RESOURCE_DESTROY 18ULL
+#define NEXUS_APP_SYS_RENDER_RESOURCE_CLEAR 19ULL
 
 #define NEXUS_APP_INPUT_KEYBOARD 1U
 #define NEXUS_APP_INPUT_MOUSE 2U
@@ -114,6 +118,58 @@ struct nexus_app_cpu_info {
     char vendor[13];
     char brand[49];
 };
+
+
+#define NEXUS_APP_RENDER_BACKEND_NONE 0U
+#define NEXUS_APP_RENDER_BACKEND_VIRTIO_VIRGL 1U
+#define NEXUS_APP_RENDER_CAP_HARDWARE_3D       (1U << 0)
+#define NEXUS_APP_RENDER_CAP_COLOR_TARGETS     (1U << 1)
+#define NEXUS_APP_RENDER_CAP_COLOR_CLEAR       (1U << 2)
+#define NEXUS_APP_RENDER_CAP_COMPLETION_FENCES (1U << 3)
+#define NEXUS_APP_RENDER_FORMAT_BGRA8_UNORM 1U
+#define NEXUS_APP_RENDER_USAGE_COLOR_TARGET 1U
+
+/* Real backend capabilities only; a zero feature mask means software fallback. */
+struct nexus_app_render_device_info {
+    uint32_t structure_size;
+    uint32_t abi_version;
+    uint32_t backend;
+    uint32_t capabilities;
+    uint32_t maximum_width;
+    uint32_t maximum_height;
+    uint32_t maximum_resources_per_process;
+    uint32_t caller_resource_count;
+    uint32_t resources_allocated;
+    uint32_t failed_submissions;
+    uint64_t last_submitted_fence;
+    uint64_t last_completed_fence;
+};
+_Static_assert(sizeof(struct nexus_app_render_device_info) == 56U,
+               "render device information ABI must be 56 bytes");
+
+struct nexus_app_render_resource {
+    uint32_t structure_size;
+    uint32_t abi_version;
+    uint32_t width;
+    uint32_t height;
+    uint32_t format;
+    uint32_t usage;
+    uint32_t resource_id; /* Filled by the kernel after successful creation. */
+    uint32_t reserved;
+};
+_Static_assert(sizeof(struct nexus_app_render_resource) == 32U,
+               "render resource ABI must be 32 bytes");
+
+struct nexus_app_render_clear {
+    uint32_t structure_size;
+    uint32_t abi_version;
+    uint32_t resource_id;
+    uint32_t reserved;
+    uint32_t rgba[4]; /* IEEE-754 binary32 bit patterns, R/G/B/A. */
+    uint64_t completed_fence;
+};
+_Static_assert(sizeof(struct nexus_app_render_clear) == 40U,
+               "render clear ABI must be 40 bytes");
 
 struct nexus_app_blit_request {
     uint32_t x;
@@ -261,5 +317,34 @@ static inline int64_t nexus_app_blit(uint32_t x, uint32_t y,
     return nexus_app_syscall3(NEXUS_APP_SYS_FRAMEBUFFER_BLIT,
                               (uint64_t)(uintptr_t)&request, 0U, 0U);
 }
+
+/*
+ * Nexus hardware render service, first native 3D milestone:
+ * query the real backend, create an owned BGRA8 color target, and clear it
+ * with a completed fence. The current contract is not a shader/draw API.
+ */
+static inline int64_t nexus_app_render_query(
+    struct nexus_app_render_device_info *info) {
+    return nexus_app_syscall3(NEXUS_APP_SYS_RENDER_DEVICE_QUERY,
+                              (uint64_t)(uintptr_t)info, 0U, 0U);
+}
+
+static inline int64_t nexus_app_render_resource_create(
+    struct nexus_app_render_resource *resource) {
+    return nexus_app_syscall3(NEXUS_APP_SYS_RENDER_RESOURCE_CREATE,
+                              (uint64_t)(uintptr_t)resource, 0U, 0U);
+}
+
+static inline int64_t nexus_app_render_resource_destroy(uint32_t resource_id) {
+    return nexus_app_syscall3(NEXUS_APP_SYS_RENDER_RESOURCE_DESTROY,
+                              resource_id, 0U, 0U);
+}
+
+static inline int64_t nexus_app_render_clear(
+    struct nexus_app_render_clear *clear) {
+    return nexus_app_syscall3(NEXUS_APP_SYS_RENDER_RESOURCE_CLEAR,
+                              (uint64_t)(uintptr_t)clear, 0U, 0U);
+}
+
 
 #endif

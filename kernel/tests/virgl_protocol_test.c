@@ -455,12 +455,12 @@ static void test_indexed_interleaved_tgsi_mesh_stream(void) {
     uint32_t stream[768U];
     size_t dwords = 0U;
     const char vertex[] =
-        "VERT\\nDCL IN[0]\\nDCL IN[1]\\n"
-        "DCL OUT[0], POSITION\\nDCL OUT[1], COLOR\\n"
-        "MOV OUT[0], IN[0]\\nMOV OUT[1], IN[1]\\nEND\\n";
+        "VERT\nDCL IN[0]\nDCL IN[1]\n"
+        "DCL OUT[0], POSITION\nDCL OUT[1], COLOR\n"
+        "MOV OUT[0], IN[0]\nMOV OUT[1], IN[1]\nEND\n";
     const char fragment[] =
-        "FRAG\\nDCL IN[0], COLOR\\nDCL OUT[0], COLOR\\n"
-        "MOV OUT[0], IN[0]\\nEND\\n";
+        "FRAG\nDCL IN[0], COLOR\nDCL OUT[0], COLOR\n"
+        "MOV OUT[0], IN[0]\nEND\n";
     const struct nexus_virgl_vertex_element elements[2] = {
         {0U, 0U, 0U, NEXUS_VIRGL_FORMAT_R32G32B32_FLOAT},
         {12U, 0U, 0U, NEXUS_VIRGL_FORMAT_R32G32B32A32_FLOAT}

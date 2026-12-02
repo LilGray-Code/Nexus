@@ -298,8 +298,8 @@ static inline bool nexus_gfx2d_fill_triangle(
             const int64_t e0 = nexus_gfx2d_edge(ax, ay, bx, by, x, y);
             const int64_t e1 = nexus_gfx2d_edge(bx, by, cx, cy, x, y);
             const int64_t e2 = nexus_gfx2d_edge(cx, cy, ax, ay, x, y);
-            if ((area > 0 && e0 <= 0 && e1 <= 0 && e2 <= 0) ||
-                (area < 0 && e0 >= 0 && e1 >= 0 && e2 >= 0)) {
+            if ((area > 0 && e0 >= 0 && e1 >= 0 && e2 >= 0) ||
+                (area < 0 && e0 <= 0 && e1 <= 0 && e2 <= 0)) {
                 row[x] = color;
                 drew = true;
             }

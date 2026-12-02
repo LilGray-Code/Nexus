@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "wifi_channel.h"
+
 #define NEXUS_WIFI_MAX_SCAN_RESULTS 32U
 #define NEXUS_WIFI_SSID_MAX 32U
 #define NEXUS_WIFI_PASSPHRASE_MAX 63U
@@ -48,7 +50,11 @@ struct nexus_wifi_driver_ops {
                     const char *passphrase);
     void (*disconnect)(void *context);
     void (*poll)(void *context);
-    /* Optional channel/band-scoped scan. UNKNOWN requests a full-band scan. */
+    /*
+     * Optional channel/band-scoped scan. UNKNOWN requests a full-band scan.
+     * For 2.4 GHz, the driver must query wifi_get_24ghz_channel_plan() and
+     * honor that channel list and its passive/legacy restrictions.
+     */
     bool (*scan_band)(void *context, enum nexus_wifi_band band);
 };
 
@@ -64,6 +70,11 @@ bool wifi_scan(void);
 /* A band-targeted scan requires an explicit scan_band-capable radio driver. */
 bool wifi_scan_band(enum nexus_wifi_band band);
 bool wifi_band_scan_available(void);
+/* 2.4 GHz scanning and joining stay disabled until an explicit domain is set. */
+bool wifi_set_regulatory_domain(enum nexus_wifi_regulatory_domain domain);
+enum nexus_wifi_regulatory_domain wifi_get_regulatory_domain(void);
+bool wifi_get_24ghz_channel_plan(struct nexus_wifi_channel *channels,
+                                 size_t capacity, size_t *count);
 bool wifi_publish_scan_results(const struct nexus_wifi_network *results,
                                size_t count);
 size_t wifi_scan_result_count(void);

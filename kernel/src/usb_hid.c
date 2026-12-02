@@ -432,6 +432,7 @@ bool usb_hid_gamepad_parse_descriptor_multi(
     if (collection_depth != 0U) return false;
 
     uint8_t compact_count = 0U;
+    bool have_hat = false;
     for (uint8_t i = 0U; i < parsed.report_count; ++i) {
         struct nexus_usb_gamepad_layout candidate = parsed.reports[i];
         if (bit_offsets[i] == 0U || bit_offsets[i] > 512U) return false;
@@ -451,13 +452,13 @@ bool usb_hid_gamepad_parse_descriptor_multi(
                 ? candidate.report_bytes : parsed.max_report_bytes;
         parsed.axis_valid_mask |= candidate.axis_valid_mask;
         parsed.button_valid_mask |= candidate.button_valid_mask;
+        if (candidate.hat_size != 0U) have_hat = true;
         if (parsed.axis_count < candidate.axis_count)
             parsed.axis_count = candidate.axis_count;
     }
     parsed.report_count = compact_count;
     if (parsed.report_count == 0U || parsed.axis_valid_mask == 0U ||
-        (parsed.button_valid_mask == 0U &&
-         parsed.reports[0].hat_size == 0U)) return false;
+        (parsed.button_valid_mask == 0U && !have_hat)) return false;
 
     *layout = parsed;
     return true;
@@ -533,12 +534,18 @@ bool usb_hid_gamepad_update_state(
         report_length == 0U || report_length > 4096U)
         return false;
 
-    const uint8_t report_id = report[0];
     const struct nexus_usb_gamepad_layout *selected = NULL;
-    for (uint8_t i = 0U; i < layout->report_count; ++i) {
-        if (layout->reports[i].report_id == report_id) {
-            selected = &layout->reports[i];
-            break;
+    if (layout->report_count == 1U &&
+        layout->reports[0].report_id == 0U) {
+        /* Unnumbered HID reports have no leading report-ID byte. */
+        selected = &layout->reports[0];
+    } else {
+        const uint8_t report_id = report[0];
+        for (uint8_t i = 0U; i < layout->report_count; ++i) {
+            if (layout->reports[i].report_id == report_id) {
+                selected = &layout->reports[i];
+                break;
+            }
         }
     }
     if (selected == NULL || selected->report_bytes == 0U ||

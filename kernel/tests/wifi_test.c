@@ -80,9 +80,6 @@ int main(void) {
     assert(wifi_get_state() == NEXUS_WIFI_SCANNING);
     assert(!wifi_scan());
     assert(!wifi_scan_band(NEXUS_WIFI_BAND_UNKNOWN));
-    assert(!wifi_scan_band(NEXUS_WIFI_BAND_5GHZ) == false);
-    assert(mock.last_scan_band == NEXUS_WIFI_BAND_5GHZ);
-    assert(wifi_get_state() == NEXUS_WIFI_SCANNING);
     struct nexus_wifi_network two_ghz = {0};
     two_ghz.ssid[0] = '2';
     two_ghz.ssid_length = 1U;
@@ -99,6 +96,18 @@ int main(void) {
     assert(wifi_publish_scan_results(&two_ghz, 1U));
     assert(wifi_get_state() == NEXUS_WIFI_READY);
     assert(wifi_scan_result_count() == 1U);
+
+    assert(wifi_scan_band(NEXUS_WIFI_BAND_5GHZ));
+    assert(mock.last_scan_band == NEXUS_WIFI_BAND_5GHZ);
+    struct nexus_wifi_network five_ghz = {0};
+    five_ghz.ssid[0] = '5';
+    five_ghz.ssid_length = 1U;
+    five_ghz.channel = 36U;
+    five_ghz.band = NEXUS_WIFI_BAND_5GHZ;
+    five_ghz.frequency_mhz = 5180U;
+    five_ghz.security = NEXUS_WIFI_SECURITY_WPA2_PSK;
+    assert(!wifi_publish_scan_results(&two_ghz, 1U));
+    assert(wifi_publish_scan_results(&five_ghz, 1U));
     mock.fail_band_scan = true;
     assert(!wifi_scan_band(NEXUS_WIFI_BAND_2GHZ));
     assert(wifi_get_state() == NEXUS_WIFI_FAILED);

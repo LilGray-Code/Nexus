@@ -19,6 +19,7 @@
 
 /* Gallium constants encoded by the Virgl wire protocol. */
 #define NEXUS_VIRGL_PIPE_TEXTURE_2D 2U
+#define NEXUS_VIRGL_FORMAT_B8G8R8A8_UNORM 1U
 #define NEXUS_VIRGL_PIPE_BIND_RENDER_TARGET (1U << 1)
 #define NEXUS_VIRGL_PIPE_CLEAR_COLOR0 (1U << 2)
 

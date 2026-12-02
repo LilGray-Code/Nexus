@@ -154,6 +154,30 @@ static void test_pause_and_resume(void) {
     assert(!status.paused && status.queued_frames == 0U);
 }
 
+static void test_process_exit_drains_final_audio_tail(void) {
+    reset_mock();
+    device_ready = true;
+    nexus_audio_service_init();
+    uint32_t id = 0U;
+    assert(nexus_audio_stream_open(77U, NEXUS_AUDIO_GAIN_Q15_ONE,
+                                  NEXUS_AUDIO_GAIN_Q15_ONE, &id));
+    const int16_t tail[] = {1234, -1234, 2345, -2345};
+    assert(nexus_audio_stream_write(id, tail, 2U) == 2U);
+    assert(nexus_audio_stream_close(id));
+
+    struct nexus_audio_stream_status status;
+    assert(nexus_audio_stream_get_status(id, &status));
+    assert(status.closing && status.queued_frames == 2U);
+    assert(nexus_audio_stream_write(id, tail, 2U) == 0U);
+    assert(!nexus_audio_stream_set_gain(
+        id, NEXUS_AUDIO_GAIN_Q15_ONE, NEXUS_AUDIO_GAIN_Q15_ONE));
+
+    assert(nexus_audio_service_poll());
+    assert(last_output[0] == 1234 && last_output[1] == -1234);
+    assert(last_output[2] == 2345 && last_output[3] == -2345);
+    assert(!nexus_audio_stream_get_status(id, &status));
+}
+
 static void test_ring_wrap_partial_writes_and_backpressure(void) {
     static int16_t initial[NEXUS_AUDIO_SERVICE_RING_FRAMES * 2U];
     static int16_t appended[2000U * 2U];
@@ -199,6 +223,7 @@ int main(void) {
     test_per_stream_gains_and_independent_mixing();
     test_busy_device_preserves_queue_until_retry();
     test_pause_and_resume();
+    test_process_exit_drains_final_audio_tail();
     test_ring_wrap_partial_writes_and_backpressure();
     puts("NEXUS PER-APPLICATION AUDIO STREAM SERVICE TESTS PASSED");
     return 0;

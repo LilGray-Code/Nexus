@@ -33,6 +33,9 @@ int64_t usermode_sys_audio_write(uint64_t user_samples,
 int64_t usermode_sys_audio_mix_write(uint64_t user_streams,
                                      uint64_t stream_count,
                                      uint64_t output_frames);
+/* Associate audio syscalls with the process currently entering/exiting ring 3. */
+void usermode_process_audio_begin(uint32_t pid);
+void usermode_process_audio_end(uint32_t pid);
 int64_t usermode_sys_cpu_info(uint64_t user_info);
 
 extern volatile uint64_t usermode_exit_status;

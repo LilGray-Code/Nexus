@@ -109,11 +109,16 @@ bool nexus_gaming_runtime_record_present(uint32_t pid, uint64_t present_ns) {
         ++active_runtime.present_events;
 
     /*
-     * A calibrated invariant TSC is required for accurate frame times. On
-     * fallback 100 Hz PIT time, we deliberately count present events but do
-     * not publish fabricated FPS/frame-time values.
+     * A calibrated invariant TSC is required for accurate frame times. If
+     * calibration finishes while the game is running, use this present as a
+     * fresh baseline and measure the following complete frame interval.
      */
-    if (!active_runtime.frame_timing_enabled) return true;
+    if (!active_runtime.frame_timing_enabled) {
+        if (!timer_monotonic_high_resolution()) return true;
+        active_runtime.frame_timing_enabled = true;
+        active_runtime.session.last_present_ns = present_ns;
+        return true;
+    }
 
     const struct nexus_gaming_perf_sample sample = {0};
     return nexus_gaming_perf_record_frame(&active_runtime.session,

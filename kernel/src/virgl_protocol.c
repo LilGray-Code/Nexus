@@ -163,17 +163,17 @@ bool nexus_virgl_encode_triangle_red(
 
     size_t cursor = 0U;
     const char *vertex_shader =
-        "VERT\\n"
-        "DCL IN[0]\\n"
-        "DCL OUT[0], POSITION\\n"
-        "MOV OUT[0], IN[0]\\n"
-        "END\\n";
+        "VERT\n"
+        "DCL IN[0]\n"
+        "DCL OUT[0], POSITION\n"
+        "MOV OUT[0], IN[0]\n"
+        "END\n";
     const char *fragment_shader =
-        "FRAG\\n"
-        "DCL OUT[0], COLOR\\n"
-        "IMM[0] FLT32 { 1.0, 0.0, 0.0, 1.0 }\\n"
-        "MOV OUT[0], IMM[0]\\n"
-        "END\\n";
+        "FRAG\n"
+        "DCL OUT[0], COLOR\n"
+        "IMM[0] FLT32 { 1.0, 0.0, 0.0, 1.0 }\n"
+        "MOV OUT[0], IMM[0]\n"
+        "END\n";
 
     /* Create and bind a passthrough vertex shader and constant-red pixel shader. */
     if (!append_shader_text(stream, capacity, &cursor, 11U, 0U,
@@ -218,8 +218,8 @@ bool nexus_virgl_encode_triangle_red(
         !append_dword(stream, capacity, &cursor, 0U) ||
         !append_dword(stream, capacity, &cursor, 0x3F800000U) ||
         !append_dword(stream, capacity, &cursor, 0x00000000U) ||
-        !append_dword(stream, capacity, &cursor, float32_bits(0.0f)) ||
-        !append_dword(stream, capacity, &cursor, float32_bits(0.0f)) ||
+        !append_dword(stream, capacity, &cursor, 0x00000000U) ||
+        !append_dword(stream, capacity, &cursor, 0x00000000U) ||
         !append_bind_object(stream, capacity, &cursor,
                             NEXUS_VIRGL_OBJECT_RASTERIZER, 14U))
         return false;

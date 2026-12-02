@@ -17,6 +17,7 @@ required_sources = {
     "kernel/src/gaming.c",
     "kernel/src/game_library.c",
     "kernel/src/gaming_perf.c",
+    "kernel/src/render_service.c",
 }
 missing_sources = sorted(required_sources - source_files)
 assert not missing_sources, f"gaming source files missing from release: {missing_sources}"
@@ -27,6 +28,11 @@ required_symbols = {
     "nexus_game_library_load",
     "nexus_game_library_launch",
     "nexus_gaming_perf_report",
+    "nexus_render_device_query",
+    "nexus_render_resource_create",
+    "nexus_render_resource_destroy",
+    "nexus_render_resource_clear",
+    "nexus_render_process_cleanup",
 }
 missing_symbols = sorted(required_symbols - release["REQUIRED_KERNEL_SYMBOLS"])
 assert not missing_symbols, f"gaming symbols missing from release checks: {missing_symbols}"
@@ -41,6 +47,13 @@ gaming = (ROOT / "kernel" / "src" / "gaming.c").read_text(encoding="utf-8")
 assert "NEXUS_BREAKOUT" in desktop and "ARCADE.ELF" in desktop
 assert "nexus_game_library_launch" in desktop
 assert "GAMES.NXL" in library
+render_source = (ROOT / "kernel" / "src" / "render_service.c").read_text(encoding="utf-8")
+render_header = (ROOT / "kernel" / "src" / "render_service.h").read_text(encoding="utf-8")
+app_abi = (ROOT / "kernel" / "include" / "nexus" / "app.h").read_text(encoding="utf-8")
+assert "nexus_render_process_cleanup" in render_source
+assert "NEXUS_RENDER_BACKEND_VIRTIO_VIRGL" in render_header
+assert "NEXUS_APP_SYS_RENDER_DEVICE_QUERY 16ULL" in app_abi
+assert "NEXUS_APP_SYS_RENDER_RESOURCE_CLEAR 19ULL" in app_abi
 query = gaming.split("void nexus_gaming_query_system", 1)[1].split(
     "static uint64_t graphics_api_requirements", 1
 )[0]

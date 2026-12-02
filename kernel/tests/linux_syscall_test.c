@@ -14,6 +14,7 @@ static uint64_t mock_writev_args[3];
 static uint64_t mock_dup_args[3];
 static uint64_t mock_open_path;
 static bool mock_open_cloexec;
+static bool mock_open_directory;
 static uint64_t mock_fcntl_fd;
 static uint64_t mock_fcntl_command;
 static uint64_t mock_fcntl_argument;
@@ -34,6 +35,7 @@ static uint64_t mock_statat_path;
 static uint64_t mock_statat_buffer;
 static uint64_t mock_statat_flags;
 static uint64_t mock_statx_args[5];
+static uint64_t mock_getdents_args[3];
 static uint64_t mock_write_fd;
 static uint64_t mock_write_buffer;
 static uint64_t mock_write_length;
@@ -131,6 +133,12 @@ int64_t usermode_sys_open_flags(uint64_t path, bool close_on_exec) {
     mock_open_cloexec = close_on_exec;
     return 9;
 }
+int64_t usermode_sys_open_directory(uint64_t path, bool close_on_exec) {
+    mock_open_path = path;
+    mock_open_cloexec = close_on_exec;
+    mock_open_directory = true;
+    return 10;
+}
 int64_t usermode_sys_fcntl(uint64_t descriptor, uint64_t command,
                            uint64_t argument) {
     mock_fcntl_fd = descriptor;
@@ -141,6 +149,13 @@ int64_t usermode_sys_fcntl(uint64_t descriptor, uint64_t command,
 int64_t usermode_sys_close(uint64_t descriptor) {
     mock_close_fd = descriptor;
     return 0;
+}
+int64_t usermode_sys_getdents64(uint64_t descriptor,
+                               uint64_t buffer, uint64_t count) {
+    mock_getdents_args[0] = descriptor;
+    mock_getdents_args[1] = buffer;
+    mock_getdents_args[2] = count;
+    return 88;
 }
 
 int64_t usermode_sys_fstat(uint64_t descriptor, uint64_t user_stat) {
@@ -296,6 +311,13 @@ static void test_read_openat_and_close_dispatch(void) {
     assert(mock_open_cloexec);
     frame.rdx = 0x80000U | 0x800U; /* Unsupported O_NONBLOCK. */
     assert(nexus_linux_syscall_dispatch(&frame) == -NEXUS_LINUX_EINVAL);
+    frame.rdx = 0U;
+    frame.rdi = (uint64_t)(int64_t)-100;
+    frame.rsi = 0x500100U;
+    frame.rdx = 0x10000U | 0x80000U; /* O_DIRECTORY | O_CLOEXEC */
+    assert(nexus_linux_syscall_dispatch(&frame) == 10);
+    assert(mock_open_directory && mock_open_cloexec);
+    mock_open_directory = false;
     frame.rdx = 0U;
     frame.rdi = 5U;
     assert(nexus_linux_syscall_dispatch(&frame) == -NEXUS_LINUX_EINVAL);
@@ -491,6 +513,18 @@ static void test_getrandom_is_hardware_gated_and_bounded(void) {
     mock_rng_fill_ok = true;
 }
 
+static void test_linux_getdents64_dispatch_registers(void) {
+    struct nexus_linux_syscall_frame frame =
+        make_frame(NEXUS_LINUX_SYS_GETDENTS64);
+    frame.rdi = 3U;
+    frame.rsi = 0x600000U;
+    frame.rdx = 512U;
+    mock_read_fd = 0U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 88);
+    assert(mock_getdents_args[0] == 3U &&
+           mock_getdents_args[1] == 0x600000U &&
+           mock_getdents_args[2] == 512U);
+}
 static void test_linux_statx_dispatch_registers(void) {
     struct nexus_linux_syscall_frame frame =
         make_frame(NEXUS_LINUX_SYS_STATX);
@@ -686,6 +720,7 @@ int main(void) {
     test_gettid_and_set_tid_address_lifecycle();
     test_linux_memory_syscalls_forward_linux_registers();
     test_linux_fcntl_dispatch();
+    test_linux_getdents64_dispatch_registers();
     test_linux_statx_dispatch_registers();
     test_linux_pread_vectored_io_and_dup_dispatch();
     test_linux_file_private_mmap_and_rollback();

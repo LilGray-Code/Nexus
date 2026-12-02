@@ -27,6 +27,10 @@
 #define NEXUS_SYS_GAMEPAD_POLL 13ULL
 #define NEXUS_SYS_AUDIO_WRITE 14ULL
 #define NEXUS_SYS_CPU_INFO 15ULL
+#define NEXUS_SYS_RENDER_DEVICE_QUERY 16ULL
+#define NEXUS_SYS_RENDER_RESOURCE_CREATE 17ULL
+#define NEXUS_SYS_RENDER_RESOURCE_DESTROY 18ULL
+#define NEXUS_SYS_RENDER_RESOURCE_CLEAR 19ULL
 #define NEXUS_SYSCALL_ABI_VERSION 1ULL
 
 /* CPU capabilities exposed to apps; AVX flags mean OS XSAVE/YMM state is live. */
@@ -56,6 +60,7 @@ struct nexus_cpu_capabilities {
 #define NEXUS_ENOENT         2LL
 #define NEXUS_EIO            5LL
 #define NEXUS_EBADF          9LL
+#define NEXUS_EACCES        13LL
 #define NEXUS_EFAULT        14LL
 #define NEXUS_ENODEV        19LL
 #define NEXUS_EMFILE         24LL

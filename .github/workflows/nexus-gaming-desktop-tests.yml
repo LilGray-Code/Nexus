@@ -1,0 +1,150 @@
+name: Nexus Gaming and Native Render Service
+
+on:
+  push:
+    branches:
+      - nexus-gaming-desktop-expansion-20261202
+      - nexus-native-platform-expansion-20261202
+    paths:
+      - "kernel/src/gaming*"
+      - "kernel/src/game_library*"
+      - "kernel/src/render_service.*"
+      - "kernel/src/process.c"
+      - "kernel/src/process.h"
+      - "kernel/src/usermode.c"
+      - "kernel/src/usermode.h"
+      - "kernel/src/interrupts.c"
+      - "kernel/src/syscall.h"
+      - "kernel/src/desktop.c"
+      - "kernel/include/nexus/app.h"
+      - "kernel/include/nexus/graphics2d.h"
+      - "kernel/Makefile"
+      - "kernel/tests/gaming*"
+      - "kernel/tests/game_library_test.c"
+      - "kernel/tests/render_service_test.c"
+      - "kernel/tests/app_abi_layout_test.c"
+      - "kernel/tests/graphics2d_sdk_test.c"
+      - "sdk/Makefile"
+      - "sdk/examples/render_service_demo.c"
+      - "sdk/examples/graphics2d_demo.c"
+      - "sdk/examples/breakout_game.c"
+      - "build/release.py"
+      - ".github/workflows/nexus-gaming-desktop-tests.yml"
+  pull_request:
+    branches:
+      - nexus-original-kernel-roadmap
+      - nexus-gaming-desktop-expansion-20261202
+    paths:
+      - "kernel/src/gaming*"
+      - "kernel/src/game_library*"
+      - "kernel/src/render_service.*"
+      - "kernel/src/process.c"
+      - "kernel/src/process.h"
+      - "kernel/src/usermode.c"
+      - "kernel/src/usermode.h"
+      - "kernel/src/interrupts.c"
+      - "kernel/src/syscall.h"
+      - "kernel/src/desktop.c"
+      - "kernel/include/nexus/app.h"
+      - "kernel/include/nexus/graphics2d.h"
+      - "kernel/Makefile"
+      - "kernel/tests/gaming*"
+      - "kernel/tests/game_library_test.c"
+      - "kernel/tests/render_service_test.c"
+      - "kernel/tests/app_abi_layout_test.c"
+      - "kernel/tests/graphics2d_sdk_test.c"
+      - "sdk/Makefile"
+      - "sdk/examples/render_service_demo.c"
+      - "sdk/examples/graphics2d_demo.c"
+      - "sdk/examples/breakout_game.c"
+      - "build/release.py"
+      - ".github/workflows/nexus-gaming-desktop-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-gaming:
+    name: Native gaming, rendering and kernel integration
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out Nexus
+        uses: actions/checkout@v4
+
+      - name: Test native game capability assessment
+        run: |
+          set -euo pipefail
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/gaming.c kernel/tests/gaming_test.c \
+            -o /tmp/nexus-gaming-test
+          /tmp/nexus-gaming-test
+
+      - name: Test native render service ownership, budgets and cleanup
+        run: |
+          set -euo pipefail
+          cc -DNEXUS_RENDER_SERVICE_HOST_TEST -std=gnu11 -O2 -Wall -Wextra -Werror \
+            -Ikernel/src kernel/src/render_service.c \
+            kernel/tests/render_service_test.c \
+            -o /tmp/nexus-render-service-test
+          /tmp/nexus-render-service-test
+
+      - name: Check public Nexus application ABI structure layouts
+        run: |
+          set -euo pipefail
+          cc -std=gnu11 -O2 -Wall -Wextra -Werror \
+            -Ikernel/include kernel/tests/app_abi_layout_test.c \
+            -o /tmp/nexus-app-abi-layout-test
+          /tmp/nexus-app-abi-layout-test
+
+      - name: Test persistent native game library and launch gates
+        run: |
+          set -euo pipefail
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/sha256.c kernel/src/game_library.c \
+            kernel/tests/game_library_test.c -o /tmp/nexus-game-library-test
+          /tmp/nexus-game-library-test
+
+      - name: Test frame pacing and performance report calculations
+        run: |
+          set -euo pipefail
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/gaming_perf.c \
+            kernel/tests/gaming_perf_test.c -o /tmp/nexus-gaming-perf-test
+          /tmp/nexus-gaming-perf-test
+
+      - name: Build the complete custom Nexus kernel
+        run: |
+          set -euo pipefail
+          make -C kernel -j2
+          test -s build/nexus-kernel.elf
+          nm build/nexus-kernel.elf | grep -q ' nexus_gaming_assess$'
+          nm build/nexus-kernel.elf | grep -q ' nexus_game_library_launch$'
+          nm build/nexus-kernel.elf | grep -q ' nexus_gaming_perf_report$'
+          nm build/nexus-kernel.elf | grep -q ' nexus_render_device_query$'
+          nm build/nexus-kernel.elf | grep -q ' nexus_render_resource_create$'
+          nm build/nexus-kernel.elf | grep -q ' nexus_render_resource_clear$'
+          nm build/nexus-kernel.elf | grep -q ' nexus_render_process_cleanup$'
+
+      - name: Test Nexus native software 2D drawing primitives
+        run: |
+          set -euo pipefail
+          cc -std=gnu11 -O2 -Wall -Wextra -Werror \
+            -Ikernel/include kernel/tests/graphics2d_sdk_test.c \
+            -o /tmp/nexus-graphics2d-sdk-test
+          /tmp/nexus-graphics2d-sdk-test
+
+      - name: Build SDK examples including native render and 2D graphics demos
+        run: |
+          set -euo pipefail
+          make -C sdk clean all CC=gcc
+          test -s sdk/build/render_service_demo.elf
+          test -s sdk/build/graphics2d_demo.elf
+          readelf -h sdk/build/render_service_demo.elf | grep -q 'EXEC'
+          readelf -h sdk/build/graphics2d_demo.elf | grep -q 'EXEC'
+
+      - name: Validate release manifest syntax
+        run: python3 -m py_compile build/release.py
+
+      - name: Verify native game and render service release integration
+        run: python3 kernel/tests/gaming_release_test.py

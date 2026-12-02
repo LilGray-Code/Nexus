@@ -1,4 +1,4 @@
-#include "nexus/app.h"
+#include "nexus/graphics2d.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -19,6 +19,7 @@
 #define BALL_SIZE 3U
 
 static uint32_t frame[W * H];
+static struct nexus_gfx2d_surface surface;
 static uint8_t bricks[BRICK_COLUMNS * BRICK_ROWS];
 
 struct game {
@@ -53,12 +54,8 @@ static uint8_t glyph(char c, uint32_t row) {
 
 static void rect(uint32_t x, uint32_t y, uint32_t width,
                  uint32_t height, uint32_t color) {
-    if (x >= W || y >= H) return;
-    if (width > W - x) width = W - x;
-    if (height > H - y) height = H - y;
-    for (uint32_t r = 0U; r < height; ++r)
-        for (uint32_t c = 0U; c < width; ++c)
-            frame[(y + r) * W + x + c] = color;
+    (void)nexus_gfx2d_fill_rect(&surface,
+        (int32_t)x, (int32_t)y, (int32_t)width, (int32_t)height, color);
 }
 
 static void text(uint32_t x, uint32_t y, const char *value,
@@ -105,11 +102,8 @@ static void reset_game(struct game *g) {
 }
 
 static void draw(const struct game *g) {
-    for (uint32_t y = 0U; y < H; ++y) {
-        uint32_t color = y < 18U ? 0x00121D31U : 0x00091422U;
-        for (uint32_t x = 0U; x < W; ++x)
-            frame[y * W + x] = color;
-    }
+    nexus_gfx2d_clear(&surface, 0x00091422U);
+    rect(0U, 0U, W, 18U, 0x00121D31U);
     text(3U, 2U, "NEXUS BREAKOUT", 0x00E6EDF7U);
     text(3U, 11U, "SCORE", 0x008EA7C7U);
     number(25U, 11U, g->score, 4U, 0x00F2C14EU);
@@ -207,6 +201,8 @@ static void update(struct game *g, int32_t move) {
 void _start(void) {
     if (nexus_app_abi_version() != NEXUS_APP_ABI_VERSION)
         nexus_app_exit(2U);
+    if (!nexus_gfx2d_surface_init(&surface, frame, W, H, W))
+        nexus_app_exit(5U);
     struct nexus_app_display_info display = {0};
     if (nexus_app_get_display(&display) != 0 || display.width < W ||
         display.height < H || display.pixel_format != NEXUS_APP_PIXEL_XRGB8888)
@@ -264,7 +260,7 @@ void _start(void) {
         }
         update(&g, move);
         draw(&g);
-        if (nexus_app_blit(ox, oy, W, H, frame, W) != 0)
+        if (nexus_gfx2d_present(&surface, ox, oy) != 0)
             nexus_app_exit(4U);
         (void)nexus_app_sleep_ticks(1U);
     }

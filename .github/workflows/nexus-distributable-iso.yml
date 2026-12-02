@@ -6,6 +6,8 @@ on:
   push:
     branches:
       - nexus-original-kernel-roadmap
+      - nexus-gaming-desktop-expansion-20261202
+      - nexus-native-platform-expansion-20261202
     paths:
       - "kernel/**"
       - "boot/**"

@@ -2418,20 +2418,20 @@ static bool gpu_virgl_triangle_readback_test(void) {
         0x3F400000U, 0xBF400000U, 0U,  0U, 0U, 0x3F800000U, 0x3F800000U
     };
     static const char interleaved_vertex_shader[] =
-        "VERT\\n"
-        "DCL IN[0]\\n"
-        "DCL IN[1]\\n"
-        "DCL OUT[0], POSITION\\n"
-        "DCL OUT[1], COLOR\\n"
-        "MOV OUT[0], IN[0]\\n"
-        "MOV OUT[1], IN[1]\\n"
-        "END\\n";
+        "VERT\n"
+        "DCL IN[0]\n"
+        "DCL IN[1]\n"
+        "DCL OUT[0], POSITION\n"
+        "DCL OUT[1], COLOR\n"
+        "MOV OUT[0], IN[0]\n"
+        "MOV OUT[1], IN[1]\n"
+        "END\n";
     static const char interleaved_fragment_shader[] =
-        "FRAG\\n"
-        "DCL IN[0], COLOR\\n"
-        "DCL OUT[0], COLOR\\n"
-        "MOV OUT[0], IN[0]\\n"
-        "END\\n";
+        "FRAG\n"
+        "DCL IN[0], COLOR\n"
+        "DCL OUT[0], COLOR\n"
+        "MOV OUT[0], IN[0]\n"
+        "END\n";
     const struct nexus_virgl_vertex_element interleaved_elements[2] = {
         {
             .src_offset = 0U, .instance_divisor = 0U,

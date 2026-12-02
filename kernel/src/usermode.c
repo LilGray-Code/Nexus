@@ -339,21 +339,25 @@ bool usermode_run_selftest(void) {
     return process_reap(pid) && result_ok;
 }
 
-bool usermode_sys_write(uint64_t user_address, uint64_t length) {
+int64_t usermode_sys_write_count(uint64_t descriptor,
+                                  uint64_t user_address, uint64_t length) {
     static char kernel_buffer[128U];
-    if (length == 0U) return true;
-    if (length > sizeof(kernel_buffer) ||
-        !paging_copy_from_user(kernel_buffer, user_address, (size_t)length)) {
-        return false;
-    }
+    if (descriptor != 1U && descriptor != 2U) return -NEXUS_EBADF;
+    if (length == 0U) return 0;
+    if (length > sizeof(kernel_buffer)) return -NEXUS_EINVAL;
+    if (!paging_copy_from_user(kernel_buffer, user_address, (size_t)length))
+        return -NEXUS_EFAULT;
 
     /* Never dereference a userspace pointer directly in ring 0. */
     usermode_output_append(kernel_buffer, (size_t)length);
     serial_write_n(kernel_buffer, (size_t)length);
     serial_write("\r\n");
-    return true;
+    return (int64_t)length;
 }
 
+bool usermode_sys_write(uint64_t user_address, uint64_t length) {
+    return usermode_sys_write_count(1U, user_address, length) >= 0;
+}
 
 /* Read-only descriptor table for the current bootstrap user process. */
 int64_t usermode_sys_open(uint64_t user_path) {

@@ -6,6 +6,7 @@ on:
       - nexus-linux-syscall-compat-20261202
     paths:
       - "kernel/src/linux_syscall*"
+      - "kernel/src/linux_socket*"
       - "kernel/src/linux_vm*"
       - "kernel/src/paging.c"
       - "kernel/src/paging.h"
@@ -27,6 +28,7 @@ on:
       - "kernel/tests/gaming_runtime_test.c"
       - "kernel/Makefile"
       - "kernel/tests/linux_syscall_test.c"
+      - "kernel/tests/linux_socket_test.c"
       - "kernel/tests/usermode_linux_mmap_test.c"
       - "kernel/tests/linux_vm_test.c"
       - "build/release.py"
@@ -88,6 +90,15 @@ jobs:
             kernel/tests/usermode_linux_mmap_test.c \
             -Wl,--gc-sections -o /tmp/nexus-usermode-linux-mmap-test
           /tmp/nexus-usermode-linux-mmap-test
+
+      - name: Test Linux IPv4 TCP socket subset
+        run: |
+          set -euo pipefail
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/linux_socket.c \
+            kernel/tests/linux_socket_test.c \
+            -o /tmp/nexus-linux-socket-test
+          /tmp/nexus-linux-socket-test
 
       - name: Test per-process Linux VM and anonymous mapping lifecycle
         run: |

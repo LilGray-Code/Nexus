@@ -17,7 +17,7 @@ The assembly entry saves the Linux syscall register frame, switches from the use
 | `openat(257)` | `AT_FDCWD`, root-level leaf names, `O_RDONLY`, mode zero |
 | `close(3)` | Existing per-foreground-process read-only file descriptors |
 | `sched_yield(24)` | Yields to the existing cooperative Nexus scheduler |
-| `mmap(9)` | Bounded, zero-filled `MAP_PRIVATE|MAP_ANONYMOUS` mappings; optional `MAP_NORESERVE`; user-range hints, no file-backed mappings or fixed placement |
+| `mmap(9)` | Bounded zero-filled `MAP_PRIVATE|MAP_ANONYMOUS` mappings and eager read-only-file `MAP_PRIVATE` snapshots; optional `MAP_NORESERVE`; file offsets must be page-aligned and requested bytes must fit within the file. File contents are copied into private pages before final protection is applied. No `MAP_SHARED`, fixed placement, demand paging, page cache, or mappings past EOF |
 | `mprotect(10)` | Protection changes for ranges wholly covered by tracked anonymous VM regions; W+X rejected; `PROT_NONE` removes the leaf user bit |
 | `munmap(11)` | Full or partial unmap within the managed anonymous mapping aperture; holes succeed |
 | `brk(12)` | Per-process page-backed heap break with a bounded growth limit |
@@ -60,7 +60,7 @@ The boot-time ring-3 smoke program invokes the actual x86-64 `syscall` instructi
 
 This does **not** run the Steam client, glibc, musl, a general Linux binary, Wine, or Proton. Important missing work includes:
 
-- file-backed/shared mappings, fixed mappings, demand paging, copy-on-write, guard pages, general VMA merging/splitting semantics, and complete per-process virtual-memory management beyond the managed anonymous aperture;
+- shared mappings, fixed placement, demand paging, page cache, copy-on-write, guard pages, signal-based `SIGBUS` for file mappings beyond EOF, and complete VMA semantics. File-backed private maps are eager snapshots only; the mapped bytes no longer track later file changes;
 - the full dynamically linked ELF loader, dependency resolution, symbol lookup, relocations, TLS, constructors, RELRO, and shared-library ABI;
 - Linux thread/process operations such as `clone`, concurrent thread lifecycle, futex wait/wake, signals, robust-list processing, and independent per-process file descriptor tables. `gettid` and `set_tid_address` are implemented only for the current one-thread process model; the current `arch_prctl` FS/GS support is only the single-thread TLS base primitive and does not provide Linux thread creation or scheduling;
 - complete file semantics, directories, metadata/stat, pipes, sockets, poll/epoll, device files, `/proc`, `/sys`, and `/dev`;

@@ -5,11 +5,13 @@
 #include <stdint.h>
 
 struct mock_driver {
-    unsigned starts, scans, connects, disconnects, polls;
+    unsigned starts, scans, band_scans, connects, disconnects, polls;
     bool fail_scan;
+    bool fail_band_scan;
     bool fail_connect;
     bool publish_scan_inline;
     bool connect_inline;
+    enum nexus_wifi_band last_scan_band;
     struct nexus_wifi_network inline_network;
 };
 
@@ -24,6 +26,12 @@ static bool mock_scan(void *context) {
     if (m->publish_scan_inline)
         return wifi_publish_scan_results(&m->inline_network, 1U);
     return true;
+}
+static bool mock_scan_band(void *context, enum nexus_wifi_band band) {
+    struct mock_driver *m = context;
+    m->band_scans++;
+    m->last_scan_band = band;
+    return !m->fail_band_scan;
 }
 static bool mock_connect(void *context, const struct nexus_wifi_network *n,
                          const char *passphrase) {
@@ -45,30 +53,74 @@ static void mock_poll(void *context) {
 int main(void) {
     struct mock_driver mock = {0};
     const struct nexus_wifi_driver_ops ops = {
-        mock_start, mock_scan, mock_connect, mock_disconnect, mock_poll
+        .start = mock_start,
+        .scan = mock_scan,
+        .connect = mock_connect,
+        .disconnect = mock_disconnect,
+        .poll = mock_poll,
+        .scan_band = mock_scan_band
     };
     assert(!wifi_available());
     assert(wifi_get_state() == NEXUS_WIFI_UNAVAILABLE);
     assert(!wifi_scan());
+    assert(!wifi_scan_band(NEXUS_WIFI_BAND_2GHZ));
+    assert(!wifi_band_scan_available());
     assert(wifi_register_driver(&ops, &mock));
     assert(!wifi_register_driver(&ops, &mock));
     assert(wifi_available());
+    assert(wifi_band_scan_available());
     assert(wifi_get_state() == NEXUS_WIFI_READY);
     assert(wifi_start());
     assert(mock.starts == 1U);
 
+    /* A channel-scoped scan is routed to the driver with the selected band. */
+    assert(wifi_scan_band(NEXUS_WIFI_BAND_2GHZ));
+    assert(mock.band_scans == 1U);
+    assert(mock.last_scan_band == NEXUS_WIFI_BAND_2GHZ);
+    assert(wifi_get_state() == NEXUS_WIFI_SCANNING);
+    assert(!wifi_scan());
+    assert(!wifi_scan_band(NEXUS_WIFI_BAND_UNKNOWN));
+    assert(!wifi_scan_band(NEXUS_WIFI_BAND_5GHZ) == false);
+    assert(mock.last_scan_band == NEXUS_WIFI_BAND_5GHZ);
+    assert(wifi_get_state() == NEXUS_WIFI_SCANNING);
+    struct nexus_wifi_network two_ghz = {0};
+    two_ghz.ssid[0] = '2';
+    two_ghz.ssid_length = 1U;
+    two_ghz.channel = 6U;
+    two_ghz.band = NEXUS_WIFI_BAND_2GHZ;
+    two_ghz.frequency_mhz = 2437U;
+    two_ghz.signal_dbm = -42;
+    two_ghz.security = NEXUS_WIFI_SECURITY_WPA2_PSK;
+    assert(!wifi_publish_scan_results(NULL, 1U));
+    struct nexus_wifi_network wrong_band = two_ghz;
+    wrong_band.band = NEXUS_WIFI_BAND_5GHZ;
+    assert(!wifi_publish_scan_results(&wrong_band, 1U));
+    assert(wifi_get_state() == NEXUS_WIFI_SCANNING);
+    assert(wifi_publish_scan_results(&two_ghz, 1U));
+    assert(wifi_get_state() == NEXUS_WIFI_READY);
+    assert(wifi_scan_result_count() == 1U);
+    mock.fail_band_scan = true;
+    assert(!wifi_scan_band(NEXUS_WIFI_BAND_2GHZ));
+    assert(wifi_get_state() == NEXUS_WIFI_FAILED);
+    mock.fail_band_scan = false;
+
     assert(wifi_scan());
     assert(wifi_get_state() == NEXUS_WIFI_SCANNING);
     assert(!wifi_scan());
+
     struct nexus_wifi_network networks[2] = {0};
     networks[0].ssid[0] = 'N'; networks[0].ssid[1] = 'X';
     networks[0].ssid_length = 2U;
     networks[0].channel = 6U;
+    networks[0].band = NEXUS_WIFI_BAND_2GHZ;
+    networks[0].frequency_mhz = 2437U;
     networks[0].signal_dbm = -48;
     networks[0].security = NEXUS_WIFI_SECURITY_WPA2_PSK;
     networks[1].ssid[0] = 'O';
     networks[1].ssid_length = 1U;
     networks[1].channel = 1U;
+    networks[1].band = NEXUS_WIFI_BAND_2GHZ;
+    networks[1].frequency_mhz = 2412U;
     networks[1].security = NEXUS_WIFI_SECURITY_OPEN;
     assert(wifi_publish_scan_results(networks, 2U));
     assert(wifi_get_state() == NEXUS_WIFI_READY);
@@ -115,6 +167,10 @@ int main(void) {
     assert(wifi_scan());
     struct nexus_wifi_network invalid = {0};
     invalid.ssid_length = 1U;
+    assert(!wifi_publish_scan_results(&invalid, 1U));
+    invalid.channel = 6U;
+    invalid.band = NEXUS_WIFI_BAND_2GHZ;
+    invalid.frequency_mhz = 2400U;
     assert(!wifi_publish_scan_results(&invalid, 1U));
     wifi_report_failure();
     assert(wifi_get_state() == NEXUS_WIFI_FAILED);

@@ -1,5 +1,6 @@
 #include "scheduler.h"
 #include "usermode.h"
+#include "gaming_runtime.h"
 #include "linux_syscall.h"
 
 #include "elf64.h"
@@ -969,6 +970,19 @@ int64_t usermode_sys_framebuffer_blit(uint64_t user_request) {
                                    copy_width, copy_height)) {
         return -NEXUS_EIO;
     }
+    return 0;
+}
+
+int64_t usermode_sys_frame_present(void) {
+    if (graphics_width() == 0U || graphics_height() == 0U)
+        return -NEXUS_ENODEV;
+
+    /* Flush the complete current surface only for the active VirtIO path. */
+    if (virtio_gpu_active() && !virtio_gpu_present())
+        return -NEXUS_EIO;
+
+    (void)nexus_gaming_runtime_record_present(
+        process_current_pid(), timer_monotonic_ns());
     return 0;
 }
 

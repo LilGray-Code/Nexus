@@ -128,6 +128,19 @@ int nexus_memcmp(const void *left, const void *right, size_t length) {
     return 0;
 }
 
+int64_t nexus_audio_set_gain_q15(uint16_t left_gain_q15,
+                                 uint16_t right_gain_q15) {
+    if (left_gain_q15 > 32768U || right_gain_q15 > 32768U)
+        return -NEXUS_EINVAL;
+    return nexus_syscall3(NEXUS_SYS_AUDIO_SET_GAIN,
+                          left_gain_q15, right_gain_q15, 0U);
+}
+
+int64_t nexus_audio_set_paused(bool paused) {
+    return nexus_syscall3(NEXUS_SYS_AUDIO_SET_PAUSED,
+                          paused ? 1U : 0U, 0U, 0U);
+}
+
 int64_t nexus_write_all(int descriptor, const void *buffer, size_t length) {
     if (length != 0U && buffer == NULL) return -NEXUS_EINVAL;
     const uint8_t *bytes = (const uint8_t *)buffer;

@@ -178,7 +178,7 @@ static struct test_sockaddr_in make_address(uint8_t last_octet) {
 static void test_socket_creation_and_validation(void) {
     current_pid = 100U;
     assert(nexus_linux_socket_create(1U, 1U, 6U) == -97LL);
-    assert(nexus_linux_socket_create(2U, 2U, 17U) == -22LL);
+    assert(nexus_linux_socket_create(2U, 3U, 17U) == -22LL);
     assert(nexus_linux_socket_create(2U, 1U | 0x800U, 6U) == -95LL);
     assert(nexus_linux_socket_create(2U, 1U, 17U) == -93LL);
 

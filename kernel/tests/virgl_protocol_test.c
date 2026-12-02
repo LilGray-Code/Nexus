@@ -3,6 +3,7 @@
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 static void test_clear_stream_layout(void) {
     uint32_t stream[NEXUS_VIRGL_CLEAR_SEQUENCE_DWORDS] = {0U};
@@ -110,8 +111,12 @@ static void test_triangle_stream_encodes_shader_pipeline_and_draw(void) {
     assert(dwords > 100U && dwords < 512U);
 
     size_t i = 0U;
-    assert(stream[i] == ((1U) | (NEXUS_VIRGL_OBJECT_SHADER << 8) |
-                         (uint32_t)(5U + 6U) << 16));
+    const char vertex_shader[] =
+        "VERT\\nDCL IN[0]\\nDCL OUT[0], POSITION\\n"
+        "MOV OUT[0], IN[0]\\nEND\\n";
+    const size_t vertex_shader_dwords = (sizeof(vertex_shader) + 3U) / 4U;
+    assert(stream[i] == (1U | (NEXUS_VIRGL_OBJECT_SHADER << 8) |
+                         (uint32_t)(5U + vertex_shader_dwords) << 16));
     assert(stream[i + 1U] == 11U && stream[i + 2U] == 0U);
     assert(stream[i + 3U] != 0U && stream[i + 4U] == 4096U);
     i += 1U + (size_t)((stream[i] >> 16) & 0xFFFFU);
@@ -119,8 +124,15 @@ static void test_triangle_stream_encodes_shader_pipeline_and_draw(void) {
     assert(stream[i + 1U] == 11U && stream[i + 2U] == 0U);
     i += 3U;
 
+    const char fragment_shader[] =
+        "FRAG\\nDCL OUT[0], COLOR\\n"
+        "IMM[0] FLT32 { 1.0, 0.0, 0.0, 1.0 }\\n"
+        "MOV OUT[0], IMM[0]\\nEND\\n";
+    const size_t fragment_shader_dwords = (sizeof(fragment_shader) + 3U) / 4U;
     assert((stream[i] & 0xFFU) == 1U);
     assert(((stream[i] >> 8) & 0xFFU) == NEXUS_VIRGL_OBJECT_SHADER);
+    assert(((stream[i] >> 16) & 0xFFFFU) ==
+           5U + fragment_shader_dwords);
     assert(stream[i + 1U] == 12U && stream[i + 2U] == 1U);
     i += 1U + (size_t)((stream[i] >> 16) & 0xFFFFU);
     assert(stream[i] == (NEXUS_VIRGL_CMD_BIND_SHADER | (2U << 16)));

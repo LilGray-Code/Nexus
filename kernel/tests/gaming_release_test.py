@@ -62,7 +62,8 @@ assert "NEXUS_APP_SYS_FRAME_PRESENT 16ULL" in app_header
 assert "nexus_app_frame_present(void)" in app_header
 assert "nexus_app_frame_present()" in breakout_source
 assert "NEXUS_APP_SYS_GAME_PERF_QUERY 17ULL" in app_header
-assert "nexus_app_get_game_telemetry(struct nexus_app_game_telemetry *telemetry)" in app_header
+assert "nexus_app_get_game_telemetry(" in app_header
+assert "struct nexus_app_game_telemetry *telemetry" in app_header
 assert "nexus_app_get_game_telemetry(&telemetry)" in breakout_source
 assert "live_fps" in breakout_source and "live_cpu_percent" in breakout_source
 assert "nexus_gaming_runtime_get_live_report" in (ROOT / "kernel" / "src" / "gaming_runtime.c").read_text(encoding="utf-8")

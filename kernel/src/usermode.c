@@ -1,5 +1,6 @@
 #include "scheduler.h"
 #include "usermode.h"
+#include "linux_syscall.h"
 
 #include "elf64.h"
 #include "ac97.h"
@@ -291,8 +292,19 @@ bool usermode_execute(uint64_t root_physical, uint64_t entry_point,
         return false;
     }
 
+    const bool linux_syscall_active = nexus_linux_syscall_available();
+    const uint64_t previous_linux_stack =
+        linux_syscall_active ? nexus_linux_syscall_get_kernel_stack() : 0U;
+    if (linux_syscall_active &&
+        !nexus_linux_syscall_set_kernel_stack(kernel_stack_top)) {
+        (void)gdt_set_kernel_stack(previous_kernel_stack);
+        return false;
+    }
+
     if (!nexus_fpu_user_begin()) {
         (void)gdt_set_kernel_stack(previous_kernel_stack);
+        if (linux_syscall_active)
+            (void)nexus_linux_syscall_set_kernel_stack(previous_linux_stack);
         return false;
     }
 
@@ -310,8 +322,10 @@ bool usermode_execute(uint64_t root_physical, uint64_t entry_point,
     const bool fpu_restored = nexus_fpu_user_end();
     usermode_close_all_files();
     const bool stack_restored = gdt_set_kernel_stack(previous_kernel_stack);
+    const bool linux_stack_restored = !linux_syscall_active ||
+        nexus_linux_syscall_set_kernel_stack(previous_linux_stack);
     *exit_status = status;
-    return exited && stack_restored && fpu_restored;
+    return exited && stack_restored && linux_stack_restored && fpu_restored;
 }
 
 bool usermode_run_selftest(void) {

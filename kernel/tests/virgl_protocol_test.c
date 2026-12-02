@@ -342,7 +342,7 @@ static void test_indexed_triangle_stream_binds_and_clears_index_buffer(void) {
         plain, 512U, 2U, 3U, 16U, 16U, rgba, &plain_dwords));
     assert(nexus_virgl_encode_indexed_triangles_rgba32(
         indexed, 512U, 2U, 3U, 4U, 3U, 2U, 0U,
-        16U, 16U, rgba, &indexed_dwords));
+        7U, 16U, 16U, rgba, &indexed_dwords));
     assert(indexed_dwords ==
            plain_dwords + NEXUS_VIRGL_INDEXED_TRIANGLE_EXTRA_DWORDS);
 
@@ -371,6 +371,8 @@ static void test_indexed_triangle_stream_binds_and_clears_index_buffer(void) {
     assert(indexed[draw + 3U] == NEXUS_VIRGL_PIPE_PRIM_TRIANGLES);
     assert(indexed[draw + 4U] == 1U);
     assert(indexed[draw + 5U] == 1U);
+    assert(indexed[draw + 10U] == 0U);
+    assert(indexed[draw + 11U] == 7U);
 
     const size_t draw_end = draw + 13U;
     assert(indexed[draw_end] ==
@@ -387,31 +389,31 @@ static void test_indexed_triangle_encoder_rejects_invalid_layouts(void) {
     };
     assert(!nexus_virgl_encode_indexed_triangles_rgba32(
         stream, 512U, 0U, 3U, 4U, 3U, 2U, 0U,
-        16U, 16U, rgba, &dwords));
+        2U, 16U, 16U, rgba, &dwords));
     assert(!nexus_virgl_encode_indexed_triangles_rgba32(
         stream, 512U, 2U, 2U, 4U, 3U, 2U, 0U,
-        16U, 16U, rgba, &dwords));
+        2U, 16U, 16U, rgba, &dwords));
     assert(!nexus_virgl_encode_indexed_triangles_rgba32(
         stream, 512U, 2U, 3U, 3U, 3U, 2U, 0U,
-        16U, 16U, rgba, &dwords));
+        2U, 16U, 16U, rgba, &dwords));
     assert(!nexus_virgl_encode_indexed_triangles_rgba32(
         stream, 512U, 2U, 3U, 4U, 4U, 2U, 0U,
-        16U, 16U, rgba, &dwords));
+        3U, 16U, 16U, rgba, &dwords));
     assert(!nexus_virgl_encode_indexed_triangles_rgba32(
         stream, 512U, 2U, 3U, 4U, 3U, 1U, 0U,
-        16U, 16U, rgba, &dwords));
+        2U, 16U, 16U, rgba, &dwords));
     assert(!nexus_virgl_encode_indexed_triangles_rgba32(
         stream, 512U, 2U, 3U, 4U, 3U, 2U, 1U,
-        16U, 16U, rgba, &dwords));
+        2U, 16U, 16U, rgba, &dwords));
     assert(!nexus_virgl_encode_indexed_triangles_rgba32(
         stream, 16U, 2U, 3U, 4U, 3U, 2U, 0U,
-        16U, 16U, rgba, &dwords));
+        2U, 16U, 16U, rgba, &dwords));
     assert(!nexus_virgl_encode_indexed_triangles_rgba32(
         NULL, 512U, 2U, 3U, 4U, 3U, 2U, 0U,
-        16U, 16U, rgba, &dwords));
+        2U, 16U, 16U, rgba, &dwords));
     assert(!nexus_virgl_encode_indexed_triangles_rgba32(
         stream, 512U, 2U, 3U, 4U, 3U, 2U, 0U,
-        16U, 16U, NULL, &dwords));
+        2U, 16U, 16U, NULL, &dwords));
 }
 
 static void test_triangle_encoder_rejects_invalid_or_small_buffers(void) {

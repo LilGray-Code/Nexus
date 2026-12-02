@@ -758,14 +758,101 @@ bool paging_user_page_is_mapped(uint64_t root_physical,
 }
 
 bool paging_unmap_user_page(uint64_t root_physical, uint64_t virtual_address) {
-    volatile uint64_t *leaf = NULL;
-    if (!paging_get_user_leaf(root_physical, virtual_address, &leaf))
+    if (!memory_page_is_allocated(root_physical) ||
+        (virtual_address & 0xFFFULL) != 0U)
         return false;
-    const uint64_t physical = *leaf & PAGE_ADDRESS_MASK;
+
+    uint64_t cr4 = 0U;
+    __asm__ volatile ("mov %%cr4, %0" : "=r"(cr4));
+    const unsigned int levels = (cr4 & CR4_LA57) != 0U ? 5U : 4U;
+    const unsigned int user_bits = levels == 5U ? 56U : 47U;
+    if (virtual_address >= (1ULL << user_bits)) return false;
+
+    /*
+     * Remember the table path so empty PT/PD/PDP levels can be reclaimed
+     * after the data page is detached. This prevents repeated mmap/munmap
+     * cycles across different virtual regions from leaking page-table pages.
+     */
+    volatile uint64_t *parents[4] = {0};
+    uint64_t child_pages[4] = {0U};
+    unsigned int child_indices[4] = {0U};
+    size_t path_count = 0U;
+
+    volatile uint64_t *table =
+        (volatile uint64_t *)memory_phys_to_virt(root_physical);
+    if (table == NULL) return false;
+
+    for (unsigned int level = levels; level > 1U; --level) {
+        const unsigned int shift = 12U + 9U * (level - 1U);
+        const unsigned int index =
+            (unsigned int)((virtual_address >> shift) & 0x1FFU);
+        const uint64_t entry = table[index];
+        if ((entry & (PAGE_PRESENT | PAGE_USER)) !=
+                (PAGE_PRESENT | PAGE_USER) ||
+            (entry & PAGE_LARGE) != 0U ||
+            path_count >= sizeof(child_pages) / sizeof(child_pages[0]))
+            return false;
+
+        const uint64_t child_physical = entry & PAGE_ADDRESS_MASK;
+        if (!memory_page_is_allocated(child_physical)) return false;
+        volatile uint64_t *child_table =
+            (volatile uint64_t *)memory_phys_to_virt(child_physical);
+        if (child_table == NULL) return false;
+
+        parents[path_count] = table;
+        child_pages[path_count] = child_physical;
+        child_indices[path_count] = index;
+        ++path_count;
+        table = child_table;
+    }
+
+    const unsigned int leaf_index =
+        (unsigned int)((virtual_address >> 12) & 0x1FFU);
+    const uint64_t leaf_entry = table[leaf_index];
+    if ((leaf_entry & PAGE_PRESENT) == 0U ||
+        ((leaf_entry & PAGE_USER) == 0U &&
+         (leaf_entry & PAGE_SOFTWARE_PROT_NONE) == 0U))
+        return false;
+
+    const uint64_t physical = leaf_entry & PAGE_ADDRESS_MASK;
     if (!memory_page_is_allocated(physical)) return false;
-    *leaf = 0U;
+
+    table[leaf_index] = 0U;
+    if (!memory_free_page(physical)) {
+        table[leaf_index] = leaf_entry;
+        return false;
+    }
     paging_invalidate_user_page(root_physical, virtual_address);
-    return memory_free_page(physical);
+
+    /* Reclaim each newly-empty lower-level table, stopping at the first used one. */
+    while (path_count != 0U) {
+        const size_t path_index = path_count - 1U;
+        const uint64_t table_physical = child_pages[path_index];
+        volatile uint64_t *empty_candidate =
+            (volatile uint64_t *)memory_phys_to_virt(table_physical);
+        if (empty_candidate == NULL) break;
+
+        bool empty = true;
+        for (size_t i = 0U; i < 512U; ++i) {
+            if ((empty_candidate[i] & PAGE_PRESENT) != 0U) {
+                empty = false;
+                break;
+            }
+        }
+        if (!empty) break;
+
+        volatile uint64_t *parent = parents[path_index];
+        const unsigned int parent_index = child_indices[path_index];
+        const uint64_t original_entry = parent[parent_index];
+        parent[parent_index] = 0U;
+        if (!memory_free_page(table_physical)) {
+            parent[parent_index] = original_entry;
+            break;
+        }
+        --path_count;
+    }
+
+    return true;
 }
 
 bool paging_protect_user_page(uint64_t root_physical,

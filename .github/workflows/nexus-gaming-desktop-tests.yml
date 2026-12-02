@@ -1,4 +1,4 @@
-name: Nexus Gaming and Desktop Expansion
+name: Nexus Gaming and Native Render Service
 
 on:
   push:
@@ -7,6 +7,7 @@ on:
       - nexus-native-platform-expansion-20261202
     paths:
       - "kernel/src/gaming*"
+      - "kernel/src/game_library*"
       - "kernel/src/render_service.*"
       - "kernel/src/process.c"
       - "kernel/src/process.h"
@@ -14,21 +15,22 @@ on:
       - "kernel/src/usermode.h"
       - "kernel/src/interrupts.c"
       - "kernel/src/syscall.h"
-      - "kernel/include/nexus/app.h"
-      - "kernel/tests/render_service_test.c"
-      - "kernel/tests/app_abi_layout_test.c"
-      - "kernel/src/game_library*"
       - "kernel/src/desktop.c"
+      - "kernel/include/nexus/app.h"
       - "kernel/Makefile"
       - "kernel/tests/gaming*"
       - "kernel/tests/game_library_test.c"
+      - "kernel/tests/render_service_test.c"
+      - "kernel/tests/app_abi_layout_test.c"
       - "build/release.py"
       - ".github/workflows/nexus-gaming-desktop-tests.yml"
   pull_request:
     branches:
       - nexus-original-kernel-roadmap
+      - nexus-gaming-desktop-expansion-20261202
     paths:
       - "kernel/src/gaming*"
+      - "kernel/src/game_library*"
       - "kernel/src/render_service.*"
       - "kernel/src/process.c"
       - "kernel/src/process.h"
@@ -36,14 +38,13 @@ on:
       - "kernel/src/usermode.h"
       - "kernel/src/interrupts.c"
       - "kernel/src/syscall.h"
-      - "kernel/include/nexus/app.h"
-      - "kernel/tests/render_service_test.c"
-      - "kernel/tests/app_abi_layout_test.c"
-      - "kernel/src/game_library*"
       - "kernel/src/desktop.c"
+      - "kernel/include/nexus/app.h"
       - "kernel/Makefile"
       - "kernel/tests/gaming*"
       - "kernel/tests/game_library_test.c"
+      - "kernel/tests/render_service_test.c"
+      - "kernel/tests/app_abi_layout_test.c"
       - "build/release.py"
       - ".github/workflows/nexus-gaming-desktop-tests.yml"
   workflow_dispatch:
@@ -53,12 +54,13 @@ permissions:
 
 jobs:
   native-gaming:
-    runs-on: ubuntu-latest
+    name: Native gaming, rendering and kernel integration
+    runs-on: ubuntu-24.04
     steps:
       - name: Check out Nexus
         uses: actions/checkout@v4
 
-      - name: Test actual capability discovery and compatibility policy
+      - name: Test native game capability assessment
         run: |
           set -euo pipefail
           cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
@@ -66,7 +68,7 @@ jobs:
             -o /tmp/nexus-gaming-test
           /tmp/nexus-gaming-test
 
-      - name: Test native Nexus render service ownership and capability gates
+      - name: Test native render service ownership, budgets and cleanup
         run: |
           set -euo pipefail
           cc -DNEXUS_RENDER_SERVICE_HOST_TEST -std=gnu11 -O2 -Wall -Wextra -Werror \
@@ -75,7 +77,7 @@ jobs:
             -o /tmp/nexus-render-service-test
           /tmp/nexus-render-service-test
 
-      - name: Check public native application ABI layouts
+      - name: Check public Nexus application ABI structure layouts
         run: |
           set -euo pipefail
           cc -std=gnu11 -O2 -Wall -Wextra -Werror \
@@ -106,38 +108,14 @@ jobs:
           test -s build/nexus-kernel.elf
           nm build/nexus-kernel.elf | grep -q ' nexus_gaming_assess$'
           nm build/nexus-kernel.elf | grep -q ' nexus_game_library_launch$'
-          nm build/nexus-kernel.elf | grep -q ' nexus_gaming_perf_report
-      - name: Validate release manifest syntax
-        run: python3 -m py_compile build/release.py
-      - name: Verify game library and Breakout are included in release package
-        run: python3 kernel/tests/gaming_release_test.py
-
-          nm build/nexus-kernel.elf | grep -q ' nexus_render_device_query
-      - name: Validate release manifest syntax
-        run: python3 -m py_compile build/release.py
-      - name: Verify game library and Breakout are included in release package
-        run: python3 kernel/tests/gaming_release_test.py
-
-          nm build/nexus-kernel.elf | grep -q ' nexus_render_resource_create
-      - name: Validate release manifest syntax
-        run: python3 -m py_compile build/release.py
-      - name: Verify game library and Breakout are included in release package
-        run: python3 kernel/tests/gaming_release_test.py
-
-          nm build/nexus-kernel.elf | grep -q ' nexus_render_resource_clear
-      - name: Validate release manifest syntax
-        run: python3 -m py_compile build/release.py
-      - name: Verify game library and Breakout are included in release package
-        run: python3 kernel/tests/gaming_release_test.py
-
-          nm build/nexus-kernel.elf | grep -q ' nexus_render_process_cleanup
-      - name: Validate release manifest syntax
-        run: python3 -m py_compile build/release.py
-      - name: Verify game library and Breakout are included in release package
-        run: python3 kernel/tests/gaming_release_test.py
-
+          nm build/nexus-kernel.elf | grep -q ' nexus_gaming_perf_report$'
+          nm build/nexus-kernel.elf | grep -q ' nexus_render_device_query$'
+          nm build/nexus-kernel.elf | grep -q ' nexus_render_resource_create$'
+          nm build/nexus-kernel.elf | grep -q ' nexus_render_resource_clear$'
+          nm build/nexus-kernel.elf | grep -q ' nexus_render_process_cleanup$'
 
       - name: Validate release manifest syntax
         run: python3 -m py_compile build/release.py
-      - name: Verify game library and Breakout are included in release package
+
+      - name: Verify native game and render service release integration
         run: python3 kernel/tests/gaming_release_test.py

@@ -5,6 +5,7 @@
 #include "process.h"
 #include "random.h"
 #include "scheduler.h"
+#include "timer.h"
 #include "usermode.h"
 
 #include <stddef.h>

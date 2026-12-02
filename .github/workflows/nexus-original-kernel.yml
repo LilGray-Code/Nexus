@@ -360,6 +360,9 @@ jobs:
             -o /tmp/nexus-gaming-perf-test
           /tmp/nexus-gaming-perf-test
 
+      - name: Verify gaming expansion release manifest and bundled Breakout
+        run: python3 kernel/tests/gaming_release_test.py
+
       - name: Test USB mouse desktop input queue
         run: |
           cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \

@@ -14,8 +14,10 @@
 #define INPUT_EVENT_QUEUE_MASK (INPUT_EVENT_QUEUE_SIZE - 1U)
 _Static_assert((INPUT_EVENT_QUEUE_SIZE & INPUT_EVENT_QUEUE_MASK) == 0U,
                "input event queue size must be a power of two");
-#define GAMEPAD_QUEUE_SIZE 16U
+#define GAMEPAD_QUEUE_SIZE 64U
 #define GAMEPAD_QUEUE_MASK (GAMEPAD_QUEUE_SIZE - 1U)
+_Static_assert((GAMEPAD_QUEUE_SIZE & GAMEPAD_QUEUE_MASK) == 0U,
+               "gamepad queue size must be a power of two");
 #define PS2_WAIT_LIMIT 100000U
 
 #define PS2_MOUSE_PACKET_STANDARD 3U
@@ -525,6 +527,38 @@ void input_usb_mouse_report(const uint8_t report[3]) {
 void input_usb_gamepad_event(const struct nexus_usb_gamepad_event *event) {
     if (event == NULL) return;
     const uint64_t flags = input_interrupt_save();
+
+    /*
+     * Gamepad events are complete snapshots, not deltas. Coalesce an unread
+     * snapshot for the same controller so high-rate USB/BLE report streams
+     * retain the newest stick/button/hat state instead of filling the queue.
+     * Keep a disconnect followed by a reconnect as two ordered events.
+     */
+    bool found = false;
+    uint8_t matching_index = 0U;
+    uint8_t cursor = gamepad_head;
+    while (cursor != gamepad_tail) {
+        if (gamepad_queue[cursor].device_id == event->device_id) {
+            found = true;
+            matching_index = cursor;
+        }
+        cursor = (uint8_t)((cursor + 1U) & GAMEPAD_QUEUE_MASK);
+    }
+
+    if (found) {
+        const bool previous_disconnected =
+            (gamepad_queue[matching_index].flags &
+             NEXUS_USB_GAMEPAD_EVENT_DISCONNECTED) != 0U;
+        const bool incoming_disconnected =
+            (event->flags & NEXUS_USB_GAMEPAD_EVENT_DISCONNECTED) != 0U;
+        if (!previous_disconnected || incoming_disconnected) {
+            gamepad_queue[matching_index] = *event;
+            __asm__ volatile ("" : : : "memory");
+            input_interrupt_restore(flags);
+            return;
+        }
+    }
+
     const uint8_t next = (uint8_t)((gamepad_tail + 1U) & GAMEPAD_QUEUE_MASK);
     if (next != gamepad_head) {
         gamepad_queue[gamepad_tail] = *event;

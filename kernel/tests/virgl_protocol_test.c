@@ -178,7 +178,8 @@ static void test_triangle_stream_encodes_shader_pipeline_and_draw(void) {
             break;
         }
     }
-    assert(draw_index + 13U == dwords);
+    const size_t draw_end = draw_index + 13U;
+    assert(draw_end + NEXUS_VIRGL_TRIANGLE_CLEANUP_DWORDS == dwords);
     assert(((stream[draw_index] >> 16) & 0xFFFFU) == 12U);
     assert(stream[draw_index + 1U] == 0U);
     assert(stream[draw_index + 2U] == 3U);
@@ -187,6 +188,59 @@ static void test_triangle_stream_encodes_shader_pipeline_and_draw(void) {
     assert(stream[draw_index + 5U] == 1U);
     assert(stream[draw_index + 11U] == 2U);
     assert(stream[draw_index + 12U] == 0U);
+
+    /*
+     * Each draw releases all resource bindings and destroys its fixed
+     * temporary objects. This makes subsequent draws safe in the same
+     * Virgl context instead of leaking or colliding with stale handles.
+     */
+    size_t cleanup = draw_end;
+    assert(stream[cleanup++] ==
+           (NEXUS_VIRGL_CMD_SET_VERTEX_BUFFERS));
+    assert(stream[cleanup++] ==
+           (5U | (2U << 16)));
+    assert(stream[cleanup++] == 0U);
+    assert(stream[cleanup++] == 0U);
+
+    assert(stream[cleanup++] ==
+           (NEXUS_VIRGL_CMD_BIND_SHADER | (2U << 16)));
+    assert(stream[cleanup++] == 0U && stream[cleanup++] == 1U);
+    assert(stream[cleanup++] ==
+           (NEXUS_VIRGL_CMD_BIND_SHADER | (2U << 16)));
+    assert(stream[cleanup++] == 0U && stream[cleanup++] == 0U);
+
+    const uint32_t unbound_types[] = {
+        NEXUS_VIRGL_OBJECT_VERTEX_ELEMENTS,
+        NEXUS_VIRGL_OBJECT_DSA,
+        NEXUS_VIRGL_OBJECT_RASTERIZER,
+        NEXUS_VIRGL_OBJECT_BLEND
+    };
+    for (size_t i = 0U; i < sizeof(unbound_types) / sizeof(unbound_types[0]); ++i) {
+        assert(stream[cleanup++] ==
+            (NEXUS_VIRGL_CMD_BIND_OBJECT |
+             (unbound_types[i] << 8) | (1U << 16)));
+        assert(stream[cleanup++] == 0U);
+    }
+
+    const uint32_t destroyed_types[] = {
+        NEXUS_VIRGL_OBJECT_SHADER,
+        NEXUS_VIRGL_OBJECT_SHADER,
+        NEXUS_VIRGL_OBJECT_VERTEX_ELEMENTS,
+        NEXUS_VIRGL_OBJECT_DSA,
+        NEXUS_VIRGL_OBJECT_RASTERIZER,
+        NEXUS_VIRGL_OBJECT_BLEND,
+        NEXUS_VIRGL_OBJECT_SURFACE
+    };
+    const uint32_t destroyed_handles[] = {
+        12U, 11U, 13U, 16U, 14U, 15U, 10U
+    };
+    for (size_t i = 0U; i < sizeof(destroyed_types) / sizeof(destroyed_types[0]); ++i) {
+        assert(stream[cleanup++] ==
+            (NEXUS_VIRGL_CMD_DESTROY_OBJECT |
+             (destroyed_types[i] << 8) | (1U << 16)));
+        assert(stream[cleanup++] == destroyed_handles[i]);
+    }
+    assert(cleanup == dwords);
 
     const uint32_t expected_viewport[] = {
         test_float_bits(8.0f), test_float_bits(8.0f),
@@ -220,11 +274,12 @@ static void test_batched_triangle_stream_uses_full_vertex_range(void) {
             break;
         }
     }
-    assert(draw + 13U == dwords);
+    assert(draw + 13U + NEXUS_VIRGL_TRIANGLE_CLEANUP_DWORDS == dwords);
     assert(((stream[draw] >> 16) & 0xFFFFU) == 12U);
     assert(stream[draw + 2U] == 6U);
     assert(stream[draw + 3U] == NEXUS_VIRGL_PIPE_PRIM_TRIANGLES);
     assert(stream[draw + 11U] == 5U);
+    assert(stream[draw + 13U] == NEXUS_VIRGL_CMD_SET_VERTEX_BUFFERS);
 
     assert(!nexus_virgl_encode_triangles_rgba32(
         stream, 512U, 2U, 3U, 0U, 32U, 24U, rgba, &dwords));

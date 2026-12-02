@@ -250,7 +250,7 @@ static void test_getdents64_directory_handles_and_shared_cursor(void) {
         uint32_t mode, user_id, group_id, pad;
         uint64_t special_device;
         int64_t size, block_size, blocks;
-        uint64_t tail[8];
+        uint64_t tail[9];
     } stat_value;
     assert(usermode_sys_fstat((uint64_t)duplicate,
         (uint64_t)(uintptr_t)&stat_value) == 0);

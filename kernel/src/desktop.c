@@ -3455,8 +3455,10 @@ static void draw_shell(void) {
                     : (region_selected ? "SCAN 2.4 GHZ" : "REGION FIRST"),
                 wifi_band_scan_available() && region_selected);
             desktop_settings_draw_button(text_x + 145U, content_y + 190U,
-                104U, 32U, wifi_available() ? "SCAN ALL" : "NO RADIO",
-                wifi_available());
+                104U, 32U,
+                !wifi_available() ? "NO RADIO"
+                    : (region_selected ? "SCAN ALL" : "REGION FIRST"),
+                wifi_available() && region_selected);
             graphics_draw_text(text_x, content_y + 228U,
                 "REGULATORY REGION",
                 1U, 171U, 191U, 211U);

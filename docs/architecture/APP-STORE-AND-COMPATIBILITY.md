@@ -43,6 +43,31 @@ working graphics, audio, input, storage, controller, and anti-cheat-compatible
 interfaces. Compatibility and anti-cheat support must be evaluated per
 application; it cannot be promised by a generic installer.
 
+## Native gaming and controller input
+
+The native app ABI provides non-blocking gamepad polling. The xHCI HID path now
+parses up to eight independent input report IDs on one gamepad interface and
+maintains a merged snapshot: a report that updates buttons does not clear axes
+owned by a different report ID, and disconnects are still explicit events.
+Axes are normalized to signed 16-bit values and stored by HID Generic Desktop
+usage (X through X+7); button bits 0-31 map to HID Button usages 1-32; an
+optional hat reports eight directions or a neutral value. The SDK provides
+named hat values, a configurable deadzone helper, and a button-state helper.
+
+The bundled Breakout sample demonstrates keyboard, left-stick, D-pad and
+primary-button input. It remains a small CPU-rendered native demo, not a
+commercial game engine or a complete SDL implementation.
+
+Compatibility boundaries remain important. The current controller path targets
+standard USB HID joystick/gamepad collections. It does not yet implement
+proprietary Xbox XInput USB/wireless protocols, Bluetooth gamepad HOGP mapping,
+force feedback/rumble, multiple gamepad report interfaces in one composite
+device, or per-controller physical certification. Graphics remain CPU-side 2D
+rasterization; there is no complete Vulkan/OpenGL stack, DirectX translation,
+or accelerated 3D game renderer. Steam, Proton, Wine and arbitrary Windows
+games remain unsupported until the process/runtime, graphics, audio, package,
+and Windows API layers are implemented and validated.
+
 ## Native package platform roadmap
 
 A safe native Store should be built in layers:

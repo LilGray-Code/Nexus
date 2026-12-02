@@ -1,4 +1,5 @@
 #include "linux_syscall.h"
+#include "linux_vm.h"
 
 #include "paging.h"
 #include "process.h"
@@ -179,6 +180,20 @@ int64_t nexus_linux_syscall_dispatch(
         return -NEXUS_LINUX_EFAULT;
 
     switch ((uint32_t)frame->rax) {
+        case NEXUS_LINUX_SYS_MMAP:
+            return nexus_linux_vm_mmap(frame->rdi, frame->rsi, frame->rdx,
+                                       frame->r10, frame->r8, frame->r9);
+
+        case NEXUS_LINUX_SYS_MPROTECT:
+            return nexus_linux_vm_mprotect(frame->rdi, frame->rsi,
+                                           frame->rdx);
+
+        case NEXUS_LINUX_SYS_MUNMAP:
+            return nexus_linux_vm_munmap(frame->rdi, frame->rsi);
+
+        case NEXUS_LINUX_SYS_BRK:
+            return (int64_t)nexus_linux_vm_brk(frame->rdi);
+
         case NEXUS_LINUX_SYS_READ:
             return usermode_sys_read(
                 frame->rdi, frame->rsi, frame->rdx);

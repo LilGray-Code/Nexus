@@ -53,7 +53,8 @@ static void test_clipped_rectangles(void) {
     nexus_gfx2d_reset_clip(&surface);
     assert(nexus_gfx2d_fill_rect(&surface, -4, -3, 8, 7, 0x12U));
     assert(pixel_at(0U, 0U) == 0x12U);
-    assert(pixel_at(4U, 3U) == 0x12U);
+    assert(pixel_at(3U, 3U) == 0x12U);
+    assert(pixel_at(4U, 3U) == 0U);
     assert(pixel_at(5U, 3U) == 0U);
 }
 

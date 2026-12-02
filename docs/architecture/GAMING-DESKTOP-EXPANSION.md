@@ -77,6 +77,21 @@ physical GPU or a software renderer, does not certify any Intel/AMD/NVIDIA
 device, and does not enable the general 2D/3D acceleration flags. The desktop
 continues to render through the CPU framebuffer path.
 
+### Fixed-point stereo mixer foundation
+
+A bounded software mixer is now included in the custom kernel. It combines up
+to eight 48 kHz interleaved S16 stereo blocks, applies independent left/right
+Q15 gains, zero-pads shorter blocks, rounds scaled values, and saturates the
+sum to signed 16-bit output. The implementation performs no floating-point
+operations or dynamic allocations and is host-tested for clipping, gain,
+mixing, bounds, and empty-input silence.
+
+This is a mixer core, not yet a complete audio service. The existing AC'97
+driver still accepts one submitted DMA block at a time; live per-application
+stream queues, scheduling, device hot-switching, resampling, capture, and
+Bluetooth/USB audio routing are not implemented. The mixer is linked into the
+kernel and can be used by a future audio-session service.
+
 ### Frame pacing and performance-report core
 
 The kernel now includes a monotonic frame-deadline pacer and a bounded performance aggregation module. Given actual samples from a future compositor/process instrumentation path, it can calculate average frame time/FPS, frame-time p50/p95/p99 buckets, missed frame deadlines, CPU/GPU busy-time ratios, input-to-present latency percentiles, loading duration, and resident/GPU-memory peaks.
@@ -94,7 +109,7 @@ This is a tested reporting foundation, not yet a live Game Bar or Task Manager o
 | 2D graphics | CPU-side raster/framebuffer and current VirtIO 2D scanout path |
 | Virgl 3D primitive | Caller-supplied vertex-buffer upload and parameterized solid-triangle draw; not a general rendering engine |
 | Virgl draw test | 16×16 clear plus one shader-backed triangle, with interior/exterior pixel readback; no physical-GPU execution proof |
-| Audio | AC'97 PCM path when supported hardware initializes |
+| Audio | AC'97 single-block PCM output plus bounded eight-input software mixer core; no live per-app stream service yet |
 | Game profiles | Persistent, checksummed NXFS library with explicit compatibility states |
 | Frame performance math | Implemented and host-tested; not connected to live per-game samples yet |
 | OpenGL / Vulkan | Not implemented as general userspace graphics APIs |

@@ -17,6 +17,7 @@ required_sources = {
     "kernel/src/gaming.c",
     "kernel/src/game_library.c",
     "kernel/src/gaming_perf.c",
+    "kernel/src/gaming_runtime.c",
 }
 missing_sources = sorted(required_sources - source_files)
 assert not missing_sources, f"gaming source files missing from release: {missing_sources}"
@@ -46,5 +47,16 @@ query = gaming.split("void nexus_gaming_query_system", 1)[1].split(
 )[0]
 assert "NEXUS_GAME_CAP_VULKAN" not in query
 assert "NEXUS_GAME_CAP_OPENGL" not in query
+
+# Verify that the bundled Breakout app drives the native frame telemetry path.
+app_header = (ROOT / "kernel" / "include" / "nexus" / "app.h").read_text(encoding="utf-8")
+breakout_source = (ROOT / "sdk" / "examples" / "breakout_game.c").read_text(encoding="utf-8")
+sdk_makefile = (ROOT / "sdk" / "Makefile").read_text(encoding="utf-8")
+iso_builder = (ROOT / "build" / "build-iso.sh").read_text(encoding="utf-8")
+assert "NEXUS_APP_SYS_FRAME_PRESENT 16ULL" in app_header
+assert "nexus_app_frame_present()" in app_header
+assert "nexus_app_frame_present()" in breakout_source
+assert "$(ARCADE_APP)" in sdk_makefile
+assert "sdk/build/breakout_game.elf" in iso_builder
 
 print("NEXUS GAMING RELEASE INTEGRATION CHECKS PASSED")

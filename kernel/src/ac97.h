@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 struct nexus_pci_device;
+struct nexus_audio_mix_stream;
 
 #define NEXUS_AC97_SAMPLE_RATE_HZ 48000U
 #define NEXUS_AC97_CHANNELS 2U
@@ -41,5 +42,13 @@ bool ac97_set_master_volume(uint8_t percent);
 void ac97_poll(void);
 enum nexus_ac97_submit_result ac97_write_pcm_s16_stereo_48k(
     const int16_t *interleaved_samples, uint32_t sample_frames);
+/*
+ * Mix up to eight 48 kHz S16 stereo streams into one bounded DMA block and
+ * submit it. Hardware remains single-block/single-submit; callers must retry
+ * NEXUS_AC97_SUBMIT_BUSY and provide the next mix block themselves.
+ */
+enum nexus_ac97_submit_result ac97_write_pcm_mixed_s16_stereo_48k(
+    const struct nexus_audio_mix_stream *streams, size_t stream_count,
+    uint32_t sample_frames);
 
 #endif

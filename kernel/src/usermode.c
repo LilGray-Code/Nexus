@@ -900,6 +900,67 @@ int64_t usermode_sys_dup2(uint64_t old_descriptor,
     return (int64_t)new_descriptor;
 }
 
+struct linux_statx_timestamp {
+    int64_t seconds;
+    uint32_t nanoseconds;
+    int32_t reserved;
+};
+
+struct linux_x86_64_statx {
+    uint32_t mask;
+    uint32_t block_size;
+    uint64_t attributes;
+    uint32_t link_count;
+    uint32_t user_id;
+    uint32_t group_id;
+    uint16_t mode;
+    uint16_t reserved0;
+    uint64_t inode;
+    uint64_t size;
+    uint64_t blocks;
+    uint64_t attributes_mask;
+    struct linux_statx_timestamp access_time;
+    struct linux_statx_timestamp birth_time;
+    struct linux_statx_timestamp change_time;
+    struct linux_statx_timestamp modify_time;
+    uint32_t rdev_major;
+    uint32_t rdev_minor;
+    uint32_t dev_major;
+    uint32_t dev_minor;
+    uint64_t mount_id;
+    uint32_t direct_io_memory_alignment;
+    uint32_t direct_io_offset_alignment;
+    uint64_t subvolume;
+    uint32_t atomic_write_unit_min;
+    uint32_t atomic_write_unit_max;
+    uint32_t atomic_write_segments_max;
+    uint32_t direct_io_read_offset_alignment;
+    uint32_t atomic_write_unit_max_opt;
+    uint32_t reserved1;
+    uint64_t reserved2[8];
+};
+_Static_assert(sizeof(struct linux_x86_64_statx) == 256U,
+               "Linux x86-64 statx ABI must be 256 bytes");
+_Static_assert(offsetof(struct linux_x86_64_statx, inode) == 0x20U,
+               "Linux statx inode offset mismatch");
+_Static_assert(offsetof(struct linux_x86_64_statx, access_time) == 0x40U,
+               "Linux statx timestamp offset mismatch");
+_Static_assert(offsetof(struct linux_x86_64_statx, mount_id) == 0x90U,
+               "Linux statx mount ID offset mismatch");
+
+#define LINUX_STATX_TYPE   0x0001U
+#define LINUX_STATX_MODE   0x0002U
+#define LINUX_STATX_NLINK  0x0004U
+#define LINUX_STATX_UID    0x0008U
+#define LINUX_STATX_GID    0x0010U
+#define LINUX_STATX_INO    0x0100U
+#define LINUX_STATX_SIZE   0x0200U
+#define LINUX_STATX_BLOCKS 0x0400U
+#define LINUX_STATX_RETURNED_MASK (LINUX_STATX_TYPE | LINUX_STATX_MODE | \\
+    LINUX_STATX_NLINK | LINUX_STATX_UID | LINUX_STATX_GID | \\
+    LINUX_STATX_INO | LINUX_STATX_SIZE | LINUX_STATX_BLOCKS)
+#define LINUX_STATX_KNOWN_REQUEST_MASK 0x00007FFFU
+
 struct linux_x86_64_stat {
     uint64_t device;
     uint64_t inode;
@@ -1024,6 +1085,55 @@ int64_t usermode_sys_newfstatat(uint64_t directory_fd,
     vfs_close(&file);
     if (!valid) return -NEXUS_EIO;
     return paging_copy_to_user(user_stat, &value, sizeof(value))
+        ? 0 : -NEXUS_EFAULT;
+}
+
+
+int64_t usermode_sys_statx(uint64_t directory_fd, uint64_t user_path,
+                           uint64_t flags, uint64_t mask,
+                           uint64_t user_statx) {
+    if ((int64_t)directory_fd != -100LL || flags != 0U ||
+        (mask & ~LINUX_STATX_KNOWN_REQUEST_MASK) != 0U)
+        return -NEXUS_EINVAL;
+
+    char path[NEXUS_VFS_NAME_MAX];
+    if (!usermode_linux_copy_leaf_path(user_path, path))
+        return -NEXUS_EFAULT;
+
+    struct nexus_vfs_file file;
+    if (!vfs_open_readonly(path, &file)) return -NEXUS_ENOENT;
+
+    uint32_t file_size = 0U;
+    if (!vfs_file_size(&file, &file_size)) {
+        vfs_close(&file);
+        return -NEXUS_EIO;
+    }
+
+    /* Stable per-name hash; metadata not supplied by VFS remains unavailable. */
+    uint64_t inode = 1469598103934665603ULL;
+    for (size_t i = 0U; path[i] != '\0'; ++i) {
+        inode ^= (uint8_t)path[i];
+        inode *= 1099511628211ULL;
+    }
+    if (inode == 0U) inode = 1U;
+
+    const struct linux_x86_64_statx value = {
+        .mask = LINUX_STATX_RETURNED_MASK,
+        .block_size = 4096U,
+        .attributes = 0U,
+        .link_count = 1U,
+        .user_id = 0U,
+        .group_id = 0U,
+        .mode = 0100444U, /* S_IFREG | 0444 */
+        .inode = inode,
+        .size = file_size,
+        .blocks = ((uint64_t)file_size + 511U) / 512U,
+        .attributes_mask = 0U
+        /* All four timestamps, device IDs and mount IDs are unavailable. */
+    };
+    vfs_close(&file);
+
+    return paging_copy_to_user(user_statx, &value, sizeof(value))
         ? 0 : -NEXUS_EFAULT;
 }
 

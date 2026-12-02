@@ -222,6 +222,16 @@ def source_manifest(kernel: Path, pack: Path) -> str:
         "[SCOPE NOTES]",
         "Drivers and kernel services listed above are compiled into the freestanding kernel.",
         "This manifest is not a claim of universal hardware compatibility or physical-hardware certification.",
+        "INPUT=PS/2 plus xHCI USB HID; the installer and installed desktop share one input event service.",
+        "USB_HID=Standard boot/report keyboards and mice; bounded composite keyboard/mouse interfaces and multiple report IDs.",
+        "USB_HUBS=xHCI USB2/SuperSpeed hub enumeration with interrupt change notifications and bounded status-polling fallback; physical topology remains unverified.",
+        "BLUETOOTH=USB HCI with BLE HOGP and Classic HIDP input paths; Numeric Comparison only for compatible peers; no passkey/OOB, persistent bonds/IRKs, or physical radio certification.",
+        "LEGACY_USB=EHCI controller and high-speed control-transfer foundation only; no EHCI HID enumeration; OHCI/UHCI identification only.",
+        "NETWORK=Early IPv4 networking and HTTPS text client; E1000/RTL8139/VirtIO wired paths; no native Wi-Fi chipset driver.",
+        "GRAPHICS=CPU framebuffer rendering with firmware/VirtIO scanout; no native Intel/AMD/NVIDIA accelerated desktop, Vulkan, or OpenGL implementation.",
+        "BROWSER=TLS 1.3 text-oriented client; not a modern CSS/JavaScript/DOM browser.",
+        "APPLICATIONS=Static Nexus ELF examples and early native SDK; Store is not a production signed app distribution service and Windows/Win32 compatibility is absent.",
+        "PLATFORM=Desktop and core services remain kernel-integrated; this is an engineering prototype, not a production general-purpose desktop OS.",
     ])
     return "\n".join(rows) + "\n"
 

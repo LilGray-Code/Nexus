@@ -317,6 +317,12 @@ bool process_reap(uint32_t pid) {
          process->state != NEXUS_PROCESS_FAILED)) {
         return false;
     }
+    /*
+     * A previous destroy may have failed because the virtual GPU was
+     * temporarily unavailable. Retry before releasing the PID/record; never
+     * forget resources that still exist in the device context.
+     */
+    if (!nexus_render_process_cleanup(pid)) return false;
     clear_slot(process);
     return true;
 }

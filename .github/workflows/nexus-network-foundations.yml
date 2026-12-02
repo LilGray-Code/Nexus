@@ -71,7 +71,8 @@ jobs:
       - name: Test 802.11 station authentication, association and EAPOL framing
         run: |
           cc -std=gnu11 -O2 -Wall -Wextra -Werror -Ikernel/src \
-            kernel/src/wifi_station.c kernel/tests/wifi_station_test.c \
+            kernel/src/wifi_station.c kernel/src/wpa2_ccmp.c \
+            kernel/src/aes_ccm.c kernel/tests/wifi_station_test.c \
             -o /tmp/nexus-wifi-station-test
           /tmp/nexus-wifi-station-test
       - name: Test SHA-256, HMAC and HKDF

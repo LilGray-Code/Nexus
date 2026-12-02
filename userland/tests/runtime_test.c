@@ -20,6 +20,10 @@ static bool test_close_failure;
 static size_t test_read_chunk = 17U;
 static size_t test_write_chunk = 3U;
 static bool test_zero_write;
+static uint16_t test_audio_gain_left;
+static uint16_t test_audio_gain_right;
+static uint64_t test_audio_paused;
+static int64_t test_audio_control_result;
 static uint8_t test_console[TEST_CONSOLE_CAPACITY];
 static size_t test_console_length;
 
@@ -93,6 +97,13 @@ static int64_t test_syscall(uint64_t number, uint64_t arg1,
             test_file_exists = true;
             return (int64_t)length;
         }
+        case NEXUS_SYS_AUDIO_SET_GAIN:
+            test_audio_gain_left = (uint16_t)arg1;
+            test_audio_gain_right = (uint16_t)arg2;
+            return test_audio_control_result;
+        case NEXUS_SYS_AUDIO_SET_PAUSED:
+            test_audio_paused = arg1;
+            return test_audio_control_result;
         case NEXUS_SYS_WRITE: {
             if (arg1 != 1U) return -NEXUS_EBADF;
             if (test_zero_write) return 0;
@@ -134,6 +145,21 @@ static void test_runtime_cpu_query_and_bulk_memory(void) {
         assert(destination[i] == 0xA5U);
     assert(nexus_memcpy(destination, source, sizeof(source)) == destination);
     assert(nexus_memcmp(destination, source, sizeof(source)) == 0);
+}
+
+static void test_process_audio_controls(void) {
+    test_audio_control_result = 0;
+    assert(nexus_audio_set_gain_q15(16384U, 32768U) == 0);
+    assert(test_audio_gain_left == 16384U);
+    assert(test_audio_gain_right == 32768U);
+    assert(nexus_audio_set_gain_q15(32769U, 0U) == -NEXUS_EINVAL);
+    assert(nexus_audio_set_paused(true) == 0);
+    assert(test_audio_paused == 1U);
+    assert(nexus_audio_set_paused(false) == 0);
+    assert(test_audio_paused == 0U);
+    test_audio_control_result = -NEXUS_ENODEV;
+    assert(nexus_audio_set_paused(true) == -NEXUS_ENODEV);
+    test_audio_control_result = 0;
 }
 
 static void test_string_and_memory_helpers(void) {
@@ -237,6 +263,7 @@ static void test_partial_console_writes_and_errors(void) {
 int main(void) {
     assert(nexus_abi_version() == NEXUS_SYSCALL_ABI_VERSION);
     test_runtime_cpu_query_and_bulk_memory();
+    test_process_audio_controls();
     test_string_and_memory_helpers();
     test_bounded_file_read_and_overflow();
     test_file_write_and_readback();

@@ -9,6 +9,8 @@ static enum nexus_wifi_state state = NEXUS_WIFI_UNAVAILABLE;
 static enum nexus_wifi_band requested_scan_band = NEXUS_WIFI_BAND_UNKNOWN;
 static struct nexus_wifi_network scan_results[NEXUS_WIFI_MAX_SCAN_RESULTS];
 static size_t scan_count;
+static enum nexus_wifi_regulatory_domain regulatory_domain =
+    NEXUS_WIFI_REGDOMAIN_UNKNOWN;
 
 static bool valid_network(const struct nexus_wifi_network *network) {
     if (network == NULL || network->ssid_length == 0U ||
@@ -20,12 +22,13 @@ static bool valid_network(const struct nexus_wifi_network *network) {
         network->band > NEXUS_WIFI_BAND_5GHZ) return false;
 
     if (network->band == NEXUS_WIFI_BAND_2GHZ) {
-        if (network->channel > 14U) return false;
-        const uint16_t expected_frequency = network->channel == 14U
-            ? 2484U
-            : (uint16_t)(2407U + 5U * (uint16_t)network->channel);
+        struct nexus_wifi_channel channel;
+        if (regulatory_domain == NEXUS_WIFI_REGDOMAIN_UNKNOWN ||
+            !nexus_wifi_24ghz_channel_lookup(
+                regulatory_domain, network->channel, &channel))
+            return false;
         if (network->frequency_mhz != 0U &&
-            network->frequency_mhz != expected_frequency) return false;
+            network->frequency_mhz != channel.frequency_mhz) return false;
     }
     return true;
 }
@@ -89,11 +92,49 @@ bool wifi_scan(void) {
 }
 
 bool wifi_scan_band(enum nexus_wifi_band band) {
+    if (band == NEXUS_WIFI_BAND_2GHZ &&
+        regulatory_domain == NEXUS_WIFI_REGDOMAIN_UNKNOWN) return false;
     return begin_scan(band, true);
 }
 
 bool wifi_band_scan_available(void) {
     return driver_ops != NULL && driver_ops->scan_band != NULL;
+}
+
+bool wifi_set_regulatory_domain(
+    enum nexus_wifi_regulatory_domain domain) {
+    if (state == NEXUS_WIFI_SCANNING ||
+        state == NEXUS_WIFI_CONNECTING ||
+        state == NEXUS_WIFI_CONNECTED) return false;
+    if (domain < NEXUS_WIFI_REGDOMAIN_UNKNOWN ||
+        domain > NEXUS_WIFI_REGDOMAIN_JAPAN) return false;
+    if (domain != NEXUS_WIFI_REGDOMAIN_UNKNOWN) {
+        struct nexus_wifi_channel channels[NEXUS_WIFI_24GHZ_MAX_CHANNELS];
+        size_t count = 0U;
+        if (!nexus_wifi_24ghz_channel_plan(
+                domain, channels, NEXUS_WIFI_24GHZ_MAX_CHANNELS, &count) ||
+            count == 0U) return false;
+    }
+    regulatory_domain = domain;
+    scan_count = 0U;
+    requested_scan_band = NEXUS_WIFI_BAND_UNKNOWN;
+    if (state == NEXUS_WIFI_FAILED && driver_ops != NULL)
+        state = NEXUS_WIFI_READY;
+    return true;
+}
+
+enum nexus_wifi_regulatory_domain wifi_get_regulatory_domain(void) {
+    return regulatory_domain;
+}
+
+bool wifi_get_24ghz_channel_plan(
+    struct nexus_wifi_channel *channels, size_t capacity, size_t *count) {
+    if (regulatory_domain == NEXUS_WIFI_REGDOMAIN_UNKNOWN) {
+        if (count != NULL) *count = 0U;
+        return false;
+    }
+    return nexus_wifi_24ghz_channel_plan(
+        regulatory_domain, channels, capacity, count);
 }
 
 bool wifi_publish_scan_results(const struct nexus_wifi_network *results,

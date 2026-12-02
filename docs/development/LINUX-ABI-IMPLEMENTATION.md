@@ -66,6 +66,12 @@ The boot-time ring-3 smoke program invokes the actual x86-64 `syscall` instructi
 
 `O_CLOEXEC` is recorded per descriptor, but `execve` is not implemented yet, so close-on-exec processing does not occur. The Linux file descriptor table currently has eight file slots (3–10) backed by the read-only VFS.
 
+## Linux TCP sockets
+
+A limited connected IPv4/TCP socket path now uses Nexus's existing TCP transport. It supports `socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)`, blocking `connect`, `send`/`write`, `recv`/`read`, `sendto`/`recvfrom` on the connected peer, `readv`/`writev`, `dup`/`dup2`/`dup3`, `fcntl`, `fstat`, and a small `SOL_SOCKET` getsockopt set. Socket descriptors occupy 11–18 and are reclaimed when their owning process exits. Only one TCP connection can be active because the underlying Nexus TCP transport is currently global and synchronous.
+
+This is not a complete Linux socket API. UDP, AF_UNIX, bind/listen/accept, nonblocking sockets, poll/epoll, sendmsg/recvmsg, shutdown, socketpair, multiple concurrent TCP connections, and full socket option semantics are unsupported. The Linux ABI host test checks dispatcher routing; the socket module has a separate transport-mocked test.
+
 ## Not implemented yet
 
 This does **not** run the Steam client, glibc, musl, a general Linux binary, Wine, or Proton. Important missing work includes:

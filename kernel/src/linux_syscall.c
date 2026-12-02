@@ -364,6 +364,30 @@ int64_t nexus_linux_syscall_dispatch(
             return usermode_sys_read(
                 frame->rdi, frame->rsi, frame->rdx);
 
+        case NEXUS_LINUX_SYS_PREAD64:
+            return usermode_sys_pread64(
+                frame->rdi, frame->rsi, frame->rdx, frame->r10);
+
+        case NEXUS_LINUX_SYS_READV:
+            return usermode_sys_readv(frame->rdi, frame->rsi, frame->rdx);
+
+        case NEXUS_LINUX_SYS_WRITEV:
+            return usermode_sys_writev(frame->rdi, frame->rsi, frame->rdx);
+
+        case NEXUS_LINUX_SYS_DUP:
+            return usermode_sys_dup(frame->rdi);
+
+        case NEXUS_LINUX_SYS_DUP2:
+            return usermode_sys_dup2(
+                frame->rdi, frame->rsi, false, true);
+
+        case NEXUS_LINUX_SYS_DUP3:
+            if ((frame->rdx & ~0x80000ULL) != 0U)
+                return -NEXUS_LINUX_EINVAL;
+            return usermode_sys_dup2(
+                frame->rdi, frame->rsi,
+                (frame->rdx & 0x80000ULL) != 0U, false);
+
         case NEXUS_LINUX_SYS_WRITE: {
             if (frame->rdi != 1U && frame->rdi != 2U)
                 return -NEXUS_LINUX_EBADF;

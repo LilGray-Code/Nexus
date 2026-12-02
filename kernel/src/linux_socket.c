@@ -512,15 +512,27 @@ int64_t nexus_linux_socket_fcntl(uint64_t descriptor, uint64_t command,
         case LINUX_F_SETFL:
             return argument == 0U ? 0 : -LINUX_EOPNOTSUPP;
         case LINUX_F_DUPFD:
-            return nexus_linux_socket_dup(descriptor);
         case LINUX_F_DUPFD_CLOEXEC: {
-            const int64_t duplicated = nexus_linux_socket_dup(descriptor);
-            if (duplicated < 0) return duplicated;
-            const size_t slot =
-                (size_t)((uint64_t)duplicated -
-                         NEXUS_LINUX_SOCKET_FD_BASE);
-            descriptors[slot].close_on_exec = true;
-            return duplicated;
+            if ((int64_t)argument < 0) return -LINUX_EINVAL;
+            if (argument > NEXUS_LINUX_SOCKET_FD_BASE +
+                           NEXUS_LINUX_SOCKET_MAX - 1U)
+                return -LINUX_EMFILE;
+            size_t new_slot = argument <= NEXUS_LINUX_SOCKET_FD_BASE
+                ? 0U
+                : (size_t)(argument - NEXUS_LINUX_SOCKET_FD_BASE);
+            while (new_slot < NEXUS_LINUX_SOCKET_MAX &&
+                   descriptors[new_slot].used)
+                ++new_slot;
+            if (new_slot >= NEXUS_LINUX_SOCKET_MAX)
+                return -LINUX_EMFILE;
+            const size_t description_slot =
+                descriptors[descriptor_slot].description;
+            descriptors[new_slot] = (struct linux_socket_descriptor){
+                .used = true,
+                .close_on_exec = command == LINUX_F_DUPFD_CLOEXEC,
+                .description = (uint8_t)description_slot
+            };
+            return (int64_t)(NEXUS_LINUX_SOCKET_FD_BASE + new_slot);
         }
         default:
             return -LINUX_EOPNOTSUPP;
@@ -591,10 +603,18 @@ int64_t nexus_linux_socket_setsockopt(uint64_t descriptor, uint64_t level,
 
 void nexus_linux_socket_process_remove(uint32_t pid) {
     if (pid == 0U) return;
+    bool remove_description[NEXUS_LINUX_SOCKET_MAX] = {false};
     for (size_t i = 0U; i < NEXUS_LINUX_SOCKET_MAX; ++i) {
-        if (descriptions[i].used && descriptions[i].owner_pid == pid)
+        if (descriptions[i].used && descriptions[i].owner_pid == pid) {
+            remove_description[i] = true;
             release_socket_description(i);
-        descriptors[i] = (struct linux_socket_descriptor){0};
+        }
+    }
+    for (size_t i = 0U; i < NEXUS_LINUX_SOCKET_MAX; ++i) {
+        if (descriptors[i].used &&
+            descriptors[i].description < NEXUS_LINUX_SOCKET_MAX &&
+            remove_description[descriptors[i].description])
+            descriptors[i] = (struct linux_socket_descriptor){0};
     }
 }
 

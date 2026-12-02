@@ -266,12 +266,15 @@ static bool destroy_user_page_table(uint64_t table_physical,
     for (size_t i = 0; i < 512U; ++i) {
         const uint64_t entry = table[i];
         if ((entry & PAGE_PRESENT) == 0U) continue;
-        if ((entry & PAGE_USER) == 0U) return false;
 
         if (level == 1U) {
+            if ((entry & PAGE_USER) == 0U &&
+                (entry & PAGE_SOFTWARE_PROT_NONE) == 0U)
+                return false;
             if (!memory_free_page(entry & PAGE_ADDRESS_MASK)) return false;
         } else {
-            if ((entry & PAGE_LARGE) != 0U) return false;
+            if ((entry & PAGE_USER) == 0U ||
+                (entry & PAGE_LARGE) != 0U) return false;
             const uint64_t child = entry & PAGE_ADDRESS_MASK;
             if (!destroy_user_page_table(child, level - 1U) ||
                 !memory_free_page(child)) return false;

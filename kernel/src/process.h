@@ -40,6 +40,8 @@ struct nexus_process_result {
 };
 
 void process_init(void);
+/* Returns the PID of the currently executing foreground native process, or zero. */
+uint32_t process_current_pid(void);
 bool process_spawn_elf(const char *name, const void *image, size_t image_size,
                        uint32_t *pid);
 bool process_run(uint32_t pid, uint64_t *exit_status);

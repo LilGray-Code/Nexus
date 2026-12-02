@@ -22,7 +22,7 @@
 static const uint8_t pae_group_address[6] = {
     0x01U, 0x80U, 0xC2U, 0x00U, 0x00U, 0x03U
 };
-static const uint8_t llc_snap_eapol[WIFI_LLC_BYTES] = {
+static const uint8_t llc_snap_eapol[NEXUS_WIFI_STATION_LLC_BYTES] = {
     0xAAU, 0xAAU, 0x03U, 0x00U, 0x00U, 0x00U, 0x88U, 0x8EU
 };
 static const uint8_t supported_rates[8] = {
@@ -101,15 +101,6 @@ static void write_management_header(uint8_t *frame, uint8_t frame_control,
     write_le16(frame + 22U, 0U);
 }
 
-static bool station_frame_addresses_match(
-    const struct nexus_wifi_station *station, const uint8_t *frame,
-    const uint8_t *address1, const uint8_t *address2,
-    const uint8_t *address3) {
-    return bytes_equal(frame + 4U, address1, 6U) &&
-           bytes_equal(frame + 10U, address2, 6U) &&
-           bytes_equal(frame + 16U, address3, 6U) &&
-           bytes_equal(address1, station->station_mac, 6U);
-}
 
 bool nexus_wifi_station_init(
     struct nexus_wifi_station *station,

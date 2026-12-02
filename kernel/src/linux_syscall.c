@@ -61,6 +61,8 @@ static bool syscall_ready;
 static bool user_context_active;
 static uint64_t saved_user_fs_base;
 static uint64_t saved_kernel_gs_base;
+/* One Linux thread per Nexus process in the current execution model. */
+static uint64_t clear_child_tid_address;
 
 extern void nexus_linux_syscall_entry(void);
 extern void nexus_user_return(void);
@@ -154,6 +156,7 @@ bool nexus_linux_syscall_available(void) {
 
 void nexus_linux_user_context_begin(void) {
     if (!syscall_ready || user_context_active) return;
+    clear_child_tid_address = 0U;
     saved_user_fs_base = read_msr(IA32_FS_BASE_MSR);
     saved_kernel_gs_base = read_msr(IA32_GS_BASE_MSR);
     write_msr(IA32_FS_BASE_MSR, 0U);
@@ -242,6 +245,23 @@ static int64_t linux_sys_arch_prctl(uint64_t operation,
 
     return paging_copy_to_user(user_address, &value, sizeof(value))
         ? 0 : -NEXUS_LINUX_EFAULT;
+}
+
+static int64_t linux_sys_set_tid_address(uint64_t user_address) {
+    if (user_address != 0U &&
+        !paging_user_range_writable(user_address, sizeof(uint32_t)))
+        return -NEXUS_LINUX_EFAULT;
+    const uint32_t tid = process_current_pid();
+    if (tid == 0U) return -3LL;
+    clear_child_tid_address = user_address;
+    return (int64_t)tid;
+}
+
+static void linux_sys_clear_child_tid(void) {
+    if (clear_child_tid_address == 0U) return;
+    const uint32_t zero = 0U;
+    (void)paging_copy_to_user(clear_child_tid_address, &zero, sizeof(zero));
+    clear_child_tid_address = 0U;
 }
 
 static int64_t linux_sys_uname(uint64_t user_buffer) {
@@ -341,6 +361,15 @@ int64_t nexus_linux_syscall_dispatch(
             return pid == 0U ? -3LL : (int64_t)pid;
         }
 
+        case NEXUS_LINUX_SYS_GETTID: {
+            /* Threads are not schedulable yet, so each process has one TID. */
+            const uint32_t tid = process_current_pid();
+            return tid == 0U ? -3LL : (int64_t)tid;
+        }
+
+        case NEXUS_LINUX_SYS_SET_TID_ADDRESS:
+            return linux_sys_set_tid_address(frame->rdi);
+
         case NEXUS_LINUX_SYS_ARCH_PRCTL:
             return linux_sys_arch_prctl(frame->rdi, frame->rsi);
         case NEXUS_LINUX_SYS_GETRANDOM:
@@ -354,6 +383,7 @@ int64_t nexus_linux_syscall_dispatch(
 
         case NEXUS_LINUX_SYS_EXIT:
         case NEXUS_LINUX_SYS_EXIT_GROUP:
+            linux_sys_clear_child_tid();
             usermode_exit_status = frame->rdi;
             usermode_exit_seen = true;
             return NEXUS_LINUX_SYSCALL_EXIT_RETURN;

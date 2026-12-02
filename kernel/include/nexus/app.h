@@ -30,6 +30,7 @@
 #define NEXUS_APP_SYS_AUDIO_WRITE 14ULL
 #define NEXUS_APP_SYS_CPU_INFO 15ULL
 #define NEXUS_APP_SYS_FRAME_PRESENT 16ULL
+#define NEXUS_APP_SYS_GAME_PERF_QUERY 17ULL
 
 #define NEXUS_APP_INPUT_KEYBOARD 1U
 #define NEXUS_APP_INPUT_MOUSE 2U
@@ -115,6 +116,33 @@ struct nexus_app_cpu_info {
     char vendor[13];
     char brand[49];
 };
+
+#define NEXUS_APP_GAME_TELEMETRY_CPU_VALID          (1U << 0)
+#define NEXUS_APP_GAME_TELEMETRY_FRAME_TIMING_VALID (1U << 1)
+#define NEXUS_APP_GAME_TELEMETRY_LOADING_TIME_VALID (1U << 2)
+
+/* A process may query only its own live game session. Unmeasured GPU/input
+ * fields are intentionally absent rather than presented as zero-valued data.
+ */
+struct nexus_app_game_telemetry {
+    uint32_t structure_size;
+    uint32_t abi_version;
+    uint32_t flags;
+    uint32_t pid;
+    uint64_t elapsed_ns;
+    uint64_t present_events;
+    uint64_t frame_count;
+    uint64_t dropped_frames;
+    uint64_t average_fps_milli;
+    uint64_t average_frame_time_ns;
+    uint64_t minimum_frame_time_ns;
+    uint64_t maximum_frame_time_ns;
+    uint64_t cpu_busy_ns;
+    uint64_t cpu_utilization_basis_points;
+    uint64_t loading_time_ns;
+};
+_Static_assert(sizeof(struct nexus_app_game_telemetry) == 104U,
+               "native game telemetry ABI must be 104 bytes");
 
 struct nexus_app_blit_request {
     uint32_t x;
@@ -231,6 +259,16 @@ static inline int64_t nexus_app_get_display(
 /* Mark one completed application frame for presentation and telemetry. */
 static inline int64_t nexus_app_frame_present(void) {
     return nexus_app_syscall3(NEXUS_APP_SYS_FRAME_PRESENT, 0U, 0U, 0U);
+}
+
+/* Returns only the current process' game-session snapshot. */
+static inline int64_t nexus_app_get_game_telemetry(
+    struct nexus_app_game_telemetry *telemetry) {
+    if (telemetry == NULL) return -NEXUS_APP_EINVAL;
+    if (telemetry->structure_size == 0U)
+        telemetry->structure_size = sizeof(*telemetry);
+    return nexus_app_syscall3(NEXUS_APP_SYS_GAME_PERF_QUERY,
+        (uint64_t)(uintptr_t)telemetry, 0U, 0U);
 }
 
 static inline int64_t nexus_app_get_cpu_info(

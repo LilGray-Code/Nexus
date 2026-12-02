@@ -47,6 +47,7 @@ SOURCE_GROUPS = (
     )),
     ("LINUX COMPATIBILITY ABI", (
         "kernel/src/linux_syscall.c", "kernel/src/linux_syscall_entry.S",
+        "kernel/src/linux_vm.c",
     )),
     ("GAMING AND APPLICATION COMPATIBILITY", (
         "kernel/src/gaming.c", "kernel/src/game_library.c",
@@ -150,6 +151,10 @@ REQUIRED_KERNEL_SYMBOLS = {
     "nexus_linux_syscall_init",
     "nexus_linux_syscall_dispatch",
     "nexus_linux_syscall_entry",
+    "nexus_linux_vm_mmap",
+    "nexus_linux_vm_munmap",
+    "nexus_linux_vm_mprotect",
+    "nexus_linux_vm_brk",
     "nexus_gaming_query_system",
     "nexus_gaming_assess",
     "nexus_game_library_load",

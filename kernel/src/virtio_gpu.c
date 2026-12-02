@@ -1293,11 +1293,21 @@ bool virtio_gpu_3d_resource_create(
         !virgl_command_submission_ready ||
         description->width == 0U || description->height == 0U ||
         description->depth == 0U || description->array_size == 0U ||
-        description->width > VIRTIO_GPU_MAX_3D_DIMENSION ||
-        description->height > VIRTIO_GPU_MAX_3D_DIMENSION ||
-        description->depth > VIRTIO_GPU_MAX_3D_DIMENSION ||
         description->array_size > VIRTIO_GPU_MAX_3D_DIMENSION ||
         description->last_level > 15U) return false;
+
+    if (description->target == NEXUS_VIRGL_PIPE_BUFFER) {
+        /* PIPE_BUFFER width is a byte count, not a texture dimension. */
+        if (description->width > VIRTIO_GPU_MAX_BUFFER_BYTES ||
+            description->height != 1U || description->depth != 1U ||
+            description->array_size != 1U ||
+            description->last_level != 0U ||
+            description->nr_samples != 0U) return false;
+    } else if (description->width > VIRTIO_GPU_MAX_3D_DIMENSION ||
+               description->height > VIRTIO_GPU_MAX_3D_DIMENSION ||
+               description->depth > VIRTIO_GPU_MAX_3D_DIMENSION) {
+        return false;
+    }
 
     gpu_resource_table_lock();
     size_t free_slot = VIRTIO_GPU_MAX_3D_RESOURCES;

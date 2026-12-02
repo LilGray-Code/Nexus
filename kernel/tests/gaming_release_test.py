@@ -47,6 +47,14 @@ assert "ARCADE.ELF" in release["REQUIRED_PACK_ENTRIES"], (
 )
 mixer_header = (ROOT / "kernel" / "src" / "audio_mixer.h").read_text(encoding="utf-8")
 assert "NEXUS_AUDIO_MIX_MAX_STREAMS 8U" in mixer_header
+usermode = (ROOT / "kernel" / "src" / "usermode.c").read_text(encoding="utf-8")
+interrupts = (ROOT / "kernel" / "src" / "interrupts.c").read_text(encoding="utf-8")
+app_header = (ROOT / "kernel" / "include" / "nexus" / "app.h").read_text(encoding="utf-8")
+assert "usermode_sys_audio_mix_write" in usermode
+assert "case NEXUS_SYS_AUDIO_MIX_WRITE" in interrupts
+assert "usermode_sys_audio_mix_write(" in interrupts
+assert "nexus_app_audio_mix_write_48k_s16_stereo" in app_header
+assert "AUDIO_MIX_APP" in (ROOT / "sdk" / "Makefile").read_text(encoding="utf-8")
 
 gpu = (ROOT / "kernel" / "src" / "virtio_gpu.c").read_text(encoding="utf-8")
 gpu_header = (ROOT / "kernel" / "src" / "virtio_gpu.h").read_text(encoding="utf-8")

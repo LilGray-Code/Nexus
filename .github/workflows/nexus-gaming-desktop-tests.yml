@@ -72,3 +72,5 @@ jobs:
 
       - name: Validate release manifest syntax
         run: python3 -m py_compile build/release.py
+      - name: Verify game library and Breakout are included in release package
+        run: python3 kernel/tests/gaming_release_test.py

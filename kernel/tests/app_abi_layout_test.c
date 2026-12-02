@@ -22,11 +22,23 @@ _Static_assert(sizeof(struct nexus_app_blit_request) == 32U,
 _Static_assert(offsetof(struct nexus_app_blit_request, pixels) == 24U,
                "pixel pointer offset is stable");
 
+_Static_assert(sizeof(struct nexus_app_audio_mix_stream) == 16U,
+               "audio mix stream layout is stable");
+_Static_assert(offsetof(struct nexus_app_audio_mix_stream, frame_count) == 8U,
+               "audio mix frame count offset is stable");
+_Static_assert(offsetof(struct nexus_app_audio_mix_stream, gain_left_q15) == 12U,
+               "audio mix left gain offset is stable");
+_Static_assert(offsetof(struct nexus_app_audio_mix_stream, gain_right_q15) == 14U,
+               "audio mix right gain offset is stable");
+
 int main(void) {
     return NEXUS_APP_SYS_FRAMEBUFFER_BLIT == 11ULL &&
            NEXUS_APP_SYS_SLEEP_TICKS == 12ULL &&
            NEXUS_APP_SYS_GAMEPAD_POLL == 13ULL &&
            NEXUS_APP_SYS_AUDIO_WRITE == 14ULL &&
+           NEXUS_APP_SYS_AUDIO_MIX_WRITE == 16ULL &&
+           NEXUS_APP_AUDIO_MAX_STREAMS == 8U &&
+           NEXUS_APP_AUDIO_GAIN_Q15_ONE == 32768U &&
            NEXUS_APP_AUDIO_SAMPLE_RATE_HZ == 48000U &&
            NEXUS_APP_AUDIO_MAX_FRAMES == 1024U ? 0 : 1;
 }

@@ -71,8 +71,7 @@ bool nexus_virgl_convert_bgra8_to_rgba8(
     uint32_t width, uint32_t height,
     uint8_t *destination, size_t destination_capacity) {
     if (source == NULL || destination == NULL ||
-        width == 0U || height == 0U ||
-        (size_t)width > SIZE_MAX / 4U) return false;
+        width == 0U || height == 0U) return false;
 
     const size_t row_bytes = (size_t)width * 4U;
     if (source_stride < row_bytes ||

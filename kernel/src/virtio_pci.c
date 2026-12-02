@@ -27,22 +27,29 @@
 #define VIRTIO_QUEUE_DEVICE 48U
 #define VIRTIO_DMA_LIMIT 0x100000000ULL
 
+/*
+ * VirtIO PCI common-config fields are MMIO registers, not ordinary byte
+ * arrays. Access the 16/32-bit registers with one naturally aligned
+ * transaction. In particular Q_DESCLO/Q_DESCHI, Q_DRIVERLO/Q_DRIVERHI and
+ * Q_DEVICELO/Q_DEVICEHI are separate 32-bit registers; byte stores to the
+ * upper bytes are ignored by many implementations.
+ *
+ * Nexus targets little-endian x86-64, so naturally aligned volatile scalar
+ * accesses have the required little-endian representation. 64-bit queue
+ * addresses are deliberately split into their two 32-bit common-config
+ * registers because the modern VirtIO PCI common region is 32-bit accessed.
+ */
 static uint16_t read_le16(const volatile uint8_t *p) {
-    return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
+    return *(const volatile uint16_t *)(const volatile void *)p;
 }
 static uint32_t read_le32(const volatile uint8_t *p) {
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
-           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+    return *(const volatile uint32_t *)(const volatile void *)p;
 }
 static void write_le16(volatile uint8_t *p, uint16_t value) {
-    p[0] = (uint8_t)value;
-    p[1] = (uint8_t)(value >> 8);
+    *(volatile uint16_t *)(volatile void *)p = value;
 }
 static void write_le32(volatile uint8_t *p, uint32_t value) {
-    p[0] = (uint8_t)value;
-    p[1] = (uint8_t)(value >> 8);
-    p[2] = (uint8_t)(value >> 16);
-    p[3] = (uint8_t)(value >> 24);
+    *(volatile uint32_t *)(volatile void *)p = value;
 }
 static void write_le64(volatile uint8_t *p, uint64_t value) {
     write_le32(p, (uint32_t)value);

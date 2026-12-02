@@ -330,9 +330,12 @@ bounded anonymous `mmap`/`munmap`/`mprotect`/`brk`, single-thread
 read-only descriptor `fstat`/`lseek`, scheduler-backed `nanosleep` (100 Hz
 granularity), `getcwd`, read-only `access`, and leaf-only `newfstatat`.
 Unsupported calls return Linux `ENOSYS`. A ring-3 test
-invokes the actual Linux `syscall` instruction. This remains a compatibility
-foundation—not a general Linux userspace, dynamic linker, Steam Runtime, Wine,
-or Proton implementation. See
+invokes the actual Linux `syscall` instruction. Native apps also have a
+frame-present SDK call; game sessions collect frame timing where invariant TSC
+is calibrated and coarse user-mode CPU time, and `gameperf` reports results
+after the game exits. GPU busy time and input latency remain unmeasured.
+This remains a compatibility foundation—not a general Linux userspace,
+dynamic linker, Steam Runtime, Wine, or Proton implementation. See
 [`docs/development/LINUX-ABI-IMPLEMENTATION.md`](docs/development/LINUX-ABI-IMPLEMENTATION.md).
 
 The software distribution layer now has a preview native `.NUP` package

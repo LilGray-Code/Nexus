@@ -1,0 +1,59 @@
+name: Nexus Linux x86-64 ABI Foundation
+
+on:
+  push:
+    branches:
+      - nexus-linux-syscall-compat-20261202
+    paths:
+      - "kernel/src/linux_syscall*"
+      - "kernel/src/usermode*"
+      - "kernel/src/process*"
+      - "kernel/src/main.c"
+      - "kernel/Makefile"
+      - "kernel/tests/linux_syscall_test.c"
+      - "build/release.py"
+      - ".github/workflows/nexus-linux-syscall-tests.yml"
+  pull_request:
+    branches:
+      - nexus-original-kernel-roadmap
+    paths:
+      - "kernel/src/linux_syscall*"
+      - "kernel/src/usermode*"
+      - "kernel/src/process*"
+      - "kernel/src/main.c"
+      - "kernel/Makefile"
+      - "kernel/tests/linux_syscall_test.c"
+      - "build/release.py"
+      - ".github/workflows/nexus-linux-syscall-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-abi:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out Nexus
+        uses: actions/checkout@v4
+
+      - name: Test Linux syscall dispatch, errno, and structure copying
+        run: |
+          set -euo pipefail
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/linux_syscall.c \
+            kernel/tests/linux_syscall_test.c \
+            -o /tmp/nexus-linux-syscall-test
+          /tmp/nexus-linux-syscall-test
+
+      - name: Build the full freestanding custom kernel and SYSCALL entry
+        run: |
+          set -euo pipefail
+          make -C kernel -j2
+          test -s build/nexus-kernel.elf
+          nm build/nexus-kernel.elf | grep -q ' nexus_linux_syscall_init$'
+          nm build/nexus-kernel.elf | grep -q ' nexus_linux_syscall_dispatch$'
+          nm build/nexus-kernel.elf | grep -q ' nexus_linux_syscall_entry$'
+
+      - name: Validate release manifest
+        run: python3 -m py_compile build/release.py

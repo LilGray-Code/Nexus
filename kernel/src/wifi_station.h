@@ -6,10 +6,12 @@
 #include <stdint.h>
 
 #include "wifi.h"
+#include "wpa2_ccmp.h"
 
 #define NEXUS_WIFI_STATION_MAC_HEADER_BYTES 24U
 #define NEXUS_WIFI_STATION_LLC_BYTES 8U
 #define NEXUS_WIFI_STATION_EAPOL_MAX_BYTES 4096U
+#define NEXUS_WIFI_STATION_ETHERNET_MAX_BYTES 2048U
 #define NEXUS_WIFI_STATION_FRAME_MAX_BYTES \
     (NEXUS_WIFI_STATION_MAC_HEADER_BYTES + NEXUS_WIFI_STATION_LLC_BYTES + \
      NEXUS_WIFI_STATION_EAPOL_MAX_BYTES)
@@ -36,6 +38,13 @@ struct nexus_wifi_station {
     uint16_t association_id;
     uint16_t last_status_code;
     uint16_t transmit_sequence;
+    bool ccmp_keys_installed;
+    uint8_t pairwise_tk[16];
+    uint8_t group_tk[16];
+    uint8_t group_key_id;
+    uint64_t next_packet_number;
+    struct nexus_wifi_ccmp_replay_state pairwise_replay;
+    struct nexus_wifi_ccmp_replay_state group_replay;
     struct nexus_wifi_station_ops ops;
     void *ops_context;
 };
@@ -66,7 +75,17 @@ bool nexus_wifi_station_handle_management(
     struct nexus_wifi_station *station,
     const uint8_t *frame, size_t frame_length);
 
-/* Call only after the associated WPA2 supplicant has completed M1-M4. */
+/*
+ * Supply the TK/GTK from the successful WPA2 M3 processing callback. The
+ * station retains these volatile keys for software CCMP data protection.
+ */
+bool nexus_wifi_station_install_ccmp128_keys(
+    struct nexus_wifi_station *station,
+    const uint8_t pairwise_tk[16],
+    const uint8_t group_tk[16],
+    uint8_t gtk_info);
+
+/* Call only after M1-M4 completes and CCMP keys have been installed. */
 bool nexus_wifi_station_report_wpa2_complete(
     struct nexus_wifi_station *station);
 
@@ -89,7 +108,28 @@ bool nexus_wifi_station_parse_eapol_frame(
     const uint8_t *frame, size_t frame_length,
     const uint8_t **eapol, size_t *eapol_length);
 
-/* A link teardown always forgets the association ID and sequence state. */
+/*
+ * Convert an Ethernet-II frame into a To-DS data MPDU. WPA2 links use
+ * pairwise CCMP for unicast and GTK CCMP for multicast/broadcast. The output
+ * omits FCS and must be sent as one raw 802.11 MPDU by the hardware driver.
+ */
+bool nexus_wifi_station_build_ethernet_mpdu(
+    struct nexus_wifi_station *station,
+    const uint8_t *ethernet, size_t ethernet_length,
+    uint8_t *output, size_t output_capacity, size_t *output_length);
+
+/*
+ * Authenticate/decrypt a From-DS data MPDU, then convert LLC/SNAP payload into
+ * Ethernet-II. The input excludes FCS. EAPOL frames are handled separately
+ * with nexus_wifi_station_parse_eapol_frame().
+ */
+bool nexus_wifi_station_parse_ethernet_mpdu(
+    struct nexus_wifi_station *station,
+    const uint8_t *frame, size_t frame_length,
+    uint8_t *ethernet, size_t ethernet_capacity,
+    size_t *ethernet_length);
+
+/* A link teardown forgets association, keys, replay state and sequence data. */
 void nexus_wifi_station_reset(struct nexus_wifi_station *station);
 
 #endif

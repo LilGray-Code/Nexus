@@ -14,6 +14,12 @@ enum nexus_tcp_receive_result {
     NEXUS_TCP_RECEIVE_EOF = 2
 };
 
+enum nexus_udp_receive_result {
+    NEXUS_UDP_RECEIVE_ERROR = -1,
+    NEXUS_UDP_RECEIVE_TIMEOUT = 0,
+    NEXUS_UDP_RECEIVE_DATA = 1
+};
+
 struct nexus_net_info {
     char interface_name[16];
     enum nexus_netdev_medium interface_medium;
@@ -35,6 +41,15 @@ bool net_dns_resolve(const char *hostname, uint8_t result[4],
 bool net_udp_send(const uint8_t destination_ipv4[4],
                   uint16_t source_port, uint16_t destination_port,
                   const void *payload, uint16_t payload_length);
+/*
+ * Wait for one IPv4 UDP datagram addressed to local_port. Datagrams for
+ * other ports remain queued. A short user buffer discards the tail of that
+ * datagram and returns the copied length; zero-length datagrams are valid.
+ */
+enum nexus_udp_receive_result net_udp_receive_wait(
+    uint16_t local_port, void *buffer, size_t capacity,
+    uint64_t timeout_ticks, uint8_t source_ipv4[4],
+    uint16_t *source_port, size_t *received);
 bool net_tcp_connect(const uint8_t remote_ipv4[4], uint16_t remote_port,
                      uint64_t timeout_ticks);
 /*

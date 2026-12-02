@@ -860,9 +860,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # Do not probe virtio-vga-gl with ",help" before EGL/GTK is
-          # initialized: QEMU's Virgl module may resolve frontend symbols
-          # only during the normal GTK/GL launch below.
+          # Use the modern PCI interface: Nexus negotiates VirtIO modern
+          # capabilities and does not support the legacy/transitional queue
+          # layout exposed by the VGA compatibility interface.
           qemu-system-x86_64 -display help | grep -q gtk
           cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/nexus-virgl-vars.fd
           set +e
@@ -870,7 +870,7 @@ jobs:
             LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
             qemu-system-x86_64 \
               -machine q35 -cpu qemu64 -smp 2 -m 512M \
-              -device virtio-vga-gl \
+              -device virtio-gpu-gl-pci,disable-legacy=on \
               -audiodev none,id=audio0 \
               -device AC97,audiodev=audio0 \
               -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \

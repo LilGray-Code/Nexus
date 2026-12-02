@@ -18,7 +18,7 @@ static bool valid_network(const struct nexus_wifi_network *network) {
         network->channel == 0U ||
         network->security < NEXUS_WIFI_SECURITY_OPEN ||
         network->security > NEXUS_WIFI_SECURITY_WPA3_SAE ||
-        network->band < NEXUS_WIFI_BAND_UNKNOWN ||
+        network->band <= NEXUS_WIFI_BAND_UNKNOWN ||
         network->band > NEXUS_WIFI_BAND_5GHZ) return false;
 
     if (network->band == NEXUS_WIFI_BAND_2GHZ) {

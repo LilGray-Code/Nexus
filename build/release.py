@@ -150,6 +150,9 @@ REQUIRED_KERNEL_SYMBOLS = {
     "nexus_game_library_launch",
     "nexus_gaming_perf_report",
     "virtio_gpu_3d_readback_rgba8",
+    "virtio_gpu_3d_resource_upload",
+    "virtio_gpu_3d_draw_triangle_rgba32",
+    "nexus_virgl_encode_triangle_rgba32",
     "nexus_virgl_encode_triangle_red",
 }
 

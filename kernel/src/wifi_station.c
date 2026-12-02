@@ -388,7 +388,8 @@ bool nexus_wifi_station_parse_eapol_frame(
         (frame[1] & WIFI_FLAG_PROTECTED) != 0U ||
         !bytes_equal(frame + 4U, station->station_mac, 6U) ||
         !bytes_equal(frame + 10U, station->network.bssid, 6U) ||
-        !bytes_equal(frame + 16U, pae_group_address, 6U) ||
+        /* From-DS Address 3 is the original source (the AP), not the PAE DA. */
+        !bytes_equal(frame + 16U, station->network.bssid, 6U) ||
         !bytes_equal(frame + NEXUS_WIFI_STATION_MAC_HEADER_BYTES,
                      llc_snap_eapol, sizeof(llc_snap_eapol)))
         return false;

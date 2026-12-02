@@ -1827,7 +1827,7 @@ bool virtio_gpu_3d_draw_indexed_mesh_tgsi_rgba32(
         target_resource->attached && vertex_resource->attached &&
         index_resource->attached && index_resource->index_data_valid &&
         target->target == NEXUS_VIRGL_PIPE_TEXTURE_2D &&
-        target->format == VIRTIO_GPU_FORMAT_B8G8R8A8_UNORM &&
+        target->format == VIRTIO_GPU_VIRGL_FORMAT_B8G8R8A8_UNORM &&
         (target->bind & NEXUS_VIRGL_PIPE_BIND_RENDER_TARGET) != 0U &&
         target->width != 0U && target->height != 0U &&
         target->depth == 1U && target->array_size == 1U &&

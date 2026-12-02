@@ -32,6 +32,10 @@ static uint32_t mock_pid = 71U;
 static uint64_t mock_writable_address;
 static bool mock_writable_allowed = true;
 static uint64_t mock_vm_args[6];
+static uint64_t mock_file_map_args[4];
+static int64_t mock_file_map_result = 0x2000;
+static int64_t mock_protect_result;
+static uint32_t mock_unmap_calls;
 static int64_t mock_vm_result = 0x1000000000LL;
 static uint64_t mock_brk_request;
 static uint64_t mock_brk_result = 0x00402000ULL;
@@ -140,15 +144,25 @@ int64_t nexus_linux_vm_mmap(uint64_t address, uint64_t length,
     mock_vm_args[4] = descriptor; mock_vm_args[5] = offset;
     return mock_vm_result;
 }
+int64_t usermode_sys_mmap_file(uint64_t descriptor,
+                               uint64_t file_offset,
+                               uint64_t address, uint64_t length) {
+    mock_file_map_args[0] = descriptor;
+    mock_file_map_args[1] = file_offset;
+    mock_file_map_args[2] = address;
+    mock_file_map_args[3] = length;
+    return mock_file_map_result;
+}
 int64_t nexus_linux_vm_munmap(uint64_t address, uint64_t length) {
     mock_vm_args[0] = address; mock_vm_args[1] = length;
+    ++mock_unmap_calls;
     return 0;
 }
 int64_t nexus_linux_vm_mprotect(uint64_t address, uint64_t length,
                                 uint64_t protection) {
     mock_vm_args[0] = address; mock_vm_args[1] = length;
     mock_vm_args[2] = protection;
-    return 0;
+    return mock_protect_result;
 }
 uint64_t nexus_linux_vm_brk(uint64_t requested) {
     mock_brk_request = requested;
@@ -415,6 +429,67 @@ static void test_getrandom_is_hardware_gated_and_bounded(void) {
     mock_rng_fill_ok = true;
 }
 
+static void test_linux_file_private_mmap_and_rollback(void) {
+    const uint64_t mapped_address = 0x1000000000ULL;
+    struct nexus_linux_syscall_frame frame =
+        make_frame(NEXUS_LINUX_SYS_MMAP);
+    frame.rdi = 0x100000000ULL;
+    frame.rsi = 0x2500U;
+    frame.rdx = 5U; /* PROT_READ | PROT_EXEC */
+    frame.r10 = 0x02U; /* MAP_PRIVATE, not MAP_ANONYMOUS */
+    frame.r8 = 7U;
+    frame.r9 = 0x3000U;
+    mock_vm_result = (int64_t)mapped_address;
+    mock_file_map_result = (int64_t)frame.rsi;
+    mock_protect_result = 0;
+    mock_unmap_calls = 0U;
+
+    assert(nexus_linux_syscall_dispatch(&frame) ==
+           (int64_t)mapped_address);
+    assert(mock_vm_args[0] == mapped_address);
+    assert(mock_vm_args[1] == frame.rsi);
+    assert(mock_vm_args[2] == 5U); /* final mprotect */
+    assert(mock_file_map_args[0] == frame.r8);
+    assert(mock_file_map_args[1] == frame.r9);
+    assert(mock_file_map_args[2] == mapped_address);
+    assert(mock_file_map_args[3] == frame.rsi);
+
+    /* File copy errors free the temporary anonymous mapping. */
+    mock_file_map_result = -NEXUS_LINUX_EIO;
+    const uint32_t unmaps_before_copy_failure = mock_unmap_calls;
+    assert(nexus_linux_syscall_dispatch(&frame) == -NEXUS_LINUX_EIO);
+    assert(mock_unmap_calls == unmaps_before_copy_failure + 1U);
+
+    /* Final protection errors also release the temporary mapping. */
+    mock_file_map_result = (int64_t)frame.rsi;
+    mock_protect_result = -NEXUS_LINUX_EINVAL;
+    const uint32_t unmaps_before_protect_failure = mock_unmap_calls;
+    assert(nexus_linux_syscall_dispatch(&frame) == -NEXUS_LINUX_EINVAL);
+    assert(mock_unmap_calls == unmaps_before_protect_failure + 1U);
+    mock_protect_result = 0;
+
+    /* Unaligned offsets and unsupported shared mappings are rejected. */
+    frame.r9 = 0x3001U;
+    assert(nexus_linux_syscall_dispatch(&frame) ==
+           -NEXUS_LINUX_EINVAL);
+    frame.r9 = 0x3000U;
+    frame.r10 = 0x01U; /* MAP_SHARED */
+    assert(nexus_linux_syscall_dispatch(&frame) ==
+           -NEXUS_LINUX_EINVAL);
+
+    /* The anonymous path still preserves the exact original Linux args. */
+    frame.r10 = 0x22U; /* MAP_PRIVATE | MAP_ANONYMOUS */
+    frame.r8 = UINT64_MAX;
+    frame.r9 = 0U;
+    assert(nexus_linux_syscall_dispatch(&frame) ==
+           (int64_t)mapped_address);
+    assert(mock_vm_args[0] == frame.rdi &&
+           mock_vm_args[1] == frame.rsi &&
+           mock_vm_args[2] == frame.rdx &&
+           mock_vm_args[3] == frame.r10 &&
+           mock_vm_args[4] == frame.r8 &&
+           mock_vm_args[5] == frame.r9);
+}
 static void test_arch_prctl_fs_and_gs_thread_bases(void) {
     struct nexus_linux_syscall_frame frame =
         make_frame(NEXUS_LINUX_SYS_ARCH_PRCTL);
@@ -476,6 +551,7 @@ int main(void) {
     test_getpid_yield_uname_and_monotonic_clock();
     test_gettid_and_set_tid_address_lifecycle();
     test_linux_memory_syscalls_forward_linux_registers();
+    test_linux_file_private_mmap_and_rollback();
     test_arch_prctl_fs_and_gs_thread_bases();
     test_getrandom_is_hardware_gated_and_bounded();
     test_linux_fstat_lseek_and_nanosleep_dispatch();

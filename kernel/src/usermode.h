@@ -45,6 +45,9 @@ int64_t usermode_sys_nanosleep(uint64_t user_request,
 int64_t usermode_sys_getcwd(uint64_t user_buffer,
                               uint64_t buffer_size);
 int64_t usermode_sys_access(uint64_t user_path, uint64_t mode);
+int64_t usermode_sys_statx(uint64_t directory_fd,
+                           uint64_t user_path, uint64_t flags,
+                           uint64_t mask, uint64_t user_statx);
 int64_t usermode_sys_newfstatat(uint64_t directory_fd,
                                 uint64_t user_path,
                                 uint64_t user_stat,

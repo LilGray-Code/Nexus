@@ -210,14 +210,19 @@ framebuffer desktop; it is not a Linux, Debian, or FreeBSD distribution.
   The network-device layer supports multiple registered adapters and tags
   wired Ethernet versus Wi-Fi media, but only the E1000 Ethernet driver is
   implemented; no Wi-Fi chipset driver or firmware is registered. Nexus now
-  has country-scoped 2.4 GHz channel planning (FCC channels 1-11, ETSI 1-13,
-  Japan 1-14, with channel 14 restricted to legacy 802.11b) and a band-targeted
-  scan request API that rejects results from the wrong band. Network Settings
-  exposes a 2.4 GHz scan control and bounded scan-result details when a
-  compatible driver registers. These features are tested as planning and
-  driver-interface code only: physical radio scanning, authentication,
-  association, DHCP over Wi-Fi, and wireless internet access remain unavailable
-  until a real chipset driver and firmware are integrated and validated.
+  has explicit FCC (channels 1-11), ETSI (1-13) and Japan (1-14) 2.4 GHz
+  channel plans, with channel 14 restricted to legacy 802.11b. The user must
+  choose a regulatory region; an unknown region blocks 2.4 GHz scanning and
+  joining. The band-scan interface exposes the permitted channel plan to a
+  future radio driver and rejects out-of-region scan results. Network Settings
+  now has region selection, 2.4 GHz/full-band scan actions, selectable results,
+  a masked password field, connect and disconnect controls, and a separate
+  Bluetooth page. The Wi-Fi password is not stored by desktop preferences and
+  is cleared from the UI buffer after the driver's connection callback returns.
+  These are tested planner, manager and UI interfaces only: no native Wi-Fi
+  chipset driver or radio firmware is registered, so physical scanning,
+  authentication, association, DHCP over Wi-Fi and wireless internet are still
+  unavailable until a real driver is integrated and hardware-validated.
   WPA2-Personal PMK/PTK derivation, EAPOL-Key MIC verification, AES-128-CCM,
   RFC 3394 key unwrap, EAPOL-Key/GTK parsing, and a bounded supplicant M1-M4
   handshake engine have known-answer or integration tests. The engine

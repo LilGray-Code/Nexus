@@ -11,6 +11,8 @@
 
 #define IA32_EFER_MSR       0xC0000080U
 #define IA32_STAR_MSR       0xC0000081U
+#define IA32_FS_BASE_MSR    0xC0000100U
+#define IA32_KERNEL_GS_MSR  0xC0000102U
 #define IA32_LSTAR_MSR      0xC0000082U
 #define IA32_FMASK_MSR      0xC0000084U
 #define IA32_GS_BASE_MSR    0xC0000101U
@@ -54,6 +56,9 @@ struct nexus_linux_utsname {
 static struct nexus_linux_syscall_cpu_state bsp_syscall_state
     __attribute__((aligned(16)));
 static bool syscall_ready;
+static bool user_context_active;
+static uint64_t saved_user_fs_base;
+static uint64_t saved_kernel_gs_base;
 
 extern void nexus_linux_syscall_entry(void);
 extern void nexus_user_return(void);
@@ -135,6 +140,27 @@ bool nexus_linux_syscall_available(void) {
     return syscall_ready;
 }
 
+void nexus_linux_user_context_begin(void) {
+    if (!syscall_ready || user_context_active) return;
+    saved_user_fs_base = read_msr(IA32_FS_BASE_MSR);
+    saved_kernel_gs_base = read_msr(IA32_GS_BASE_MSR);
+    write_msr(IA32_FS_BASE_MSR, 0U);
+    write_msr(IA32_GS_BASE_MSR, 0U);
+    user_context_active = true;
+}
+
+void nexus_linux_user_context_end(void) {
+    if (!user_context_active) return;
+    /*
+     * The Linux exit trampoline has already swapgs'd back to the kernel GS
+     * swap partner. Restore the pre-entry active GS_BASE and FS_BASE without
+     * touching the kernel syscall-state pointer in IA32_KERNEL_GS_BASE.
+     */
+    write_msr(IA32_FS_BASE_MSR, saved_user_fs_base);
+    write_msr(IA32_GS_BASE_MSR, saved_kernel_gs_base);
+    user_context_active = false;
+}
+
 uint64_t nexus_linux_syscall_get_kernel_stack(void) {
     return syscall_ready ? bsp_syscall_state.kernel_stack_top : 0U;
 }
@@ -145,6 +171,37 @@ bool nexus_linux_syscall_set_kernel_stack(uint64_t stack_top) {
         return false;
     bsp_syscall_state.kernel_stack_top = stack_top;
     return true;
+}
+
+
+#define LINUX_ARCH_SET_GS 0x1001U
+#define LINUX_ARCH_SET_FS 0x1002U
+#define LINUX_ARCH_GET_FS 0x1003U
+#define LINUX_ARCH_GET_GS 0x1004U
+
+static int64_t linux_sys_arch_prctl(uint64_t operation,
+                                    uint64_t user_address) {
+    if (operation == LINUX_ARCH_SET_FS || operation == LINUX_ARCH_SET_GS) {
+        if (user_address >= NEXUS_LINUX_USER_TOP)
+            return -NEXUS_LINUX_EINVAL;
+        if (operation == LINUX_ARCH_SET_FS)
+            write_msr(IA32_FS_BASE_MSR, user_address);
+        else
+            /* After swapgs, KERNEL_GS_BASE is the process's user GS value. */
+            write_msr(IA32_KERNEL_GS_MSR, user_address);
+        return 0;
+    }
+
+    uint64_t value = 0U;
+    if (operation == LINUX_ARCH_GET_FS)
+        value = read_msr(IA32_FS_BASE_MSR);
+    else if (operation == LINUX_ARCH_GET_GS)
+        value = read_msr(IA32_KERNEL_GS_MSR);
+    else
+        return -NEXUS_LINUX_EINVAL;
+
+    return paging_copy_to_user(user_address, &value, sizeof(value))
+        ? 0 : -NEXUS_LINUX_EFAULT;
 }
 
 static int64_t linux_sys_uname(uint64_t user_buffer) {
@@ -224,6 +281,9 @@ int64_t nexus_linux_syscall_dispatch(
             const uint32_t pid = process_current_pid();
             return pid == 0U ? -3LL : (int64_t)pid;
         }
+
+        case NEXUS_LINUX_SYS_ARCH_PRCTL:
+            return linux_sys_arch_prctl(frame->rdi, frame->rsi);
 
         case NEXUS_LINUX_SYS_UNAME:
             return linux_sys_uname(frame->rdi);

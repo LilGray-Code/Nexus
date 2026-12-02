@@ -33,11 +33,6 @@ static void le16(uint8_t *bytes, uint16_t value) {
     bytes[1] = (uint8_t)(value >> 8);
 }
 
-static void be16(uint8_t *bytes, uint16_t value) {
-    bytes[0] = (uint8_t)(value >> 8);
-    bytes[1] = (uint8_t)value;
-}
-
 static void make_management_response(uint8_t frame[30], uint8_t fc,
                                      const uint8_t station[6],
                                      const uint8_t bssid[6]) {
@@ -277,9 +272,15 @@ static void test_invalid_frames_and_security_modes_fail_closed(void) {
     assert(!nexus_wifi_station_start(&station));
     assert(station.state == NEXUS_WIFI_STATION_FAILED);
 
-    fixture(&station, &radio, NEXUS_WIFI_SECURITY_WPA3_SAE);
-    assert(station.state == NEXUS_WIFI_STATION_IDLE);
-    assert(!nexus_wifi_station_start(&station));
+    struct nexus_wifi_network unsupported_network = station.network;
+    unsupported_network.security = NEXUS_WIFI_SECURITY_WPA3_SAE;
+    struct nexus_wifi_station unsupported_station;
+    const struct nexus_wifi_station_ops ops = {
+        .send_management = send_management
+    };
+    assert(!nexus_wifi_station_init(
+        &unsupported_station, station_mac, &unsupported_network,
+        &ops, &radio));
 }
 
 int main(void) {

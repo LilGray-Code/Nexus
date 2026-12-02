@@ -22,7 +22,8 @@ static bool channel_for_domain(enum nexus_wifi_regulatory_domain domain,
     *result = (struct nexus_wifi_channel){
         .number = channel,
         .frequency_mhz = frequency,
-        .passive_only = channel == 14U,
+        /* Japan permits channel 14 for legacy 802.11b transmissions. */
+        .passive_only = false,
         .legacy_80211b_only = channel == 14U
     };
     return true;

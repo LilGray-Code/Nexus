@@ -112,8 +112,8 @@ static void test_triangle_stream_encodes_shader_pipeline_and_draw(void) {
 
     size_t i = 0U;
     const char vertex_shader[] =
-        "VERT\\nDCL IN[0]\\nDCL OUT[0], POSITION\\n"
-        "MOV OUT[0], IN[0]\\nEND\\n";
+        "VERT\nDCL IN[0]\nDCL OUT[0], POSITION\n"
+        "MOV OUT[0], IN[0]\nEND\n";
     const size_t vertex_shader_dwords = (sizeof(vertex_shader) + 3U) / 4U;
     assert(stream[i] == (1U | (NEXUS_VIRGL_OBJECT_SHADER << 8) |
                          (uint32_t)(5U + vertex_shader_dwords) << 16));
@@ -125,9 +125,9 @@ static void test_triangle_stream_encodes_shader_pipeline_and_draw(void) {
     i += 3U;
 
     const char fragment_shader[] =
-        "FRAG\\nDCL OUT[0], COLOR\\n"
-        "IMM[0] FLT32 { 1.0, 0.0, 0.0, 1.0 }\\n"
-        "MOV OUT[0], IMM[0]\\nEND\\n";
+        "FRAG\nDCL OUT[0], COLOR\n"
+        "IMM[0] FLT32 { 1.0, 0.0, 0.0, 1.0 }\n"
+        "MOV OUT[0], IMM[0]\nEND\n";
     const size_t fragment_shader_dwords = (sizeof(fragment_shader) + 3U) / 4U;
     assert((stream[i] & 0xFFU) == 1U);
     assert(((stream[i] >> 8) & 0xFFU) == NEXUS_VIRGL_OBJECT_SHADER);

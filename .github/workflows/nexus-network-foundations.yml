@@ -60,7 +60,7 @@ jobs:
       - name: Test Wi-Fi state manager
         run: |
           cc -std=gnu11 -O2 -Wall -Wextra -Werror -Ikernel/src \
-            kernel/src/wifi.c kernel/tests/wifi_test.c -o /tmp/nexus-wifi-test
+            kernel/src/wifi.c kernel/src/wifi_channel.c kernel/tests/wifi_test.c -o /tmp/nexus-wifi-test
           /tmp/nexus-wifi-test
       - name: Test 802.11 beacon and security parser
         run: |

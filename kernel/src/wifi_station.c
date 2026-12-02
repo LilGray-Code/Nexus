@@ -541,7 +541,7 @@ bool nexus_wifi_station_parse_ethernet_mpdu(
         const bool group_destination = (frame[4] & 1U) != 0U;
         const uint8_t *key = station->pairwise_tk;
         uint8_t expected_key_id = 0U;
-        struct nexus_wifi_ccmp_replay_state *replay =
+        struct nexus_wpa2_ccmp_replay_state *replay =
             &station->pairwise_replay;
         if (group_destination) {
             key = station->group_tk;

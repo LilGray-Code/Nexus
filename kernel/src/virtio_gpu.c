@@ -1442,7 +1442,9 @@ bool virtio_gpu_3d_resource_upload(uint32_t resource_id,
         &resource->description;
     if (!resource->attached ||
         description->target != NEXUS_VIRGL_PIPE_BUFFER ||
-        (description->bind & NEXUS_VIRGL_PIPE_BIND_VERTEX_BUFFER) == 0U ||
+        (description->bind &
+         (NEXUS_VIRGL_PIPE_BIND_VERTEX_BUFFER |
+          NEXUS_VIRGL_PIPE_BIND_INDEX_BUFFER)) == 0U ||
         description->width != data_length ||
         description->height != 1U || description->depth != 1U ||
         description->array_size != 1U || description->last_level != 0U ||
@@ -1451,6 +1453,8 @@ bool virtio_gpu_3d_resource_upload(uint32_t resource_id,
         return false;
     }
 
+    /* A generic upload invalidates any previously checked index contents. */
+    resource->index_data_valid = false;
     if (!gpu_resource_detach_guest_backing_locked(resource)) {
         gpu_resource_table_unlock();
         return false;

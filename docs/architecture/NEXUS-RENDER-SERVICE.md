@@ -53,6 +53,8 @@ The resource table is protected by a ticket lock with local interrupt masking, w
 
 This is a resource-and-clear service, not a general 3D drawing engine. It does not yet expose vertex/index buffers, triangle or mesh draw calls, shader programs, compute dispatch, texture sampling, depth/stencil attachments, blend/raster state, GPU readback, explicit swapchains, asynchronous queues, or device reset recovery at the application-service level.
 
+For immediate native game development, the separate header-only `nexus/graphics2d.h` SDK provides a CPU-side XRGB8888 software rasterizer (clipped rectangles, integer lines, filled triangles and circles) and bounded framebuffer presentation in strips of at most 16,384 pixels. It remains independent from the Virgl service: games can use it when no Virgl context is available, without assuming 3D support.
+
 It also does not provide OpenGL, Vulkan, Direct3D, or another operating system's graphics API. These are not the implementation foundation for Nexus. New graphics functionality will be designed as native Nexus interfaces and added only when the kernel driver, user-facing contract, ownership model, and tests are ready.
 
 ## Verification

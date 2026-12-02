@@ -171,6 +171,8 @@ REQUIRED_KERNEL_SYMBOLS = {
     "usermode_sys_access",
     "usermode_sys_newfstatat",
     "usermode_sys_statx",
+    "usermode_sys_open_directory",
+    "usermode_sys_getdents64",
     "nexus_gaming_query_system",
     "nexus_gaming_assess",
     "nexus_game_library_load",

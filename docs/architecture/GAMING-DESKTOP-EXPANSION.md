@@ -55,11 +55,19 @@ shader text (up to 4 KiB per shader), while retaining the same fixed float3
 vertex-element and fragment-constant layout. This is a low-level Virgl/Gallium
 shader-text interface, not a GLSL compiler or an OpenGL/Vulkan userspace API.
 
+The indexed path accepts 16-bit and 32-bit triangle-list indices. Index
+contents are checked when uploaded, the maximum index is checked against the
+tracked vertex-buffer length before drawing, and the index-buffer binding is
+cleared after the draw. The bring-up self-test performs repeated non-indexed
+draws plus indexed draws with both index widths, reusing temporary pipeline
+handles only after their previous objects have been unbound and destroyed.
+
 This is a first reusable primitive, not a full rendering engine: it currently
-supports non-indexed triangle lists with tightly packed float3 vertices and one fragment color constant,
-not indexed or instanced drawing, general vertex layouts, arbitrary pipeline
-state, textures, depth/stencil, blending modes, pipeline caching, or a userspace
-graphics API. The desktop continues to render through its CPU rasterizer.
+supports triangle lists with one tightly packed float3 vertex attribute and
+one fragment color constant, not instanced drawing, multiple vertex attributes,
+arbitrary pipeline state, textures, depth/stencil, configurable blending,
+pipeline caching, or a userspace graphics API. The desktop continues to render
+through its CPU rasterizer.
 
 ### Virgl render-target readback verification
 
@@ -72,13 +80,14 @@ until RESOURCE_DETACH_BACKING is acknowledged; if a queue timeout leaves
 ownership ambiguous, the pages remain tracked for cleanup rather than risking
 a DMA use-after-free.
 
-The bring-up diagnostic now checks both a clear and a minimal triangle:
-a guest-backed float3 vertex buffer is uploaded, TGSI vertex/fragment shaders
-are bound, rasterizer/blend/depth-stencil state and a viewport are configured,
-and DRAW_VBO issues one triangle. A fenced host-to-guest transfer then checks
-an interior red pixel and an exterior green pixel. The test is intentionally
-small and fixed-function in scope; it is not a general shader compiler or
-general-purpose 3D engine.
+The bring-up diagnostic checks a clear, repeated non-indexed triangles,
+and indexed triangles using both 16-bit and 32-bit index buffers. A guest-backed
+float3 vertex buffer and the index buffers are uploaded with fenced transfers;
+TGSI vertex/fragment shaders, rasterizer/blend/depth-stencil state, and a
+viewport are configured before DRAW_VBO. Fenced host-to-guest transfers then
+check interior pixels and the untouched green exterior after each draw. This
+small test exercises a fixed vertex layout and fragment color constant; it is
+not a general shader compiler or general-purpose 3D engine.
 
 A successful result proves that the host renderer returned pixels matching
 this triangle workload. It does **not** identify whether the host used a
@@ -116,8 +125,8 @@ This is a tested reporting foundation, not yet a live Game Bar or Task Manager o
 | Bundled native Nexus game | Breakout ELF is included in the system pack and can be launched with `game NEXUS_BREAKOUT` |
 | Standard controller input | USB HID and BLE HOGP gamepad snapshots are exposed through the Nexus app ABI |
 | 2D graphics | CPU-side raster/framebuffer and current VirtIO 2D scanout path |
-| Virgl 3D primitive | Caller-supplied vertex-buffer upload and parameterized solid-triangle draw; not a general rendering engine |
-| Virgl draw test | 16×16 clear plus one shader-backed triangle, with interior/exterior pixel readback; no physical-GPU execution proof |
+| Virgl 3D primitive | Vertex-buffer upload, validated 16/32-bit index buffers, and bounded triangle-list draw; not a general rendering engine |
+| Virgl draw test | 16×16 clear plus repeated non-indexed/indexed triangles and interior/exterior pixel readback; no physical-GPU execution proof |
 | Audio | AC'97 single-block PCM output plus bounded eight-input software mixer core; no live per-app stream service yet |
 | Game profiles | Persistent, checksummed NXFS library with explicit compatibility states |
 | Frame performance math | Implemented and host-tested; not connected to live per-game samples yet |

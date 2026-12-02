@@ -7984,7 +7984,6 @@ void desktop_handle_input(const struct nexus_input_event *event) {
                     }
                 }
             }
-            }
             if (changed) desktop_preferences_save();
             else desktop_settings_apply();
             draw_shell();

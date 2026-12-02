@@ -74,7 +74,8 @@ SOURCE_GROUPS = (
     )),
     ("USB AUDIO AND GPU DRIVERS", (
         "kernel/src/xhci.c", "kernel/src/usb_hid.c",
-        "kernel/src/usb_msc.c", "kernel/src/ac97.c",
+        "kernel/src/usb_msc.c", "kernel/src/audio_mixer.c",
+        "kernel/src/ac97.c",
         "kernel/src/ac97_format.c", "kernel/src/gpu.c",
         "kernel/src/virtio_pci.c", "kernel/src/virtio_gpu.c",
         "kernel/src/virtio_net.c", "kernel/src/virgl_protocol.c",
@@ -149,6 +150,7 @@ REQUIRED_KERNEL_SYMBOLS = {
     "nexus_game_library_load",
     "nexus_game_library_launch",
     "nexus_gaming_perf_report",
+    "nexus_audio_mix_s16_stereo",
     "virtio_gpu_3d_readback_rgba8",
     "virtio_gpu_3d_resource_upload",
     "virtio_gpu_3d_draw_triangle_rgba32",

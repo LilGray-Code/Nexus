@@ -290,6 +290,7 @@ void gpu_set_virtio_display_active(bool active) {
 
 void gpu_set_virtio_3d_submission_ready(bool ready, uint32_t capset_id) {
     virtio_3d_submission_ready = ready;
+    if (!ready) virtio_3d_render_readback_verified = false;
     virtio_3d_capset_id = ready ? capset_id : 0U;
     for (uint32_t i = 0U; i < adapter_count; ++i) {
         if (adapters[i].vendor != NEXUS_GPU_VENDOR_VIRTIO) continue;

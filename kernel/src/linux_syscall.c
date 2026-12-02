@@ -305,6 +305,16 @@ int64_t nexus_linux_syscall_dispatch(
         case NEXUS_LINUX_SYS_CLOSE:
             return usermode_sys_close(frame->rdi);
 
+        case NEXUS_LINUX_SYS_FSTAT:
+            return usermode_sys_fstat(frame->rdi, frame->rsi);
+
+        case NEXUS_LINUX_SYS_LSEEK:
+            return usermode_sys_lseek(frame->rdi, frame->rsi,
+                                      frame->rdx);
+
+        case NEXUS_LINUX_SYS_NANOSLEEP:
+            return usermode_sys_nanosleep(frame->rdi, frame->rsi);
+
         case NEXUS_LINUX_SYS_OPENAT:
             /* Initial root-only O_RDONLY subset: openat(AT_FDCWD, leaf, 0, 0). */
             if ((int64_t)frame->rdi != -100LL ||

@@ -64,21 +64,27 @@ void _start(void) {
             .gain_right_q15 = NEXUS_APP_AUDIO_GAIN_Q15_ONE
         };
 
-        const int64_t result = nexus_app_audio_mix_write_48k_s16_stereo(
-            sources, 2U, AUDIO_CHUNK_FRAMES);
-        if (result == 0 || result == -NEXUS_APP_EAGAIN) {
-            /* Retry the same block when the single AC97 DMA block is busy. */
-            (void)nexus_app_sleep_ticks(1U);
-        } else if (result == -NEXUS_APP_ENODEV) {
-            static const char missing[] =
-                "No supported AC97 audio device is ready.\n";
-            (void)nexus_app_write(1U, missing, sizeof(missing) - 1U);
-            nexus_app_exit(3U);
-        } else {
-            static const char failed[] =
-                "Audio mixing or DMA submission failed.\n";
-            (void)nexus_app_write(1U, failed, sizeof(failed) - 1U);
-            nexus_app_exit(4U);
+        bool submitted = false;
+        while (!submitted) {
+            if (escape_pressed()) nexus_app_exit(0U);
+            const int64_t result = nexus_app_audio_mix_write_48k_s16_stereo(
+                sources, 2U, AUDIO_CHUNK_FRAMES);
+            if (result == 0) {
+                submitted = true;
+            } else if (result == -NEXUS_APP_EAGAIN) {
+                /* Keep both generated source blocks unchanged while busy. */
+                (void)nexus_app_sleep_ticks(1U);
+            } else if (result == -NEXUS_APP_ENODEV) {
+                static const char missing[] =
+                    "No supported AC97 audio device is ready.\n";
+                (void)nexus_app_write(1U, missing, sizeof(missing) - 1U);
+                nexus_app_exit(3U);
+            } else {
+                static const char failed[] =
+                    "Audio mixing or DMA submission failed.\n";
+                (void)nexus_app_write(1U, failed, sizeof(failed) - 1U);
+                nexus_app_exit(4U);
+            }
         }
     }
 }

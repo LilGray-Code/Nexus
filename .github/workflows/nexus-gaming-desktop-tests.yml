@@ -114,6 +114,13 @@ jobs:
           nm build/nexus-kernel.elf | grep -q ' nexus_render_resource_clear$'
           nm build/nexus-kernel.elf | grep -q ' nexus_render_process_cleanup$'
 
+      - name: Build SDK examples including the native render demo
+        run: |
+          set -euo pipefail
+          make -C sdk clean all CC=gcc
+          test -s sdk/build/render_service_demo.elf
+          readelf -h sdk/build/render_service_demo.elf | grep -q 'EXEC'
+          
       - name: Validate release manifest syntax
         run: python3 -m py_compile build/release.py
 

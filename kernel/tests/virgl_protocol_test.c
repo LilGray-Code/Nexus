@@ -106,8 +106,11 @@ static uint32_t test_float_bits(float value) {
 static void test_triangle_stream_encodes_shader_pipeline_and_draw(void) {
     uint32_t stream[512];
     size_t dwords = 0U;
-    assert(nexus_virgl_encode_triangle_red(
-        stream, 512U, 2U, 3U, 16U, 16U, &dwords));
+    const uint32_t test_rgba[4] = {
+        0x3E800000U, 0x3F000000U, 0x3F400000U, 0x3F800000U
+    };
+    assert(nexus_virgl_encode_triangle_rgba32(
+        stream, 512U, 2U, 3U, 16U, 16U, test_rgba, &dwords));
     assert(dwords > 100U && dwords < 512U);
 
     size_t i = 0U;
@@ -125,9 +128,8 @@ static void test_triangle_stream_encodes_shader_pipeline_and_draw(void) {
     i += 3U;
 
     const char fragment_shader[] =
-        "FRAG\nDCL OUT[0], COLOR\n"
-        "IMM[0] FLT32 { 1.0, 0.0, 0.0, 1.0 }\n"
-        "MOV OUT[0], IMM[0]\nEND\n";
+        "FRAG\nDCL CONST[0]\nDCL OUT[0], COLOR\n"
+        "MOV OUT[0], CONST[0]\nEND\n";
     const size_t fragment_shader_dwords = (sizeof(fragment_shader) + 3U) / 4U;
     assert((stream[i] & 0xFFU) == 1U);
     assert(((stream[i] >> 8) & 0xFFU) == NEXUS_VIRGL_OBJECT_SHADER);
@@ -138,6 +140,14 @@ static void test_triangle_stream_encodes_shader_pipeline_and_draw(void) {
     assert(stream[i] == (NEXUS_VIRGL_CMD_BIND_SHADER | (2U << 16)));
     assert(stream[i + 1U] == 12U && stream[i + 2U] == 1U);
     i += 3U;
+
+    /* Fragment constant buffer: shader type, slot, then four float bit words. */
+    assert(stream[i] ==
+           (NEXUS_VIRGL_CMD_SET_CONSTANT_BUFFER | (6U << 16)));
+    assert(stream[i + 1U] == 1U && stream[i + 2U] == 0U);
+    for (size_t channel = 0U; channel < 4U; ++channel)
+        assert(stream[i + 3U + channel] == test_rgba[channel]);
+    i += 7U;
 
     assert(stream[i] == (1U | (NEXUS_VIRGL_OBJECT_SURFACE << 8) |
                          (5U << 16)));
@@ -209,6 +219,8 @@ static void test_triangle_encoder_rejects_invalid_or_small_buffers(void) {
         NULL, 512U, 2U, 3U, 16U, 16U, &dwords));
     assert(!nexus_virgl_encode_triangle_red(
         stream, 512U, 2U, 3U, 16U, 16U, NULL));
+    assert(!nexus_virgl_encode_triangle_rgba32(
+        stream, 512U, 2U, 3U, 16U, 16U, NULL, &dwords));
 }
 
 int main(void) {

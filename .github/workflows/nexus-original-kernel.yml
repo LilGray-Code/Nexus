@@ -331,11 +331,19 @@ jobs:
 
       - name: Test initial Linux x86-64 syscall ABI dispatch
         run: |
-          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
-            -Ikernel/src kernel/src/linux_syscall.c \
+          cc -DNEXUS_LINUX_SYSCALL_HOST_TEST -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src -Ikernel/include kernel/src/linux_syscall.c \
             kernel/tests/linux_syscall_test.c \
             -o /tmp/nexus-linux-syscall-test
           /tmp/nexus-linux-syscall-test
+
+      - name: Test per-process Linux VM and anonymous mapping lifecycle
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src -Ikernel/include kernel/src/linux_vm.c \
+            kernel/tests/linux_vm_test.c \
+            -o /tmp/nexus-linux-vm-test
+          /tmp/nexus-linux-vm-test
 
       - name: Test per-controller gamepad snapshot coalescing and disconnect ordering
         run: |

@@ -126,8 +126,9 @@ static void test_invalid_bounds_and_descriptor_are_rejected(void) {
         (uint64_t)(uintptr_t)mapping, sizeof(mapping)) == -NEXUS_EINVAL);
     assert(usermode_sys_mmap_file((uint64_t)descriptor, 8192U,
         (uint64_t)(uintptr_t)mapping, 2000U) == -NEXUS_EFBIG);
+    /* EOF is not page-aligned here, so Linux mmap's alignment rule wins. */
     assert(usermode_sys_mmap_file((uint64_t)descriptor, 10000U,
-        (uint64_t)(uintptr_t)mapping, 1U) == -NEXUS_EFBIG);
+        (uint64_t)(uintptr_t)mapping, 1U) == -NEXUS_EINVAL);
     assert(usermode_sys_close((uint64_t)descriptor) == 0);
 }
 

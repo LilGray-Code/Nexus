@@ -1,0 +1,74 @@
+name: Nexus Gaming and Desktop Expansion
+
+on:
+  push:
+    branches:
+      - nexus-gaming-desktop-expansion-20261202
+    paths:
+      - "kernel/src/gaming*"
+      - "kernel/src/game_library*"
+      - "kernel/src/desktop.c"
+      - "kernel/Makefile"
+      - "kernel/tests/gaming*"
+      - "kernel/tests/game_library_test.c"
+      - "build/release.py"
+      - ".github/workflows/nexus-gaming-desktop-tests.yml"
+  pull_request:
+    branches:
+      - nexus-original-kernel-roadmap
+    paths:
+      - "kernel/src/gaming*"
+      - "kernel/src/game_library*"
+      - "kernel/src/desktop.c"
+      - "kernel/Makefile"
+      - "kernel/tests/gaming*"
+      - "kernel/tests/game_library_test.c"
+      - "build/release.py"
+      - ".github/workflows/nexus-gaming-desktop-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-gaming:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out Nexus
+        uses: actions/checkout@v4
+
+      - name: Test actual capability discovery and compatibility policy
+        run: |
+          set -euo pipefail
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/gaming.c kernel/tests/gaming_test.c \
+            -o /tmp/nexus-gaming-test
+          /tmp/nexus-gaming-test
+
+      - name: Test persistent native game library and launch gates
+        run: |
+          set -euo pipefail
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/sha256.c kernel/src/game_library.c \
+            kernel/tests/game_library_test.c -o /tmp/nexus-game-library-test
+          /tmp/nexus-game-library-test
+
+      - name: Test frame pacing and performance report calculations
+        run: |
+          set -euo pipefail
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/gaming_perf.c \
+            kernel/tests/gaming_perf_test.c -o /tmp/nexus-gaming-perf-test
+          /tmp/nexus-gaming-perf-test
+
+      - name: Build the complete custom Nexus kernel
+        run: |
+          set -euo pipefail
+          make -C kernel -j2
+          test -s build/nexus-kernel.elf
+          nm build/nexus-kernel.elf | grep -q ' nexus_gaming_assess$'
+          nm build/nexus-kernel.elf | grep -q ' nexus_game_library_launch$'
+          nm build/nexus-kernel.elf | grep -q ' nexus_gaming_perf_report$'
+
+      - name: Validate release manifest syntax
+        run: python3 -m py_compile build/release.py

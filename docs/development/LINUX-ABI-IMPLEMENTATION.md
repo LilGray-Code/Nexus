@@ -33,6 +33,7 @@ The assembly entry saves the Linux syscall register frame, switches from the use
 | `getcwd(79)` | Current VFS directory path, returned as a NUL-terminated string; path buffer is limited by the current VFS path bound |
 | `access(21)` | Leaf-name existence and `R_OK` checks in the current directory; write/execute checks return `EACCES` |
 | `newfstatat(262)` | `AT_FDCWD`, flags 0, regular-file leaf names only; fills the x86-64 Linux stat layout |
+| `statx(332)` | `AT_FDCWD`, flags 0, regular-file leaf names; returns type/mode/link count/UID/GID/inode/size/blocks in the 256-byte Linux layout. Time, device, mount and other unavailable metadata bits are not set |
 | `getpid(39)` | Returns the currently running Nexus process ID |
 | `gettid(186)` | Returns the process ID as its sole thread ID in the current single-thread-per-process model |
 | `set_tid_address(218)` | Validates and stores a writable clear-child-TID pointer; writes zero on process exit. No futex wake is needed while the process has no concurrent Linux threads |

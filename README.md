@@ -327,8 +327,9 @@ A separate initial Linux x86-64 `SYSCALL` entry has now been added alongside
 the native Nexus `int 0x80` ABI. Its tested subset includes basic file calls,
 bounded anonymous `mmap`/`munmap`/`mprotect`/`brk`, single-thread
 `arch_prctl` FS/GS base setup, `getrandom` when hardware RNG is available,
-read-only descriptor `fstat`/`lseek`, and scheduler-backed `nanosleep`
-(100 Hz granularity). Unsupported calls return Linux `ENOSYS`. A ring-3 test
+read-only descriptor `fstat`/`lseek`, scheduler-backed `nanosleep` (100 Hz
+granularity), `getcwd`, read-only `access`, and leaf-only `newfstatat`.
+Unsupported calls return Linux `ENOSYS`. A ring-3 test
 invokes the actual Linux `syscall` instruction. This remains a compatibility
 foundation—not a general Linux userspace, dynamic linker, Steam Runtime, Wine,
 or Proton implementation. See

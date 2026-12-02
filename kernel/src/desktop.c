@@ -1108,6 +1108,49 @@ static void hardware_append_text(char *output, size_t capacity,
     output[*length] = '\0';
 }
 
+static void desktop_wifi_format_scan_result(
+    const struct nexus_wifi_network *network, char output[96]) {
+    if (network == NULL || output == NULL) return;
+    size_t length = 0U;
+    output[0] = '\0';
+    if (network->band == NEXUS_WIFI_BAND_2GHZ)
+        hardware_append_text(output, 96U, &length, "2.4G CH ");
+    else if (network->band == NEXUS_WIFI_BAND_5GHZ)
+        hardware_append_text(output, 96U, &length, "5G CH ");
+    else
+        hardware_append_text(output, 96U, &length, "WI-FI CH ");
+    char number[21];
+    format_u64(network->channel, number);
+    hardware_append_text(output, 96U, &length, number);
+    hardware_append_text(output, 96U, &length, " ");
+    const int signal = (int)network->signal_dbm;
+    hardware_append_text(output, 96U, &length, signal < 0 ? "-" : "+");
+    format_u64((uint64_t)(signal < 0 ? -signal : signal), number);
+    hardware_append_text(output, 96U, &length, number);
+    hardware_append_text(output, 96U, &length, "dBm ");
+    switch (network->security) {
+        case NEXUS_WIFI_SECURITY_OPEN:
+            hardware_append_text(output, 96U, &length, "OPEN ");
+            break;
+        case NEXUS_WIFI_SECURITY_WPA2_PSK:
+            hardware_append_text(output, 96U, &length, "WPA2 ");
+            break;
+        case NEXUS_WIFI_SECURITY_WPA3_SAE:
+            hardware_append_text(output, 96U, &length, "WPA3 ");
+            break;
+        default:
+            hardware_append_text(output, 96U, &length, "SECURE ");
+            break;
+    }
+    for (size_t i = 0U; i < network->ssid_length && length + 1U < 96U; ++i) {
+        char character[2] = {0U, 0U};
+        const uint8_t value = network->ssid[i];
+        character[0] = value >= 0x20U && value <= 0x7EU
+            ? (char)value : '.';
+        hardware_append_text(output, 96U, &length, character);
+    }
+}
+
 static void hardware_append_hex(char *output, size_t capacity,
                                 size_t *length, uint32_t value,
                                 unsigned digits) {
@@ -3364,11 +3407,34 @@ static void draw_shell(void) {
             graphics_draw_text(text_x, content_y + 160U, line,
                                1U, 171U, 191U, 211U);
             desktop_settings_draw_button(text_x, content_y + 190U,
-                136U, 32U, wifi_available() ? "SCAN WI-FI" : "NO RADIO DRIVER",
+                136U, 32U,
+                wifi_band_scan_available() ? "SCAN 2.4 GHZ" : "2.4 GHZ N/A",
+                wifi_band_scan_available());
+            desktop_settings_draw_button(text_x + 145U, content_y + 190U,
+                104U, 32U, wifi_available() ? "SCAN ALL" : "NO RADIO",
                 wifi_available());
-            graphics_draw_text(text_x, content_y + 239U,
-                "WI-FI OPERATIONS REQUIRE A SUPPORTED RADIO DRIVER.",
-                1U, 171U, 191U, 211U);
+            if (wifi_scan_result_count() == 0U) {
+                graphics_draw_text(text_x, content_y + 230U,
+                    "NO WI-FI SCAN RESULTS YET.",
+                    1U, 171U, 191U, 211U);
+            } else {
+                const size_t visible_results = wifi_scan_result_count() < 2U
+                    ? wifi_scan_result_count() : 2U;
+                for (size_t i = 0U; i < visible_results; ++i) {
+                    struct nexus_wifi_network result;
+                    char result_line[96];
+                    if (!wifi_scan_result_at(i, &result)) continue;
+                    desktop_wifi_format_scan_result(&result, result_line);
+                    graphics_draw_text(text_x, content_y + 228U + i * 18U,
+                        result_line, 1U, 225U, 235U, 245U);
+                }
+                if (wifi_scan_result_count() > visible_results) {
+                    format_labeled_u64("MORE NETWORKS: ",
+                        wifi_scan_result_count() - visible_results, line);
+                    graphics_draw_text(text_x, content_y + 264U, line,
+                        1U, 171U, 191U, 211U);
+                }
+            }
             desktop_bluetooth_draw(text_x, content_y + 278U);
         } else if (settings_page == SETTINGS_STORAGE) {
             char line[96], number[24];
@@ -7737,9 +7803,13 @@ void desktop_handle_input(const struct nexus_input_event *event) {
                             desktop_bt_status_message =
                                 "Pairing request expired or could not be rejected.";
                     }
-                } else if (wifi_available() &&
+                } else if (wifi_band_scan_available() &&
                     py >= content_y + 190U && py < content_y + 222U &&
                     px >= sx && px < sx + 136U) {
+                    (void)wifi_scan_band(NEXUS_WIFI_BAND_2GHZ);
+                } else if (wifi_available() &&
+                    py >= content_y + 190U && py < content_y + 222U &&
+                    px >= sx + 145U && px < sx + 249U) {
                     (void)wifi_scan();
                 } else if (py >= content_y + 274U &&
                            py < content_y + 303U &&

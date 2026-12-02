@@ -12,6 +12,7 @@
 - Network Settings exposes a dedicated 2.4 GHz scan action, full-band scan action, and a bounded display of detected SSID, channel, signal level and advertised security when a capable driver is registered.
 - A bounded infrastructure-station protocol layer now builds Open System authentication and association management frames, advertises the WPA2-Personal CCMP-128 RSN suite, validates AP authentication/association responses and association IDs, and tracks the WPA2 association as incomplete until the external M1-M4 supplicant reports success.
 - The station layer wraps outgoing EAPOL packets in unprotected To-DS 802.11 data frames and extracts authenticated-peer EAPOL payloads from unprotected From-DS frames. It rejects wrong BSSIDs, incorrect DS directions, protected frames presented before CCMP decoding, malformed EAPOL lengths and unsupported WPA3-SAE.
+- WPA2 Ethernet encapsulation uses the pairwise TK for unicast and the negotiated GTK plus GTK key ID for multicast/broadcast. A single monotonic transmit packet number is maintained across both key paths; host tests decrypt generated group frames with the GTK.
 - Channel 14 association requests advertise only legacy 802.11b rates. The country plan does not treat channel 14 as passive-only.
 - These protocol helpers are host-tested and linked into the kernel, but they are not yet bound to any real WLAN radio transport.
 - The Wi-Fi state manager, 802.11 parser, WPA2 supplicant primitives and CCMP frame helpers have host-side tests.

@@ -20,6 +20,10 @@ size_t usermode_console_output_copy(char *destination, size_t capacity,
                                     bool *truncated);
 int64_t usermode_sys_open(uint64_t user_path);
 int64_t usermode_sys_open_flags(uint64_t user_path, bool close_on_exec);
+int64_t usermode_sys_open_directory(uint64_t user_path,
+                                    bool close_on_exec);
+int64_t usermode_sys_getdents64(uint64_t descriptor,
+                               uint64_t user_buffer, uint64_t count);
 int64_t usermode_sys_dup(uint64_t old_descriptor);
 int64_t usermode_sys_dup2(uint64_t old_descriptor, uint64_t new_descriptor,
                           bool close_on_exec, bool same_is_success);

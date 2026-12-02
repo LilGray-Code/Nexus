@@ -118,13 +118,23 @@ jobs:
           nm build/nexus-kernel.elf | grep -q ' nexus_render_resource_clear$'
           nm build/nexus-kernel.elf | grep -q ' nexus_render_process_cleanup$'
 
-      - name: Build SDK examples including the native render demo
+      - name: Test Nexus native software 2D drawing primitives
+        run: |
+          set -euo pipefail
+          cc -std=gnu11 -O2 -Wall -Wextra -Werror \
+            -Ikernel/include kernel/tests/graphics2d_sdk_test.c \
+            -o /tmp/nexus-graphics2d-sdk-test
+          /tmp/nexus-graphics2d-sdk-test
+
+      - name: Build SDK examples including native render and 2D graphics demos
         run: |
           set -euo pipefail
           make -C sdk clean all CC=gcc
           test -s sdk/build/render_service_demo.elf
+          test -s sdk/build/graphics2d_demo.elf
           readelf -h sdk/build/render_service_demo.elf | grep -q 'EXEC'
-          
+          readelf -h sdk/build/graphics2d_demo.elf | grep -q 'EXEC'
+
       - name: Validate release manifest syntax
         run: python3 -m py_compile build/release.py
 

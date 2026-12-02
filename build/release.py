@@ -149,6 +149,7 @@ REQUIRED_KERNEL_SYMBOLS = {
     "nexus_game_library_load",
     "nexus_game_library_launch",
     "nexus_gaming_perf_report",
+    "virtio_gpu_3d_readback_rgba8",
 }
 
 

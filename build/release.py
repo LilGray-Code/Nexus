@@ -175,6 +175,8 @@ REQUIRED_KERNEL_SYMBOLS = {
     "nexus_gaming_runtime_account_user_tick",
     "nexus_gaming_runtime_cancel",
     "usermode_sys_frame_present",
+    "usermode_sys_game_perf_query",
+    "nexus_gaming_runtime_get_live_report",
     "timer_monotonic_ns",
     "timer_monotonic_high_resolution",
 }

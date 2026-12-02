@@ -45,7 +45,7 @@ Each resource is attached to the PID of the currently executing Nexus process. A
 - One resource can be operated on by only one service call at a time.
 - A failed create rolls back its reserved service-table record.
 - A failed destroy leaves the record visible for retry instead of forgetting a live GPU resource.
-- Every resource is reclaimed before its owner process address space is destroyed. If reclamation fails, process exit is reported as failed and the record remains visible for recovery.
+- Every resource is reclaimed before its owner process address space is destroyed. If reclamation fails, process exit is reported as failed and the record remains visible; the process reaper retries cleanup and refuses to release the PID/record until all resources are reclaimed.
 
 The resource table is protected by a ticket lock with local interrupt masking, while GPU commands and fence waits occur outside the critical section. The host-test build replaces privileged interrupt operations with a single-threaded test shim.
 

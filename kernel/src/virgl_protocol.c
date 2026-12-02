@@ -116,7 +116,8 @@ static bool append_shader_text(uint32_t *stream, size_t capacity,
         !append_dword(stream, capacity, cursor, handle) ||
         !append_dword(stream, capacity, cursor, shader_type) ||
         !append_dword(stream, capacity, cursor, (uint32_t)text_bytes) ||
-        !append_dword(stream, capacity, cursor, 5U) ||
+        /* TGSI decoder workspace capacity, not exact token count. */
+        !append_dword(stream, capacity, cursor, 64U) ||
         !append_dword(stream, capacity, cursor, 0U)) return false;
 
     for (size_t d = 0U; d < text_dwords; ++d) {

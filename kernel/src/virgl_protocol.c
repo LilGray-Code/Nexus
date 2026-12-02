@@ -171,6 +171,58 @@ static bool append_bind_object(uint32_t *stream, size_t capacity,
            append_dword(stream, capacity, cursor, handle);
 }
 
+static bool append_destroy_object(uint32_t *stream, size_t capacity,
+                                  size_t *cursor, uint32_t object_type,
+                                  uint32_t handle) {
+    return handle != 0U &&
+           append_dword(stream, capacity, cursor,
+               command_header(NEXUS_VIRGL_CMD_DESTROY_OBJECT,
+                              (uint8_t)object_type, 1U)) &&
+           append_dword(stream, capacity, cursor, handle);
+}
+
+static bool append_triangle_pipeline_cleanup(uint32_t *stream,
+                                            size_t capacity,
+                                            size_t *cursor) {
+    /*
+     * Drop all resource references and bindings before destroying the
+     * temporary objects. SET_VERTEX_BUFFERS with a zero-length payload is
+     * specified as a valid zero-buffer state by the Virgl decoder.
+     */
+    if (!append_dword(stream, capacity, cursor,
+            command_header(NEXUS_VIRGL_CMD_SET_VERTEX_BUFFERS, 0U, 0U)) ||
+        !append_dword(stream, capacity, cursor,
+            command_header(NEXUS_VIRGL_CMD_SET_FRAMEBUFFER_STATE, 0U, 2U)) ||
+        !append_dword(stream, capacity, cursor, 0U) ||
+        !append_dword(stream, capacity, cursor, 0U) ||
+        !append_bind_shader(stream, capacity, cursor, 0U, 1U) ||
+        !append_bind_shader(stream, capacity, cursor, 0U, 0U) ||
+        !append_bind_object(stream, capacity, cursor,
+                            NEXUS_VIRGL_OBJECT_VERTEX_ELEMENTS, 0U) ||
+        !append_bind_object(stream, capacity, cursor,
+                            NEXUS_VIRGL_OBJECT_DSA, 0U) ||
+        !append_bind_object(stream, capacity, cursor,
+                            NEXUS_VIRGL_OBJECT_RASTERIZER, 0U) ||
+        !append_bind_object(stream, capacity, cursor,
+                            NEXUS_VIRGL_OBJECT_BLEND, 0U) ||
+        !append_destroy_object(stream, capacity, cursor,
+                               NEXUS_VIRGL_OBJECT_SHADER, 12U) ||
+        !append_destroy_object(stream, capacity, cursor,
+                               NEXUS_VIRGL_OBJECT_SHADER, 11U) ||
+        !append_destroy_object(stream, capacity, cursor,
+                               NEXUS_VIRGL_OBJECT_VERTEX_ELEMENTS, 13U) ||
+        !append_destroy_object(stream, capacity, cursor,
+                               NEXUS_VIRGL_OBJECT_DSA, 16U) ||
+        !append_destroy_object(stream, capacity, cursor,
+                               NEXUS_VIRGL_OBJECT_RASTERIZER, 14U) ||
+        !append_destroy_object(stream, capacity, cursor,
+                               NEXUS_VIRGL_OBJECT_BLEND, 15U) ||
+        !append_destroy_object(stream, capacity, cursor,
+                               NEXUS_VIRGL_OBJECT_SURFACE, 10U))
+        return false;
+    return true;
+}
+
 bool nexus_virgl_encode_triangles_tgsi_rgba32(
     uint32_t *stream, size_t capacity,
     uint32_t target_resource_id, uint32_t vertex_resource_id,
@@ -318,6 +370,14 @@ bool nexus_virgl_encode_triangles_tgsi_rgba32(
         !append_dword(stream, capacity, &cursor, 0U) ||
         !append_dword(stream, capacity, &cursor, vertex_count - 1U) ||
         !append_dword(stream, capacity, &cursor, 0U))
+        return false;
+
+    /*
+     * A draw can be issued repeatedly in one context. Release its bindings
+     * and destroy every temporary object so the next submission can safely
+     * reuse this bounded handle set without leaking host objects.
+     */
+    if (!append_triangle_pipeline_cleanup(stream, capacity, &cursor))
         return false;
 
     *stream_dwords = cursor;

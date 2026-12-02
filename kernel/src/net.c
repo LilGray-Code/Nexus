@@ -11,6 +11,8 @@
 #define NET_ETHERNET_HEADER 14U
 #define NET_IPV4_HEADER 20U
 #define NET_UDP_HEADER 8U
+#define NET_UDP_RX_SLOTS 8U
+#define NET_UDP_RX_MAX_PAYLOAD 1400U
 #define NET_ARP_PACKET 28U
 #define NET_ARP_CACHE_SIZE 8U
 #define NET_ARP_RETRY_TICKS 25U
@@ -102,6 +104,17 @@ struct net_dns_cache_entry {
 static struct net_dns_cache_entry dns_cache[NET_DNS_CACHE_SIZE];
 static size_t dns_cache_replace;
 static uint8_t rx_frame[NET_MAX_FRAME];
+
+struct net_udp_datagram {
+    uint16_t destination_port;
+    uint16_t source_port;
+    uint16_t payload_length;
+    uint8_t source_ipv4[4];
+    uint8_t payload[NET_UDP_RX_MAX_PAYLOAD];
+};
+
+static struct net_udp_datagram udp_rx_queue[NET_UDP_RX_SLOTS];
+static size_t udp_rx_count;
 
 struct net_tcp_reorder_entry {
     bool valid;
@@ -439,6 +452,49 @@ static void receive_tcp(const uint8_t *segment, size_t length,
                         const uint8_t source_ip[4],
                         const uint8_t destination_ip[4]);
 
+static void udp_receive_queue_clear(void) {
+    for (size_t i = 0U; i < NET_UDP_RX_SLOTS; ++i)
+        udp_rx_queue[i] = (struct net_udp_datagram){0};
+    udp_rx_count = 0U;
+}
+
+static void udp_receive_queue_push(uint16_t destination_port,
+                                   uint16_t source_port,
+                                   const uint8_t source_ipv4[4],
+                                   const uint8_t *payload,
+                                   size_t payload_length) {
+    if (source_ipv4 == NULL ||
+        (payload_length != 0U && payload == NULL) ||
+        payload_length > NET_UDP_RX_MAX_PAYLOAD ||
+        udp_rx_count >= NET_UDP_RX_SLOTS)
+        return; /* Drop newest when the fixed receive queue is full. */
+
+    struct net_udp_datagram *entry = &udp_rx_queue[udp_rx_count++];
+    *entry = (struct net_udp_datagram){
+        .destination_port = destination_port,
+        .source_port = source_port,
+        .payload_length = (uint16_t)payload_length
+    };
+    copy_bytes(entry->source_ipv4, source_ipv4, 4U);
+    if (payload_length != 0U)
+        copy_bytes(entry->payload, payload, payload_length);
+}
+
+static bool udp_receive_queue_take(uint16_t local_port,
+                                   struct net_udp_datagram *result) {
+    if (result == NULL) return false;
+    for (size_t i = 0U; i < udp_rx_count; ++i) {
+        if (udp_rx_queue[i].destination_port != local_port) continue;
+        *result = udp_rx_queue[i];
+        for (size_t j = i + 1U; j < udp_rx_count; ++j)
+            udp_rx_queue[j - 1U] = udp_rx_queue[j];
+        --udp_rx_count;
+        udp_rx_queue[udp_rx_count] = (struct net_udp_datagram){0};
+        return true;
+    }
+    return false;
+}
+
 static void receive_ipv4(const uint8_t *ip, size_t length) {
     if (length < NET_IPV4_HEADER || (ip[0] >> 4) != 4U) return;
     const size_t header_length = (size_t)(ip[0] & 0x0FU) * 4U;
@@ -469,6 +525,11 @@ static void receive_ipv4(const uint8_t *ip, size_t length) {
         } else if (source_port == NET_DNS_SERVER_PORT &&
                    destination_port == NET_DNS_CLIENT_PORT) {
             receive_dns(transport + 8U, udp_length - 8U, ip + 12U);
+        } else if (equal_bytes(ip + 16U, network.ipv4, 4U) &&
+                   udp_length - NET_UDP_HEADER <= NET_UDP_RX_MAX_PAYLOAD) {
+            udp_receive_queue_push(destination_port, source_port, ip + 12U,
+                transport + NET_UDP_HEADER,
+                udp_length - NET_UDP_HEADER);
         }
     } else if (ip[9] == IP_PROTOCOL_TCP) {
         receive_tcp(transport, transport_length, ip + 12U, ip + 16U);
@@ -1154,6 +1215,7 @@ bool net_init(void) {
     dns_query_name[0] = '\0';
     dns_next_id = 0x4E58U;
     dns_cache_clear();
+    udp_receive_queue_clear();
     struct nexus_netdev_info device_info;
     if (!netdev_get_info(&device_info)) return false;
     copy_bytes(network.mac, device_info.mac, sizeof(network.mac));
@@ -1189,6 +1251,7 @@ static void network_handle_link_change(bool link_up) {
         network.arp[i].valid = false;
     network.arp_replace = 0U;
     tcp_connection = (struct net_tcp_connection){0};
+    udp_receive_queue_clear();
     dns_query_active = false;
     dns_query_done = true;
     dns_query_success = false;
@@ -1305,6 +1368,37 @@ static bool ipv4_next_hop(const uint8_t destination[4], uint8_t next_hop[4]) {
 static bool ipv4_is_limited_broadcast(const uint8_t address[4]) {
     return address[0] == 255U && address[1] == 255U &&
            address[2] == 255U && address[3] == 255U;
+}
+
+enum nexus_udp_receive_result net_udp_receive_wait(
+    uint16_t local_port, void *buffer, size_t capacity,
+    uint64_t timeout_ticks, uint8_t source_ipv4[4],
+    uint16_t *source_port, size_t *received) {
+    if (!network.ready || dhcp_state != NET_DHCP_BOUND ||
+        local_port == 0U || (capacity != 0U && buffer == NULL) ||
+        source_ipv4 == NULL || source_port == NULL || received == NULL ||
+        capacity > NET_UDP_RX_MAX_PAYLOAD)
+        return NEXUS_UDP_RECEIVE_ERROR;
+
+    *received = 0U;
+    const uint64_t start = timer_ticks();
+    struct net_udp_datagram datagram;
+    for (;;) {
+        if (udp_receive_queue_take(local_port, &datagram)) {
+            const size_t amount = datagram.payload_length < capacity
+                ? datagram.payload_length : capacity;
+            if (amount != 0U) copy_bytes(buffer, datagram.payload, amount);
+            copy_bytes(source_ipv4, datagram.source_ipv4, 4U);
+            *source_port = datagram.source_port;
+            *received = amount;
+            return NEXUS_UDP_RECEIVE_DATA;
+        }
+
+        if (timer_ticks() - start >= timeout_ticks)
+            return NEXUS_UDP_RECEIVE_TIMEOUT;
+        net_poll();
+        __asm__ volatile ("pause" : : : "memory");
+    }
 }
 
 bool net_udp_send(const uint8_t destination_ipv4[4],

@@ -140,5 +140,19 @@ bool nexus_virgl_encode_indexed_triangles_rgba32(
     uint32_t maximum_index, uint32_t width, uint32_t height,
     const uint32_t rgba[4],
     size_t *stream_dwords);
+/*
+ * Indexed variant of the interleaved TGSI layout encoder. It binds and
+ * clears a validated PIPE_BUFFER index resource around DRAW_VBO.
+ */
+bool nexus_virgl_encode_indexed_triangles_tgsi_layout_rgba32(
+    uint32_t *stream, size_t stream_capacity_dwords,
+    uint32_t target_resource_id, uint32_t vertex_resource_id,
+    uint32_t index_resource_id, uint32_t index_count,
+    uint32_t index_size, uint32_t index_offset,
+    uint32_t maximum_index, uint32_t vertex_stride,
+    const struct nexus_virgl_vertex_element *elements,
+    uint32_t element_count, uint32_t width, uint32_t height,
+    const char *vertex_shader_tgsi, const char *fragment_shader_tgsi,
+    const uint32_t fragment_rgba[4], size_t *stream_dwords);
 
 #endif

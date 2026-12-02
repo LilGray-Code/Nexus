@@ -46,6 +46,12 @@ assert not missing_symbols, f"gaming symbols missing from release checks: {missi
 assert "ARCADE.ELF" in release["REQUIRED_PACK_ENTRIES"], (
     "bundled native Breakout game is missing from the system pack contract"
 )
+
+assert "AUDIO_MIX.ELF" in release["REQUIRED_PACK_ENTRIES"], (
+    "bundled multi-source audio demo is missing from the system pack contract"
+)
+build_script = (ROOT / "build" / "build-iso.sh").read_text(encoding="utf-8")
+assert "--file AUDIO_MIX.ELF=sdk/build/audio_mix_demo.elf" in build_script
 mixer_header = (ROOT / "kernel" / "src" / "audio_mixer.h").read_text(encoding="utf-8")
 assert "NEXUS_AUDIO_MIX_MAX_STREAMS 8U" in mixer_header
 usermode = (ROOT / "kernel" / "src" / "usermode.c").read_text(encoding="utf-8")

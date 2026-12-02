@@ -112,6 +112,24 @@ bool virtio_gpu_3d_resource_destroy(uint32_t resource_id);
 bool virtio_gpu_3d_resource_upload(uint32_t resource_id,
                                   const void *data, size_t data_length);
 /*
+ * Upload and validate a triangle-list index buffer (16- or 32-bit). The
+ * resource must be a PIPE_BUFFER with PIPE_BIND_INDEX_BUFFER and a width
+ * exactly equal to index_count * index_size. Every index is checked against
+ * the vertex-buffer range when an indexed draw is submitted.
+ */
+bool virtio_gpu_3d_resource_upload_indices(
+    uint32_t resource_id, const void *indices,
+    uint32_t index_count, uint32_t index_size);
+/*
+ * Draw triangles using an uploaded vertex buffer and validated index buffer.
+ * Indices are checked on upload and the maximum index is checked against the
+ * tracked vertex-buffer size before command submission.
+ */
+bool virtio_gpu_3d_draw_indexed_triangles_rgba32(
+    uint32_t render_target_resource_id, uint32_t vertex_resource_id,
+    uint32_t index_resource_id, const uint32_t rgba[4],
+    uint64_t *completed_fence);
+/*
  * Draw one triangle from a tracked 36-byte PIPE_BUFFER containing three
  * tightly packed float3 clip-space vertices. rgba contains binary32 R,G,B,A
  * bit patterns. This executes a bounded Virgl shader/pipeline/draw stream;

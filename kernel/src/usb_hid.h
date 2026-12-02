@@ -51,6 +51,10 @@ struct nexus_usb_gamepad_layout {
     uint8_t report_bytes;
     uint8_t axis_count;
     uint8_t button_count;
+    uint8_t axis_valid_mask;
+    uint8_t reserved0;
+    uint16_t reserved1;
+    uint32_t button_valid_mask;
     uint16_t button_offsets[NEXUS_USB_GAMEPAD_MAX_BUTTONS];
     uint8_t button_sizes[NEXUS_USB_GAMEPAD_MAX_BUTTONS];
     struct nexus_usb_gamepad_axis axes[NEXUS_USB_GAMEPAD_MAX_AXES];
@@ -58,6 +62,23 @@ struct nexus_usb_gamepad_layout {
     uint8_t hat_size;
     int32_t hat_minimum;
     int32_t hat_maximum;
+};
+
+#define NEXUS_USB_GAMEPAD_MAX_REPORTS 8U
+
+/* One physical controller may expose several independent HID input reports.
+ * Each report has its own bit layout and report ID; field ownership masks let
+ * the decoder merge partial updates into one stable controller snapshot.
+ */
+struct nexus_usb_gamepad_multi_layout {
+    uint8_t report_count;
+    uint8_t max_report_bytes;
+    uint8_t axis_count;
+    uint8_t reserved;
+    uint8_t axis_valid_mask;
+    uint8_t reserved2[3];
+    uint32_t button_valid_mask;
+    struct nexus_usb_gamepad_layout reports[NEXUS_USB_GAMEPAD_MAX_REPORTS];
 };
 
 struct nexus_usb_gamepad_event {
@@ -72,12 +93,26 @@ struct nexus_usb_gamepad_event {
     int16_t axes[NEXUS_USB_GAMEPAD_MAX_AXES];
 };
 
-/* Parse a bounded HID report descriptor; only one input report ID is accepted. */
+/* Parse one or multiple independent controller input report IDs. */
+bool usb_hid_gamepad_parse_descriptor_multi(
+    const uint8_t *descriptor, size_t length,
+    struct nexus_usb_gamepad_multi_layout *layout);
+
+/* Legacy single-report parser; rejects descriptors with more than one ID. */
 bool usb_hid_gamepad_parse_descriptor(
     const uint8_t *descriptor, size_t length,
     struct nexus_usb_gamepad_layout *layout);
 
-/* Decode a report into normalized axes, a 32-bit button mask and an 8-way hat. */
+/* Merge one matching HID report into a persistent full controller snapshot.
+ * Axes/buttons owned by other report IDs retain their last state.
+ */
+bool usb_hid_gamepad_update_state(
+    const struct nexus_usb_gamepad_multi_layout *layout,
+    const uint8_t *report, size_t report_length,
+    uint16_t device_id, uint16_t vendor_id, uint16_t product_id,
+    struct nexus_usb_gamepad_event *state);
+
+/* Decode a single report into a normalized snapshot. */
 bool usb_hid_gamepad_decode(
     const struct nexus_usb_gamepad_layout *layout,
     const uint8_t *report, size_t report_length,

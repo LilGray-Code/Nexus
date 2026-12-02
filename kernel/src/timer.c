@@ -1,6 +1,7 @@
 #include "timer.h"
 
 #include "paging.h"
+#include "cpu.h"
 #include "serial.h"
 
 #include <stdbool.h>
@@ -24,6 +25,26 @@
 #define APIC_PHYSICAL_MASK 0x0000000FFFFFF000ULL
 
 static volatile uint64_t tick_count;
+static uint32_t timer_actual_frequency_hz = 100U;
+static bool timer_tsc_enabled;
+static uint64_t timer_tsc_epoch;
+static uint64_t timer_tsc_last_sample;
+static uint64_t timer_tsc_calibration_sum;
+static uint32_t timer_tsc_calibration_samples;
+static uint64_t timer_tsc_frequency;
+
+static uint64_t read_tsc(void) {
+    uint32_t low = 0U;
+    uint32_t high = 0U;
+    __asm__ volatile ("lfence; rdtsc"
+                      : "=a"(low), "=d"(high) : : "memory");
+    return ((uint64_t)high << 32) | low;
+}
+
+static uint64_t saturating_multiply(uint64_t left, uint64_t right) {
+    if (left != 0U && right > UINT64_MAX / left) return UINT64_MAX;
+    return left * right;
+}
 
 static inline uint8_t inb(uint16_t port) {
     uint8_t value;
@@ -123,12 +144,22 @@ static void pic_remap(void) {
 }
 
 void timer_init(uint32_t frequency_hz) {
-    if (frequency_hz == 0) frequency_hz = 100;
+    if (frequency_hz == 0U) frequency_hz = 100U;
     uint32_t divisor = PIT_INPUT_HZ / frequency_hz;
-    if (divisor == 0) divisor = 1;
+    if (divisor == 0U) divisor = 1U;
     if (divisor > 65535U) divisor = 65535U;
 
-    tick_count = 0;
+    tick_count = 0U;
+    timer_actual_frequency_hz = PIT_INPUT_HZ / divisor;
+    if (timer_actual_frequency_hz == 0U) timer_actual_frequency_hz = 1U;
+    timer_tsc_enabled =
+        nexus_cpu_has_feature(NEXUS_CPU_FEATURE_TSC) &&
+        nexus_cpu_has_feature(NEXUS_CPU_FEATURE_INVAR_TSC);
+    timer_tsc_epoch = timer_tsc_enabled ? read_tsc() : 0U;
+    timer_tsc_last_sample = timer_tsc_epoch;
+    timer_tsc_calibration_sum = 0U;
+    timer_tsc_calibration_samples = 0U;
+    timer_tsc_frequency = 0U;
     pic_remap();
 
     if (!local_apic_enable_pic_virtual_wire()) {
@@ -144,8 +175,92 @@ uint64_t timer_ticks(void) {
     return tick_count;
 }
 
+uint64_t timer_tick_period_ns(void) {
+    return 1000000000ULL / timer_actual_frequency_hz;
+}
+
+bool timer_monotonic_high_resolution(void) {
+    return timer_tsc_frequency != 0U;
+}
+
+uint64_t timer_tsc_frequency_hz(void) {
+    return timer_tsc_frequency;
+}
+
+uint64_t timer_monotonic_resolution_ns(void) {
+    if (timer_tsc_frequency != 0U) {
+        const uint64_t resolution = 1000000000ULL / timer_tsc_frequency;
+        return resolution == 0U ? 1U : resolution;
+    }
+    return timer_tick_period_ns();
+}
+
+uint64_t timer_monotonic_ns(void) {
+    if (timer_tsc_frequency != 0U) {
+        const uint64_t current_tsc = read_tsc();
+        if (current_tsc >= timer_tsc_epoch) {
+            const uint64_t elapsed_cycles = current_tsc - timer_tsc_epoch;
+            const uint64_t whole_seconds =
+                elapsed_cycles / timer_tsc_frequency;
+            const uint64_t remaining_cycles =
+                elapsed_cycles % timer_tsc_frequency;
+            const uint64_t whole_ns =
+                saturating_multiply(whole_seconds, 1000000000ULL);
+            const uint64_t fractional_ns =
+                saturating_multiply(remaining_cycles, 1000000000ULL) /
+                timer_tsc_frequency;
+            if (whole_ns > UINT64_MAX - fractional_ns) return UINT64_MAX;
+            return whole_ns + fractional_ns;
+        }
+    }
+
+    const uint64_t ticks = tick_count;
+    const uint64_t whole_seconds = ticks / timer_actual_frequency_hz;
+    const uint64_t remaining_ticks = ticks % timer_actual_frequency_hz;
+    const uint64_t whole_ns =
+        saturating_multiply(whole_seconds, 1000000000ULL);
+    const uint64_t fractional_ns =
+        remaining_ticks * 1000000000ULL / timer_actual_frequency_hz;
+    if (whole_ns > UINT64_MAX - fractional_ns) return UINT64_MAX;
+    return whole_ns + fractional_ns;
+}
+
 void timer_interrupt_tick(void) {
     ++tick_count;
+    if (!timer_tsc_enabled || timer_tsc_frequency != 0U) return;
+
+    const uint64_t current_tsc = read_tsc();
+    if (current_tsc <= timer_tsc_last_sample) {
+        timer_tsc_last_sample = current_tsc;
+        return;
+    }
+    const uint64_t elapsed_cycles = current_tsc - timer_tsc_last_sample;
+    timer_tsc_last_sample = current_tsc;
+
+    /* Ignore wildly delayed interrupts so they do not poison calibration. */
+    if (elapsed_cycles < 10000ULL || elapsed_cycles > 1000000000ULL)
+        return;
+    if (timer_tsc_calibration_sum > UINT64_MAX - elapsed_cycles) {
+        timer_tsc_calibration_sum = 0U;
+        timer_tsc_calibration_samples = 0U;
+        return;
+    }
+    timer_tsc_calibration_sum += elapsed_cycles;
+    ++timer_tsc_calibration_samples;
+    if (timer_tsc_calibration_samples < 32U) return;
+
+    const uint64_t average_cycles =
+        timer_tsc_calibration_sum / timer_tsc_calibration_samples;
+    const uint64_t estimated_hz =
+        average_cycles * (uint64_t)timer_actual_frequency_hz;
+    if (estimated_hz >= 1000000ULL && estimated_hz <= 10000000000ULL) {
+        timer_tsc_frequency = estimated_hz;
+        serial_write("TIMER: invariant TSC calibrated at ");
+        serial_write_hex(estimated_hz);
+        serial_write(" Hz; high-resolution monotonic clock ready\\r\\n");
+    }
+    timer_tsc_calibration_sum = 0U;
+    timer_tsc_calibration_samples = 0U;
 }
 
 void pic_irq_eoi(uint8_t irq) {

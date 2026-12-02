@@ -86,11 +86,11 @@ sum to signed 16-bit output. The implementation performs no floating-point
 operations or dynamic allocations and is host-tested for clipping, gain,
 mixing, bounds, and empty-input silence.
 
-This is a mixer core, not yet a complete audio service. The existing AC'97
-driver still accepts one submitted DMA block at a time; live per-application
+The mixer is linked into the kernel and is exposed through an AC'97 mixed-submit
+entry point that combines the caller's stream block before one DMA submission.
+The device still accepts one submitted DMA block at a time; live per-application
 stream queues, scheduling, device hot-switching, resampling, capture, and
-Bluetooth/USB audio routing are not implemented. The mixer is linked into the
-kernel and can be used by a future audio-session service.
+Bluetooth/USB audio routing are not implemented.
 
 ### Frame pacing and performance-report core
 

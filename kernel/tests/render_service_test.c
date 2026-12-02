@@ -126,7 +126,7 @@ static void test_native_resource_translation_and_process_ownership(void) {
     struct nexus_render_device_info info;
     assert(nexus_render_device_query(10U, &info) == 0);
     assert(info.backend == NEXUS_RENDER_BACKEND_VIRTIO_VIRGL);
-    assert((info.capabilities & NEXUS_RENDER_CAP_HARDWARE_3D) != 0U);
+    assert((info.capabilities & NEXUS_RENDER_CAP_VIRGL_3D_CONTEXT) != 0U);
     assert((info.capabilities & NEXUS_RENDER_CAP_COMPLETION_FENCES) != 0U);
     assert(info.caller_resource_count == 1U);
     assert(info.resources_allocated == 1U);

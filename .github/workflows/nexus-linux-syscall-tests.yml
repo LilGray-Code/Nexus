@@ -27,6 +27,7 @@ on:
       - "kernel/tests/gaming_runtime_test.c"
       - "kernel/Makefile"
       - "kernel/tests/linux_syscall_test.c"
+      - "kernel/tests/usermode_linux_mmap_test.c"
       - "kernel/tests/linux_vm_test.c"
       - "build/release.py"
       - ".github/workflows/nexus-linux-syscall-tests.yml"

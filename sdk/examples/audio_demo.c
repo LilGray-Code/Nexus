@@ -44,21 +44,27 @@ void _start(void) {
     for (;;) {
         if (escape_pressed()) nexus_app_exit(0U);
         make_tone(&phase);
-        const int64_t result = nexus_app_audio_write_48k_s16_stereo(
-            audio_chunk, AUDIO_CHUNK_FRAMES);
-        if (result == 0 || result == -NEXUS_APP_EAGAIN) {
-            /* The single DMA buffer is either queued or still playing. */
-            (void)nexus_app_sleep_ticks(1U);
-        } else if (result == -NEXUS_APP_ENODEV) {
-            static const char missing[] =
-                "No supported AC97 audio device is ready.\n";
-            (void)nexus_app_write(1U, missing, sizeof(missing) - 1U);
-            nexus_app_exit(3U);
-        } else {
-            static const char failed[] =
-                "Audio DMA submission failed.\n";
-            (void)nexus_app_write(1U, failed, sizeof(failed) - 1U);
-            nexus_app_exit(4U);
+        uint32_t queued_frames = 0U;
+        while (queued_frames < AUDIO_CHUNK_FRAMES) {
+            const uint32_t remaining = AUDIO_CHUNK_FRAMES - queued_frames;
+            const int64_t result = nexus_app_audio_write_48k_s16_stereo(
+                &audio_chunk[(size_t)queued_frames * 2U], remaining);
+            if (result > 0) {
+                queued_frames += (uint32_t)result;
+            } else if (result == -NEXUS_APP_EAGAIN) {
+                (void)nexus_app_sleep_ticks(1U);
+            } else if (result == -NEXUS_APP_ENODEV) {
+                static const char missing[] =
+                    "No supported AC97 audio device is ready.\n";
+                (void)nexus_app_write(1U, missing, sizeof(missing) - 1U);
+                nexus_app_exit(3U);
+            } else {
+                static const char failed[] =
+                    "Audio stream queue failed.\n";
+                (void)nexus_app_write(1U, failed, sizeof(failed) - 1U);
+                nexus_app_exit(4U);
+            }
         }
+        (void)nexus_app_sleep_ticks(1U);
     }
 }

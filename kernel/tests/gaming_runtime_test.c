@@ -60,6 +60,23 @@ static void test_process_bound_frame_and_cpu_samples(void) {
     assert(nexus_gaming_runtime_record_present(42U, test_now_ns));
     assert(!nexus_gaming_runtime_record_present(77U, test_now_ns));
 
+    /* A running app may read its own live counters, never another PID's. */
+    struct nexus_gaming_perf_report live_report;
+    uint64_t live_presents = 0U;
+    uint64_t live_cpu_busy = 0U;
+    assert(!nexus_gaming_runtime_get_live_report(
+        77U, test_now_ns, &live_report,
+        &live_presents, &live_cpu_busy));
+    assert(nexus_gaming_runtime_get_live_report(
+        42U, test_now_ns, &live_report,
+        &live_presents, &live_cpu_busy));
+    assert(live_report.frame_count == 2U);
+    assert(live_report.average_frame_time_ns == 16666667ULL);
+    assert(live_report.cpu_utilization_valid);
+    assert(live_presents == 2U && live_cpu_busy == 20000000ULL);
+    /* The snapshot is read-only; the process remains active. */
+    assert(nexus_gaming_runtime_active());
+
     test_now_ns += 16666667ULL;
     nexus_gaming_runtime_process_finish(42U, test_now_ns, false);
     assert(!nexus_gaming_runtime_active());

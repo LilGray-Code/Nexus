@@ -230,6 +230,14 @@ jobs:
             -o /tmp/nexus-ac97-format-test
           /tmp/nexus-ac97-format-test
 
+      - name: Test fixed-point multi-stream S16 stereo audio mixer
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/audio_mixer.c \
+            kernel/tests/audio_mixer_test.c \
+            -o /tmp/nexus-audio-mixer-test
+          /tmp/nexus-audio-mixer-test
+
       - name: Test SuperSpeed hub class request builders
         run: |
           cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \

@@ -1,0 +1,172 @@
+#include "linux_syscall.h"
+
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+static uint64_t mock_read_fd;
+static uint64_t mock_read_buffer;
+static uint64_t mock_read_length;
+static uint64_t mock_open_path;
+static uint64_t mock_close_fd;
+static uint64_t mock_write_fd;
+static uint64_t mock_write_buffer;
+static uint64_t mock_write_length;
+static uint32_t mock_pid = 71U;
+static int32_t mock_yields;
+static int64_t mock_ticks = 12345;
+volatile uint64_t usermode_exit_status;
+volatile bool usermode_exit_seen;
+
+int64_t usermode_sys_write_count(uint64_t descriptor,
+                                 uint64_t address, uint64_t length) {
+    mock_write_fd = descriptor;
+    mock_write_buffer = address;
+    mock_write_length = length;
+    return (int64_t)length;
+}
+int64_t usermode_sys_read(uint64_t descriptor, uint64_t address,
+                          uint64_t length) {
+    mock_read_fd = descriptor;
+    mock_read_buffer = address;
+    mock_read_length = length;
+    return (int64_t)length;
+}
+int64_t usermode_sys_open(uint64_t path) {
+    mock_open_path = path;
+    return 9;
+}
+int64_t usermode_sys_close(uint64_t descriptor) {
+    mock_close_fd = descriptor;
+    return 0;
+}
+int64_t usermode_sys_clock_ticks(void) { return mock_ticks; }
+uint32_t process_current_pid(void) { return mock_pid; }
+void scheduler_yield(void) { ++mock_yields; }
+bool paging_copy_to_user(uint64_t destination,
+                         const void *source, size_t length) {
+    if (destination == 0U || source == NULL) return false;
+    memcpy((void *)(uintptr_t)destination, source, length);
+    return true;
+}
+void nexus_linux_syscall_entry(void) {}
+void nexus_user_return(void) {}
+
+static struct nexus_linux_syscall_frame make_frame(uint64_t number) {
+    struct nexus_linux_syscall_frame frame = {0};
+    frame.rax = number;
+    frame.rcx = 0x400100U;
+    return frame;
+}
+
+static void test_unsupported_calls_fail_with_enosys(void) {
+    struct nexus_linux_syscall_frame frame = make_frame(999U);
+    assert(nexus_linux_syscall_dispatch(&frame) == -NEXUS_LINUX_ENOSYS);
+    frame.rcx = NEXUS_LINUX_USER_TOP;
+    assert(nexus_linux_syscall_dispatch(&frame) == -NEXUS_LINUX_EFAULT);
+}
+
+static void test_write_is_fd_checked_and_partial(void) {
+    struct nexus_linux_syscall_frame frame = make_frame(
+        NEXUS_LINUX_SYS_WRITE);
+    frame.rdi = 1U;
+    frame.rsi = 0x12345000U;
+    frame.rdx = 200U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 128);
+    assert(mock_write_fd == 1U);
+    assert(mock_write_buffer == 0x12345000U);
+    assert(mock_write_length == 128U);
+
+    frame.rdi = 2U;
+    frame.rdx = 17U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 17);
+    assert(mock_write_fd == 2U && mock_write_length == 17U);
+
+    frame.rdi = 3U;
+    assert(nexus_linux_syscall_dispatch(&frame) == -NEXUS_LINUX_EBADF);
+}
+
+static void test_read_openat_and_close_dispatch(void) {
+    struct nexus_linux_syscall_frame frame = make_frame(
+        NEXUS_LINUX_SYS_READ);
+    frame.rdi = 9U;
+    frame.rsi = 0x300000U;
+    frame.rdx = 72U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 72);
+    assert(mock_read_fd == 9U && mock_read_buffer == 0x300000U &&
+           mock_read_length == 72U);
+
+    frame = make_frame(NEXUS_LINUX_SYS_OPENAT);
+    frame.rdi = (uint64_t)(int64_t)-100;
+    frame.rsi = 0x500000U;
+    frame.rdx = 0U;
+    frame.r10 = 0U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 9);
+    assert(mock_open_path == 0x500000U);
+    frame.rdi = 5U;
+    assert(nexus_linux_syscall_dispatch(&frame) == -NEXUS_LINUX_EINVAL);
+
+    frame = make_frame(NEXUS_LINUX_SYS_CLOSE);
+    frame.rdi = 9U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 0);
+    assert(mock_close_fd == 9U);
+}
+
+static void test_getpid_yield_uname_and_monotonic_clock(void) {
+    struct nexus_linux_syscall_frame frame = make_frame(
+        NEXUS_LINUX_SYS_GETPID);
+    assert(nexus_linux_syscall_dispatch(&frame) == 71);
+    frame.rax = NEXUS_LINUX_SYS_SCHED_YIELD;
+    assert(nexus_linux_syscall_dispatch(&frame) == 0);
+    assert(mock_yields == 1);
+
+    struct nexus_linux_syscall_frame uname_frame =
+        make_frame(NEXUS_LINUX_SYS_UNAME);
+    struct {
+        char sysname[65], nodename[65], release[65];
+        char version[65], machine[65], domainname[65];
+    } uname_value;
+    uname_frame.rdi = (uint64_t)(uintptr_t)&uname_value;
+    assert(nexus_linux_syscall_dispatch(&uname_frame) == 0);
+    assert(strcmp(uname_value.sysname, "Nexus") == 0);
+    assert(strcmp(uname_value.machine, "x86_64") == 0);
+
+    struct nexus_linux_syscall_frame clock_frame =
+        make_frame(NEXUS_LINUX_SYS_CLOCK_GETTIME);
+    struct { int64_t seconds; int64_t nanoseconds; } ts;
+    clock_frame.rdi = 1U; /* CLOCK_MONOTONIC */
+    clock_frame.rsi = (uint64_t)(uintptr_t)&ts;
+    assert(nexus_linux_syscall_dispatch(&clock_frame) == 0);
+    assert(ts.seconds == 123 && ts.nanoseconds == 450000000);
+    clock_frame.rdi = 0U; /* CLOCK_REALTIME is intentionally not advertised. */
+    assert(nexus_linux_syscall_dispatch(&clock_frame) ==
+           -NEXUS_LINUX_EINVAL);
+}
+
+static void test_exit_uses_kernel_return_sentinel(void) {
+    struct nexus_linux_syscall_frame frame = make_frame(
+        NEXUS_LINUX_SYS_EXIT);
+    frame.rdi = 42U;
+    usermode_exit_seen = false;
+    usermode_exit_status = UINT64_MAX;
+    assert(nexus_linux_syscall_dispatch(&frame) ==
+           NEXUS_LINUX_SYSCALL_EXIT_RETURN);
+    assert(usermode_exit_seen && usermode_exit_status == 42U);
+
+    frame.rax = NEXUS_LINUX_SYS_EXIT_GROUP;
+    frame.rdi = 7U;
+    assert(nexus_linux_syscall_dispatch(&frame) ==
+           NEXUS_LINUX_SYSCALL_EXIT_RETURN);
+    assert(usermode_exit_status == 7U);
+}
+
+int main(void) {
+    test_unsupported_calls_fail_with_enosys();
+    test_write_is_fd_checked_and_partial();
+    test_read_openat_and_close_dispatch();
+    test_getpid_yield_uname_and_monotonic_clock();
+    test_exit_uses_kernel_return_sentinel();
+    puts("NEXUS LINUX X86-64 SYSCALL ABI TESTS PASSED");
+    return 0;
+}

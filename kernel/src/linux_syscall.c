@@ -260,11 +260,10 @@ static int64_t linux_sys_clock_gettime(uint64_t clock_id,
                                        uint64_t user_timespec) {
     /* CLOCK_MONOTONIC is supported; wall-clock/RTC discipline is separate. */
     if (clock_id != 1U) return -NEXUS_LINUX_EINVAL;
-    const int64_t ticks = usermode_sys_clock_ticks();
-    if (ticks < 0) return ticks;
+    const uint64_t now_ns = timer_monotonic_ns();
     const struct nexus_linux_timespec value = {
-        .seconds = ticks / 100,
-        .nanoseconds = (ticks % 100) * 10000000LL
+        .seconds = (int64_t)(now_ns / 1000000000ULL),
+        .nanoseconds = (int64_t)(now_ns % 1000000000ULL)
     };
     return paging_copy_to_user(user_timespec, &value, sizeof(value))
         ? 0 : -NEXUS_LINUX_EFAULT;

@@ -31,7 +31,9 @@ in this file; those notes are retained as the implementation history.
   collections with up to eight input Report IDs. Stick axes, button usages and
   hat/D-pad values from separate reports merge into one persistent snapshot;
   malformed/unknown reports are rejected without partially changing state.
-  The native app queue receives full snapshots and explicit disconnect events.
+  The native app queue coalesces unread snapshots per controller, preserves
+  disconnect-before-reconnect ordering, and reserves a separate device-ID
+  namespace for BLE HCI handles.
 - **Bluetooth gamepads:** BLE HOGP now reuses the same multi-report gamepad
   parser, matches notifications to GATT Report Reference handles, merges
   updates across report IDs, and forwards snapshots/disconnect events through

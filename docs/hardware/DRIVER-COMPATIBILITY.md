@@ -39,6 +39,8 @@ IDs narrow a match when the driver descriptor provides them. A wildcard
 | NVIDIA GPUs | PCI vendor `10DE`, class `03:*` | **Inventory only** | The hardware is identified and reported; there is no native NVIDIA acceleration driver. |
 | VMware / QEMU display adapters | PCI vendors `15AD` / `1234`, class `03:*` | **Inventory only** except framebuffer / VirtIO paths above | Generic display identity is retained. VGA framebuffer availability is supplied by firmware/bootloader; this is not a native SVGA or QEMU VGA acceleration driver. |
 | PCI Wi-Fi adapters | PCI class `02:80` | **Inventory only** | Candidate discovery and Windows INF hardware-ID assessment are available. No general native Wi-Fi chipset driver is currently bound by the PnP manager; radio firmware and chipset-specific MAC/PHY paths remain required. |
+
+The 2.4 GHz channel planner and band-scoped scan contract are generic protocol infrastructure, not a device driver. They do not change the PCI Wi-Fi row above: no PCI or USB WLAN chipset currently has a registered driver, shipped firmware path, or end-to-end radio test. See [Wi-Fi implementation status](WIFI-IMPLEMENTATION-STATUS.md) for the hardware enablement gates.
 | Legacy PS/2 keyboard and mouse | Platform/legacy controller discovery | **Partial** | The legacy input path supports basic keyboard and pointer input where firmware exposes compatible controllers. Modern USB input follows the xHCI HID path above. |
 
 The matching entries above reflect code paths in the kernel tree. A generic

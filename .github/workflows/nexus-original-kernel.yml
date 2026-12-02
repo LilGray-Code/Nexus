@@ -12,6 +12,7 @@ on:
       - "userland/**"
       - ".github/workflows/nexus-original-kernel.yml"
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches:
       - nexus-original-kernel-roadmap
   workflow_dispatch:

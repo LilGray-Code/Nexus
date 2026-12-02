@@ -143,6 +143,19 @@ bool virtio_gpu_3d_draw_mesh_tgsi_rgba32(
     uint32_t element_count,
     const char *vertex_shader_tgsi, const char *fragment_shader_tgsi,
     const uint32_t fragment_rgba[4], uint64_t *completed_fence);
+/*
+ * Indexed variant of the layout-aware TGSI mesh draw. The index buffer must
+ * have been uploaded with virtio_gpu_3d_resource_upload_indices; every index
+ * is checked against vertex_count before the command is submitted.
+ */
+bool virtio_gpu_3d_draw_indexed_mesh_tgsi_rgba32(
+    uint32_t render_target_resource_id, uint32_t vertex_resource_id,
+    uint32_t index_resource_id, uint32_t vertex_count,
+    uint32_t vertex_stride,
+    const struct nexus_virgl_vertex_element *elements,
+    uint32_t element_count,
+    const char *vertex_shader_tgsi, const char *fragment_shader_tgsi,
+    const uint32_t fragment_rgba[4], uint64_t *completed_fence);
 
 /*
  * Draw one triangle from a tracked 36-byte PIPE_BUFFER containing three

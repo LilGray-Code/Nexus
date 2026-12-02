@@ -105,11 +105,6 @@ static struct linux_socket_descriptor
     descriptors[NEXUS_LINUX_SOCKET_MAX];
 static int32_t active_transport_description = -1;
 
-static int64_t linux_socket_error(void) {
-    return active_transport_description >= 0
-        ? -LINUX_ECONNRESET : -LINUX_ENOTCONN;
-}
-
 static bool resolve_socket(uint64_t descriptor, size_t *descriptor_slot,
                            size_t *description_slot) {
     if (descriptor < NEXUS_LINUX_SOCKET_FD_BASE ||

@@ -19,6 +19,7 @@
 #include "netdev.h"
 #include "net.h"
 #include "gdt.h"
+#include "linux_syscall.h"
 #include "interrupts.h"
 #include "input.h"
 #include "ioapic.h"
@@ -472,6 +473,12 @@ void kmain(void) {
         halt_forever();
     }
     serial_write("NEXUS GDT TSS READY\r\n");
+
+    if (nexus_linux_syscall_init()) {
+        serial_write("NEXUS LINUX X86-64 SYSCALL ENTRY READY\\r\\n");
+    } else {
+        serial_write("WARNING: Linux x86-64 SYSCALL entry unavailable\\r\\n");
+    }
 
     idt_init();
     serial_write("K1: CPU exception IDT installed (vectors 0-31)\r\n");

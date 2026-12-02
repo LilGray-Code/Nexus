@@ -257,7 +257,7 @@ void timer_interrupt_tick(void) {
         timer_tsc_frequency = estimated_hz;
         serial_write("TIMER: invariant TSC calibrated at ");
         serial_write_hex(estimated_hz);
-        serial_write(" Hz; high-resolution monotonic clock ready\\r\\n");
+        serial_write(" Hz; high-resolution monotonic clock ready\r\n");
     }
     timer_tsc_calibration_sum = 0U;
     timer_tsc_calibration_samples = 0U;

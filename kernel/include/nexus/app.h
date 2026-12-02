@@ -30,6 +30,8 @@
 #define NEXUS_APP_SYS_AUDIO_WRITE 14ULL
 #define NEXUS_APP_SYS_CPU_INFO 15ULL
 #define NEXUS_APP_SYS_AUDIO_MIX_WRITE 16ULL
+#define NEXUS_APP_SYS_AUDIO_SET_GAIN 17ULL
+#define NEXUS_APP_SYS_AUDIO_SET_PAUSED 18ULL
 
 #define NEXUS_APP_INPUT_KEYBOARD 1U
 #define NEXUS_APP_INPUT_MOUSE 2U
@@ -249,6 +251,22 @@ static inline int64_t nexus_app_audio_mix_write_48k_s16_stereo(
     uint32_t output_frames) {
     return nexus_app_syscall3(NEXUS_APP_SYS_AUDIO_MIX_WRITE,
         (uint64_t)(uintptr_t)streams, stream_count, output_frames);
+}
+
+/*
+ * Set the calling process's output gain. Each channel uses unsigned Q15
+ * [0, 32768]. This does not change any other process's stream.
+ */
+static inline int64_t nexus_app_audio_set_gain_q15(
+    uint16_t left_gain_q15, uint16_t right_gain_q15) {
+    return nexus_app_syscall3(NEXUS_APP_SYS_AUDIO_SET_GAIN,
+        left_gain_q15, right_gain_q15, 0U);
+}
+
+/* Pause/resume only the calling process's queued audio stream (0 or 1). */
+static inline int64_t nexus_app_audio_set_paused(bool paused) {
+    return nexus_app_syscall3(NEXUS_APP_SYS_AUDIO_SET_PAUSED,
+        paused ? 1U : 0U, 0U, 0U);
 }
 
 static inline int64_t nexus_app_get_display(

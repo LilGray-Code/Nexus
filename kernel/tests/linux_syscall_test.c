@@ -63,6 +63,7 @@ bool nexus_rng_fill(void *output, size_t length) {
 }
 static int32_t mock_yields;
 static int64_t mock_ticks = 12345;
+static uint64_t mock_monotonic_ns = 123450000000ULL;
 volatile uint64_t usermode_exit_status;
 volatile bool usermode_exit_seen;
 
@@ -127,6 +128,7 @@ int64_t usermode_sys_newfstatat(uint64_t directory_fd,
     return 0;
 }
 int64_t usermode_sys_clock_ticks(void) { return mock_ticks; }
+uint64_t timer_monotonic_ns(void) { return mock_monotonic_ns; }
 
 int64_t nexus_linux_vm_mmap(uint64_t address, uint64_t length,
                             uint64_t protection, uint64_t flags,
@@ -247,6 +249,9 @@ static void test_getpid_yield_uname_and_monotonic_clock(void) {
     clock_frame.rsi = (uint64_t)(uintptr_t)&ts;
     assert(nexus_linux_syscall_dispatch(&clock_frame) == 0);
     assert(ts.seconds == 123 && ts.nanoseconds == 450000000);
+    mock_monotonic_ns = 9876543210ULL;
+    assert(nexus_linux_syscall_dispatch(&clock_frame) == 0);
+    assert(ts.seconds == 9 && ts.nanoseconds == 876543210);
     clock_frame.rdi = 0U; /* CLOCK_REALTIME is intentionally not advertised. */
     assert(nexus_linux_syscall_dispatch(&clock_frame) ==
            -NEXUS_LINUX_EINVAL);

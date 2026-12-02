@@ -627,15 +627,14 @@ int64_t usermode_sys_open_directory(uint64_t user_path,
         return -NEXUS_EINVAL;
     if (!vfs_has_filesystem()) return -NEXUS_ENODEV;
 
+    char current_path[NEXUS_VFS_NAME_MAX];
     size_t path_length = 0U;
-    if (!vfs_current_path(
-            usermode_directory_paths[0], sizeof(usermode_directory_paths[0])))
+    if (!vfs_current_path(current_path, sizeof(current_path)))
         return -NEXUS_EIO;
-    while (path_length < sizeof(usermode_directory_paths[0]) &&
-           usermode_directory_paths[0][path_length] != '\0')
+    while (path_length < sizeof(current_path) &&
+           current_path[path_length] != '\0')
         ++path_length;
-    if (path_length == sizeof(usermode_directory_paths[0]))
-        return -NEXUS_EIO;
+    if (path_length == sizeof(current_path)) return -NEXUS_EIO;
 
     size_t descriptor_slot = USERMODE_FILE_SLOTS;
     size_t description_slot = USERMODE_FILE_SLOTS;
@@ -662,8 +661,7 @@ int64_t usermode_sys_open_directory(uint64_t user_path,
     usermode_description_is_directory[description_slot] = true;
     usermode_directory_offsets[description_slot] = 0U;
     for (size_t i = 0U; i <= path_length; ++i)
-        usermode_directory_paths[description_slot][i] =
-            usermode_directory_paths[0][i];
+        usermode_directory_paths[description_slot][i] = current_path[i];
     return (int64_t)(USERMODE_FD_BASE + descriptor_slot);
 }
 
@@ -869,8 +867,12 @@ int64_t usermode_sys_close(uint64_t descriptor) {
         }
     }
     if (!still_referenced) {
-        vfs_close(&usermode_files[description_slot]);
+        if (!usermode_description_is_directory[description_slot])
+            vfs_close(&usermode_files[description_slot]);
         usermode_description_used[description_slot] = false;
+        usermode_description_is_directory[description_slot] = false;
+        usermode_directory_offsets[description_slot] = 0U;
+        usermode_directory_paths[description_slot][0] = '\0';
     }
     return 0;
 }

@@ -215,7 +215,8 @@ void _start(void) {
     struct game g = {0};
     reset_game(&g);
     bool left = false, right = false, gamepad = false;
-    int16_t axis = 0;
+    struct nexus_app_gamepad_event controller = {0};
+    controller.hat = NEXUS_APP_GAMEPAD_HAT_NEUTRAL;
     uint32_t ox = (uint32_t)(display.width - W) / 2U;
     uint32_t oy = (uint32_t)(display.height - H) / 2U;
 
@@ -232,13 +233,34 @@ void _start(void) {
         }
         struct nexus_app_gamepad_event pad;
         while (nexus_app_gamepad_poll(&pad) > 0) {
+            controller = pad;
             gamepad = (pad.flags & NEXUS_APP_GAMEPAD_DISCONNECTED) == 0U;
-            axis = gamepad && pad.axis_count > 0U ? pad.axes[0] : 0;
+            if (!gamepad) {
+                controller.buttons = 0U;
+                controller.axis_count = 0U;
+                controller.hat = NEXUS_APP_GAMEPAD_HAT_NEUTRAL;
+            }
         }
         int32_t move = (left ? -3 : 0) + (right ? 3 : 0);
         if (gamepad) {
-            if (axis < -7000) move = -3;
-            else if (axis > 7000) move = 3;
+            const int16_t axis = controller.axis_count > 0U
+                ? nexus_app_gamepad_axis_deadzone(controller.axes[0], 7000U)
+                : 0;
+            const bool hat_left =
+                controller.hat == NEXUS_APP_GAMEPAD_HAT_LEFT ||
+                controller.hat == NEXUS_APP_GAMEPAD_HAT_UP_LEFT ||
+                controller.hat == NEXUS_APP_GAMEPAD_HAT_DOWN_LEFT;
+            const bool hat_right =
+                controller.hat == NEXUS_APP_GAMEPAD_HAT_RIGHT ||
+                controller.hat == NEXUS_APP_GAMEPAD_HAT_UP_RIGHT ||
+                controller.hat == NEXUS_APP_GAMEPAD_HAT_DOWN_RIGHT;
+            if (axis < 0 || hat_left) move = -3;
+            else if (axis > 0 || hat_right) move = 3;
+
+            /* A/primary button restarts after a game-over screen. */
+            if (g.game_over &&
+                nexus_app_gamepad_button_pressed(&controller, 0U))
+                reset_game(&g);
         }
         update(&g, move);
         draw(&g);

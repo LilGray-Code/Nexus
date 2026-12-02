@@ -11,6 +11,12 @@
  * the Nexus int 0x80 ABI. Unsupported Linux calls return -ENOSYS.
  */
 
+#define NEXUS_LINUX_SYS_SOCKET       41U
+#define NEXUS_LINUX_SYS_CONNECT      42U
+#define NEXUS_LINUX_SYS_SENDTO       44U
+#define NEXUS_LINUX_SYS_RECVFROM     45U
+#define NEXUS_LINUX_SYS_GETSOCKOPT   55U
+#define NEXUS_LINUX_SYS_SETSOCKOPT   54U
 #define NEXUS_LINUX_SYS_READ          0U
 #define NEXUS_LINUX_SYS_WRITE         1U
 #define NEXUS_LINUX_SYS_PREAD64      17U

@@ -35,6 +35,23 @@ System capability discovery reports only known Nexus interfaces: the bounded nat
 
 The assessment deliberately leaves Linux syscall/POSIX ABI, glibc, dynamic linking, Steam, Wine, Proton, Win32, OpenGL, Vulkan, DXVK, VKD3D, GPU fence synchronization, and anti-cheat integration unavailable until their complete runtimes exist. This prevents Store entries or detected GPUs from being mislabeled as working game support.
 
+### Reusable Virgl buffer and triangle path
+
+The bounded 3D driver interface now includes a guest-to-host upload operation
+for tracked PIPE_BUFFER vertex resources and a typed triangle draw operation.
+Callers supply a 36-byte, three-vertex float3 buffer, a validated 2D
+B8G8R8A8 render target, and four IEEE-754 binary32 RGBA channel bit patterns.
+The driver uploads and fences the vertex data, binds the shader/pipeline state,
+sets a fragment constant buffer for the chosen color, and submits the draw with
+a completion fence. The render target can then be read back separately for
+pixel verification.
+
+This is a first reusable primitive, not a full rendering engine: it currently
+supports one tightly packed float3 triangle and one fragment color constant,
+not indexed or instanced drawing, general vertex layouts, arbitrary shaders,
+textures, depth/stencil, blending modes, pipeline caching, or a userspace
+graphics API. The desktop continues to render through its CPU rasterizer.
+
 ### Virgl render-target readback verification
 
 The Virgl bring-up path now goes beyond a no-op fence check. After creating a
@@ -75,6 +92,7 @@ This is a tested reporting foundation, not yet a live Game Bar or Task Manager o
 | Bundled native Nexus game | Breakout ELF is included in the system pack and can be launched with `game NEXUS_BREAKOUT` |
 | Standard controller input | USB HID and BLE HOGP gamepad snapshots are exposed through the Nexus app ABI |
 | 2D graphics | CPU-side raster/framebuffer and current VirtIO 2D scanout path |
+| Virgl 3D primitive | Caller-supplied vertex-buffer upload and parameterized solid-triangle draw; not a general rendering engine |
 | Virgl draw test | 16×16 clear plus one shader-backed triangle, with interior/exterior pixel readback; no physical-GPU execution proof |
 | Audio | AC'97 PCM path when supported hardware initializes |
 | Game profiles | Persistent, checksummed NXFS library with explicit compatibility states |

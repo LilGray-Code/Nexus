@@ -26,6 +26,9 @@ The assembly entry saves the Linux syscall register frame, switches from the use
 | `fstat(5)` | Describes an existing read-only VFS regular-file descriptor using the x86-64 Linux stat layout |
 | `lseek(8)` | Repositions an existing read-only descriptor within its file extent for `SEEK_SET`, `SEEK_CUR`, and `SEEK_END`; seeking beyond EOF is rejected |
 | `nanosleep(35)` | Timer-scheduler sleep with 100 Hz granularity, rounded up to the next timer tick; no signal interruption or remaining-time reporting yet |
+| `getcwd(79)` | Current VFS directory path, returned as a NUL-terminated string; path buffer is limited by the current VFS path bound |
+| `access(21)` | Leaf-name existence and `R_OK` checks in the current directory; write/execute checks return `EACCES` |
+| `newfstatat(262)` | `AT_FDCWD`, flags 0, regular-file leaf names only; fills the x86-64 Linux stat layout |
 | `getpid(39)` | Returns the currently running Nexus process ID |
 | `uname(63)` | Returns the initial Nexus x86-64 identity structure |
 | `clock_gettime(228)` | `CLOCK_MONOTONIC` using the current 100 Hz timer; wall-clock time is not provided |

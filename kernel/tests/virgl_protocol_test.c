@@ -121,7 +121,8 @@ static void test_triangle_stream_encodes_shader_pipeline_and_draw(void) {
     assert(stream[i] == (1U | (NEXUS_VIRGL_OBJECT_SHADER << 8) |
                          (uint32_t)(5U + vertex_shader_dwords) << 16));
     assert(stream[i + 1U] == 11U && stream[i + 2U] == 0U);
-    assert(stream[i + 3U] != 0U && stream[i + 4U] == 64U);
+    assert(stream[i + 3U] == sizeof(vertex_shader) &&
+           stream[i + 4U] == sizeof(vertex_shader));
     i += 1U + (size_t)((stream[i] >> 16) & 0xFFFFU);
     assert(stream[i] == (NEXUS_VIRGL_CMD_BIND_SHADER | (2U << 16)));
     assert(stream[i + 1U] == 11U && stream[i + 2U] == 0U);
@@ -136,6 +137,8 @@ static void test_triangle_stream_encodes_shader_pipeline_and_draw(void) {
     assert(((stream[i] >> 16) & 0xFFFFU) ==
            5U + fragment_shader_dwords);
     assert(stream[i + 1U] == 12U && stream[i + 2U] == 1U);
+    assert(stream[i + 3U] == sizeof(fragment_shader) &&
+           stream[i + 4U] == sizeof(fragment_shader));
     i += 1U + (size_t)((stream[i] >> 16) & 0xFFFFU);
     assert(stream[i] == (NEXUS_VIRGL_CMD_BIND_SHADER | (2U << 16)));
     assert(stream[i + 1U] == 12U && stream[i + 2U] == 1U);
@@ -231,6 +234,37 @@ static void test_batched_triangle_stream_uses_full_vertex_range(void) {
         stream, 512U, 2U, 3U, 6U, 32U, 24U, NULL, &dwords));
 }
 
+static void test_custom_tgsi_pipeline_is_bounded_and_encoded(void) {
+    uint32_t stream[512U];
+    size_t dwords = 0U;
+    const char vertex[] =
+        "VERT\nDCL IN[0]\nDCL OUT[0], POSITION\n"
+        "MOV OUT[0], IN[0]\nEND\n";
+    const char fragment[] =
+        "FRAG\nDCL CONST[0]\nDCL OUT[0], COLOR\n"
+        "MOV OUT[0], CONST[0]\nEND\n";
+    const uint32_t rgba[4] = {
+        0x3F000000U, 0x3E800000U, 0x3F400000U, 0x3F800000U
+    };
+    assert(nexus_virgl_encode_triangles_tgsi_rgba32(
+        stream, 512U, 2U, 3U, 3U, 16U, 16U,
+        vertex, fragment, rgba, &dwords));
+    assert(dwords > 100U && dwords < 512U);
+    assert(stream[3U] == sizeof(vertex));
+    assert(stream[4U] == sizeof(vertex));
+
+    char oversized[NEXUS_VIRGL_MAX_SHADER_TEXT_BYTES + 1U];
+    for (size_t i = 0U; i < sizeof(oversized) - 1U; ++i)
+        oversized[i] = 'X';
+    oversized[sizeof(oversized) - 1U] = '\0';
+    assert(!nexus_virgl_encode_triangles_tgsi_rgba32(
+        stream, 512U, 2U, 3U, 3U, 16U, 16U,
+        oversized, fragment, rgba, &dwords));
+    assert(!nexus_virgl_encode_triangles_tgsi_rgba32(
+        stream, 512U, 2U, 3U, 3U, 16U, 16U,
+        vertex, NULL, rgba, &dwords));
+}
+
 static void test_triangle_encoder_rejects_invalid_or_small_buffers(void) {
     uint32_t stream[512];
     size_t dwords = 0U;
@@ -258,6 +292,7 @@ int main(void) {
     test_bgra_readback_conversion();
     test_triangle_stream_encodes_shader_pipeline_and_draw();
     test_batched_triangle_stream_uses_full_vertex_range();
+    test_custom_tgsi_pipeline_is_bounded_and_encoded();
     test_triangle_encoder_rejects_invalid_or_small_buffers();
     puts("NEXUS VIRGL CLEAR/READBACK/TRIANGLE PROTOCOL TESTS PASSED");
     return 0;

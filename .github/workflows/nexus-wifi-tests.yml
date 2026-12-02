@@ -71,7 +71,7 @@ jobs:
       - name: Compile Wi-Fi state tests with strict warnings
         run: |
           cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
-            -Ikernel/src kernel/src/wifi.c kernel/tests/wifi_test.c \
+            -Ikernel/src kernel/src/wifi.c kernel/src/wifi_channel.c kernel/tests/wifi_test.c \
             -o /tmp/nexus-wifi-test
       - name: Run Wi-Fi state tests
         run: /tmp/nexus-wifi-test

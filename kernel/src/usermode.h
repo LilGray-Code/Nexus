@@ -19,11 +19,14 @@ int64_t usermode_sys_write_count(uint64_t descriptor,
 size_t usermode_console_output_copy(char *destination, size_t capacity,
                                     bool *truncated);
 int64_t usermode_sys_open(uint64_t user_path);
+int64_t usermode_sys_open_flags(uint64_t user_path, bool close_on_exec);
 int64_t usermode_sys_read(uint64_t descriptor, uint64_t user_buffer,
                           uint64_t length);
 int64_t usermode_sys_mmap_file(uint64_t descriptor, uint64_t file_offset,
                                uint64_t user_address, uint64_t length);
 int64_t usermode_sys_close(uint64_t descriptor);
+int64_t usermode_sys_fcntl(uint64_t descriptor, uint64_t command,
+                           uint64_t argument);
 int64_t usermode_sys_fstat(uint64_t descriptor,
                              uint64_t user_stat);
 int64_t usermode_sys_lseek(uint64_t descriptor, uint64_t offset,

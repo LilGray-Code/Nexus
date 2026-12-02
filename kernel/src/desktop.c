@@ -3447,15 +3447,32 @@ static void draw_shell(void) {
             format_labeled_u64("SCAN RESULTS: ", wifi_scan_result_count(), line);
             graphics_draw_text(text_x, content_y + 160U, line,
                                1U, 171U, 191U, 211U);
+            const bool region_selected =
+                wifi_get_regulatory_domain() != NEXUS_WIFI_REGDOMAIN_UNKNOWN;
             desktop_settings_draw_button(text_x, content_y + 190U,
                 136U, 32U,
-                wifi_band_scan_available() ? "SCAN 2.4 GHZ" : "2.4 GHZ N/A",
-                wifi_band_scan_available());
+                !wifi_band_scan_available() ? "NO RADIO"
+                    : (region_selected ? "SCAN 2.4 GHZ" : "REGION FIRST"),
+                wifi_band_scan_available() && region_selected);
             desktop_settings_draw_button(text_x + 145U, content_y + 190U,
                 104U, 32U, wifi_available() ? "SCAN ALL" : "NO RADIO",
                 wifi_available());
+            graphics_draw_text(text_x, content_y + 230U,
+                "REGULATORY REGION - SELECT BEFORE 2.4 GHZ SCANNING",
+                1U, 171U, 191U, 211U);
+            const enum nexus_wifi_regulatory_domain wifi_region =
+                wifi_get_regulatory_domain();
+            desktop_settings_draw_button(text_x, content_y + 225U,
+                84U, 27U, "US / FCC",
+                wifi_region == NEXUS_WIFI_REGDOMAIN_FCC);
+            desktop_settings_draw_button(text_x + 91U, content_y + 225U,
+                84U, 27U, "EU / ETSI",
+                wifi_region == NEXUS_WIFI_REGDOMAIN_ETSI);
+            desktop_settings_draw_button(text_x + 182U, content_y + 225U,
+                84U, 27U, "JAPAN",
+                wifi_region == NEXUS_WIFI_REGDOMAIN_JAPAN);
             if (wifi_scan_result_count() == 0U) {
-                graphics_draw_text(text_x, content_y + 230U,
+                graphics_draw_text(text_x, content_y + 260U,
                     "NO WI-FI SCAN RESULTS YET.",
                     1U, 171U, 191U, 211U);
                 desktop_wifi_network_selected = false;
@@ -3475,26 +3492,26 @@ static void draw_shell(void) {
                     if (desktop_wifi_network_selected &&
                         i == desktop_wifi_selected_network) {
                         graphics_fill_rect(text_x - 4U,
-                            content_y + 226U + i * 23U, 494U, 21U,
+                            content_y + 256U + i * 20U, 494U, 19U,
                             34U, 78U, 105U);
                     }
                     desktop_wifi_format_scan_result(&result, result_line);
-                    graphics_draw_text(text_x, content_y + 230U + i * 23U,
+                    graphics_draw_text(text_x, content_y + 260U + i * 20U,
                         result_line, 1U, 225U, 235U, 245U);
                 }
                 if (wifi_scan_result_count() > visible_results) {
                     format_labeled_u64("MORE NETWORKS: ",
                         wifi_scan_result_count() - visible_results, line);
-                    graphics_draw_text(text_x + 310U, content_y + 230U,
+                    graphics_draw_text(text_x + 310U, content_y + 260U,
                         line, 1U, 171U, 191U, 211U);
                 }
             }
 
-            graphics_draw_text(text_x, content_y + 354U, "PASSWORD",
+            graphics_draw_text(text_x, content_y + 365U, "PASSWORD",
                                1U, 142U, 174U, 199U);
-            graphics_fill_rect(text_x + 90U, content_y + 342U,
+            graphics_fill_rect(text_x + 90U, content_y + 352U,
                                246U, 27U, 15U, 27U, 43U);
-            graphics_draw_rect(text_x + 90U, content_y + 342U,
+            graphics_draw_rect(text_x + 90U, content_y + 352U,
                                246U, 27U,
                 desktop_wifi_password_focus ? 108U : 63U,
                 desktop_wifi_password_focus ? 216U : 98U,
@@ -3503,14 +3520,14 @@ static void draw_shell(void) {
             for (size_t i = 0U; i < desktop_wifi_passphrase_length; ++i)
                 masked_password[i] = '*';
             masked_password[desktop_wifi_passphrase_length] = '\0';
-            graphics_draw_text(text_x + 98U, content_y + 350U,
+            graphics_draw_text(text_x + 98U, content_y + 360U,
                 masked_password[0] != '\0' ? masked_password : "TYPE PASSWORD",
                 1U, 225U, 235U, 245U);
-            desktop_settings_draw_button(text_x + 354U, content_y + 342U,
+            desktop_settings_draw_button(text_x + 354U, content_y + 352U,
                 132U, 27U, "CONNECT", desktop_wifi_network_selected);
-            graphics_draw_text(text_x, content_y + 382U,
+            graphics_draw_text(text_x, content_y + 392U,
                 desktop_wifi_status_message, 1U, 108U, 216U, 229U);
-            graphics_draw_text(text_x, content_y + 405U,
+            graphics_draw_text(text_x, content_y + 415U,
                 "PASSWORD IS USED FOR THIS REQUEST ONLY; IT IS NOT SAVED.",
                 1U, 171U, 191U, 211U);
         } else if (settings_page == SETTINGS_BLUETOOTH) {
@@ -7865,10 +7882,16 @@ void desktop_handle_input(const struct nexus_input_event *event) {
                     px >= sx && px < sx + 136U) {
                     desktop_wifi_network_selected = false;
                     desktop_wifi_clear_passphrase();
-                    desktop_wifi_status_message =
-                        wifi_scan_band(NEXUS_WIFI_BAND_2GHZ)
-                            ? "Scanning the 2.4 GHz band."
-                            : "The 2.4 GHz scan could not be started.";
+                    if (wifi_get_regulatory_domain() ==
+                        NEXUS_WIFI_REGDOMAIN_UNKNOWN) {
+                        desktop_wifi_status_message =
+                            "Choose a regulatory region before scanning 2.4 GHz.";
+                    } else {
+                        desktop_wifi_status_message =
+                            wifi_scan_band(NEXUS_WIFI_BAND_2GHZ)
+                                ? "Scanning the permitted 2.4 GHz channels."
+                                : "The 2.4 GHz scan could not be started.";
+                    }
                 } else if (wifi_available() &&
                     py >= content_y + 190U && py < content_y + 222U &&
                     px >= sx + 145U && px < sx + 249U) {
@@ -7877,15 +7900,34 @@ void desktop_handle_input(const struct nexus_input_event *event) {
                     desktop_wifi_status_message = wifi_scan()
                         ? "Scanning available Wi-Fi bands."
                         : "The Wi-Fi scan could not be started.";
-                } else if (py >= content_y + 226U &&
-                           py < content_y + 226U +
+                } else if (py >= content_y + 225U &&
+                           py < content_y + 252U &&
+                           px >= sx && px < sx + 266U) {
+                    enum nexus_wifi_regulatory_domain selected_domain =
+                        NEXUS_WIFI_REGDOMAIN_UNKNOWN;
+                    if (px < sx + 88U)
+                        selected_domain = NEXUS_WIFI_REGDOMAIN_FCC;
+                    else if (px >= sx + 91U && px < sx + 175U)
+                        selected_domain = NEXUS_WIFI_REGDOMAIN_ETSI;
+                    else if (px >= sx + 182U && px < sx + 266U)
+                        selected_domain = NEXUS_WIFI_REGDOMAIN_JAPAN;
+                    if (selected_domain != NEXUS_WIFI_REGDOMAIN_UNKNOWN) {
+                        desktop_wifi_network_selected = false;
+                        desktop_wifi_clear_passphrase();
+                        desktop_wifi_status_message =
+                            wifi_set_regulatory_domain(selected_domain)
+                                ? "Regulatory region set. Run a new scan."
+                                : "Disconnect from Wi-Fi before changing its region.";
+                    }
+                } else if (py >= content_y + 256U &&
+                           py < content_y + 256U +
                                (uint64_t)(wifi_scan_result_count() <
                                    DESKTOP_WIFI_VISIBLE_NETWORKS
                                    ? wifi_scan_result_count()
-                                   : DESKTOP_WIFI_VISIBLE_NETWORKS) * 23U &&
+                                   : DESKTOP_WIFI_VISIBLE_NETWORKS) * 20U &&
                            px >= sx && px < sx + 494U) {
                     desktop_wifi_selected_network =
-                        (size_t)((py - (content_y + 226U)) / 23U);
+                        (size_t)((py - (content_y + 256U)) / 20U);
                     desktop_wifi_network_selected =
                         desktop_wifi_selected_network < wifi_scan_result_count();
                     desktop_wifi_clear_passphrase();
@@ -7893,13 +7935,13 @@ void desktop_handle_input(const struct nexus_input_event *event) {
                         ? "Network selected. Enter its password when required."
                         : "Select a valid network from the scan results.";
                 } else if (desktop_wifi_network_selected &&
-                    py >= content_y + 342U && py < content_y + 369U &&
+                    py >= content_y + 352U && py < content_y + 379U &&
                     px >= sx + 90U && px < sx + 336U) {
                     desktop_wifi_password_focus = true;
                     desktop_wifi_status_message =
                         "Password entry is active; press Enter to connect.";
                 } else if (desktop_wifi_network_selected &&
-                    py >= content_y + 342U && py < content_y + 369U &&
+                    py >= content_y + 352U && py < content_y + 379U &&
                     px >= sx + 354U && px < sx + 486U) {
                     (void)desktop_wifi_connect_selected();
                 } else {

@@ -555,6 +555,91 @@ bool nexus_virgl_encode_indexed_triangles_rgba32(
     return true;
 }
 
+bool nexus_virgl_encode_indexed_triangles_tgsi_layout_rgba32(
+    uint32_t *stream, size_t capacity,
+    uint32_t target_resource_id, uint32_t vertex_resource_id,
+    uint32_t index_resource_id, uint32_t index_count,
+    uint32_t index_size, uint32_t index_offset,
+    uint32_t maximum_index, uint32_t vertex_stride,
+    const struct nexus_virgl_vertex_element *elements,
+    uint32_t element_count, uint32_t width, uint32_t height,
+    const char *vertex_shader, const char *fragment_shader,
+    const uint32_t rgba[4], size_t *stream_dwords) {
+    if (stream == NULL || stream_dwords == NULL || rgba == NULL ||
+        target_resource_id == 0U || vertex_resource_id == 0U ||
+        index_resource_id == 0U ||
+        target_resource_id == vertex_resource_id ||
+        target_resource_id == index_resource_id ||
+        vertex_resource_id == index_resource_id ||
+        index_count < 3U || (index_count % 3U) != 0U ||
+        (index_size != 2U && index_size != 4U) ||
+        (index_offset % index_size) != 0U ||
+        maximum_index >= (4U * 1024U * 1024U) / vertex_stride ||
+        capacity < NEXUS_VIRGL_INDEXED_TRIANGLE_EXTRA_DWORDS)
+        return false;
+
+    const size_t base_capacity =
+        capacity - NEXUS_VIRGL_INDEXED_TRIANGLE_EXTRA_DWORDS;
+    size_t base_dwords = 0U;
+    if (!nexus_virgl_encode_triangles_tgsi_layout_rgba32(
+            stream, base_capacity, target_resource_id, vertex_resource_id,
+            index_count, vertex_stride, elements, element_count,
+            width, height, vertex_shader, fragment_shader, rgba,
+            &base_dwords))
+        return false;
+
+    size_t draw_offset = base_dwords;
+    size_t cleanup_offset = base_dwords;
+    for (size_t cursor = 0U; cursor < base_dwords;) {
+        const uint32_t header = stream[cursor];
+        const uint32_t opcode = header & 0xFFU;
+        const size_t payload = (header >> 16U) & 0xFFFFU;
+        const size_t command_dwords = 1U + payload;
+        if (command_dwords > base_dwords - cursor) return false;
+        if (opcode == NEXUS_VIRGL_CMD_DRAW_VBO && payload == 12U)
+            draw_offset = cursor;
+        if (opcode == NEXUS_VIRGL_CMD_SET_VERTEX_BUFFERS && payload == 0U)
+            cleanup_offset = cursor;
+        cursor += command_dwords;
+    }
+    if (draw_offset == base_dwords ||
+        cleanup_offset != draw_offset + 13U ||
+        cleanup_offset == base_dwords) return false;
+
+    /*
+     * Insert a four-dword SET_INDEX_BUFFER command before DRAW_VBO. Move
+     * the command stream backwards in-place so no second large stack buffer
+     * is required by the kernel encoder.
+     */
+    for (size_t i = base_dwords; i > draw_offset; --i)
+        stream[i + 3U] = stream[i - 1U];
+
+    const size_t draw = draw_offset + 4U;
+    stream[draw + 4U] = 1U;
+    stream[draw + 11U] = maximum_index;
+    stream[draw_offset] =
+        command_header(NEXUS_VIRGL_CMD_SET_INDEX_BUFFER, 0U, 3U);
+    stream[draw_offset + 1U] = index_resource_id;
+    stream[draw_offset + 2U] = index_size;
+    stream[draw_offset + 3U] = index_offset;
+
+    /*
+     * The previous cleanup command starts after the expanded draw. Insert
+     * the two-dword unbind before the existing pipeline teardown.
+     */
+    const size_t shifted_cleanup = cleanup_offset + 4U;
+    const size_t new_dwords =
+        base_dwords + NEXUS_VIRGL_INDEXED_TRIANGLE_EXTRA_DWORDS;
+    for (size_t i = new_dwords; i > shifted_cleanup; --i)
+        stream[i + 1U] = stream[i - 1U];
+    stream[shifted_cleanup] =
+        command_header(NEXUS_VIRGL_CMD_SET_INDEX_BUFFER, 0U, 1U);
+    stream[shifted_cleanup + 1U] = 0U;
+
+    *stream_dwords = new_dwords;
+    return true;
+}
+
 bool nexus_virgl_encode_triangle_red(
     uint32_t *stream, size_t capacity,
     uint32_t target_resource_id, uint32_t vertex_resource_id,

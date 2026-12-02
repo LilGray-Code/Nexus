@@ -138,7 +138,7 @@ uint32_t nexus_audio_stream_write(uint32_t stream_id,
     audio_lock();
     const size_t slot = find_stream(stream_id);
     if (slot == NEXUS_AUDIO_SERVICE_MAX_STREAMS ||
-        streams[slot].paused || streams[slot].closing) {
+        streams[slot].closing) {
         audio_unlock();
         return 0U;
     }

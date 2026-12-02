@@ -457,11 +457,23 @@ bool nexus_wifi_station_build_ethernet_mpdu(
         *output_length = required;
     } else if (station->network.security == NEXUS_WIFI_SECURITY_WPA2_PSK &&
                station->ccmp_keys_installed) {
+        /*
+         * IEEE 802.11 uses the pairwise TK for unicast and the negotiated GTK
+         * for multicast/broadcast. The destination is Address 3 in this
+         * To-DS frame, and its I/G bit is the Ethernet destination's I/G bit.
+         * Keep one monotonically increasing PN across both keys so switching
+         * between pairwise and group traffic cannot reuse a nonce.
+         */
+        const bool group_destination = (ethernet[0] & 0x01U) != 0U;
+        const uint8_t *transmit_key = group_destination
+            ? station->group_tk : station->pairwise_tk;
+        const uint8_t transmit_key_id = group_destination
+            ? station->group_key_id : 0U;
         if (station->next_packet_number == 0U ||
             station->next_packet_number >
                 NEXUS_WPA2_CCMP_MAX_PACKET_NUMBER ||
             !nexus_wpa2_ccmp_protect_frame(
-                station->pairwise_tk, 0U, station->next_packet_number,
+                transmit_key, transmit_key_id, station->next_packet_number,
                 mac_header, sizeof(mac_header),
                 llc_payload, llc_payload_length,
                 output, output_capacity, output_length)) {

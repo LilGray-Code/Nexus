@@ -3,15 +3,18 @@
 #include "net.h"
 #include "paging.h"
 #include "process.h"
+#include "timer.h"
 
 #include <stddef.h>
 #include <stdint.h>
 
 #define LINUX_AF_INET 2U
 #define LINUX_SOCK_STREAM 1U
+#define LINUX_SOCK_DGRAM 2U
 #define LINUX_SOCK_CLOEXEC 0x80000U
 #define LINUX_SOCK_NONBLOCK 0x800U
 #define LINUX_IPPROTO_TCP 6U
+#define LINUX_IPPROTO_UDP 17U
 #define LINUX_MSG_NOSIGNAL 0x4000U
 #define LINUX_SOL_SOCKET 1U
 #define LINUX_SO_TYPE 3U
@@ -28,6 +31,8 @@
 #define LINUX_ATOMIC_IO_MAX 4096U
 #define LINUX_TCP_CONNECT_TIMEOUT_TICKS 300U
 #define LINUX_TCP_RECEIVE_TIMEOUT_TICKS 300U
+#define LINUX_UDP_RECEIVE_TIMEOUT_TICKS 300U
+#define LINUX_UDP_MAX_PAYLOAD 1400U
 #define LINUX_S_IFSOCK 0140000U
 #define LINUX_S_IRUSR 0400U
 #define LINUX_S_IWUSR 0200U
@@ -50,6 +55,11 @@
 #define LINUX_ETIMEDOUT 110LL
 #define LINUX_ENETUNREACH 101LL
 #define LINUX_EACCES 13LL
+#define LINUX_EADDRINUSE 98LL
+#define LINUX_EADDRNOTAVAIL 99LL
+#define LINUX_EDESTADDRREQ 89LL
+#define LINUX_EMSGSIZE 90LL
+#define LINUX_ENETDOWN 100LL
 #define LINUX_SOCKADDR_IN_SIZE 16U
 
 struct linux_sockaddr_in {
@@ -65,9 +75,12 @@ struct linux_socket_description {
     bool used;
     bool connected;
     bool close_on_exec;
+    bool bound;
+    uint8_t socket_type;
     uint32_t owner_pid;
     uint8_t remote_address[4];
     uint16_t remote_port;
+    uint16_t local_port;
 };
 
 struct linux_socket_descriptor {
@@ -104,6 +117,7 @@ static struct linux_socket_description
 static struct linux_socket_descriptor
     descriptors[NEXUS_LINUX_SOCKET_MAX];
 static int32_t active_transport_description = -1;
+static uint16_t next_udp_port = 49152U;
 
 static bool resolve_socket(uint64_t descriptor, size_t *descriptor_slot,
                            size_t *description_slot) {
@@ -157,11 +171,15 @@ int64_t nexus_linux_socket_create(uint64_t domain, uint64_t type,
 
     const uint64_t base_type = type & 0xFU;
     const uint64_t flags = type & ~0xFULL;
-    if (base_type != LINUX_SOCK_STREAM ||
+    if ((base_type != LINUX_SOCK_STREAM &&
+         base_type != LINUX_SOCK_DGRAM) ||
         (flags & ~(uint64_t)(LINUX_SOCK_CLOEXEC |
                              LINUX_SOCK_NONBLOCK)) != 0U)
         return -LINUX_EINVAL;
-    if (protocol != 0U && protocol != LINUX_IPPROTO_TCP)
+    if ((base_type == LINUX_SOCK_STREAM &&
+         protocol != 0U && protocol != LINUX_IPPROTO_TCP) ||
+        (base_type == LINUX_SOCK_DGRAM &&
+         protocol != 0U && protocol != LINUX_IPPROTO_UDP))
         return -LINUX_EPROTONOSUPPORT;
     /* The current synchronous stack cannot honour nonblocking connect. */
     if ((flags & LINUX_SOCK_NONBLOCK) != 0U)
@@ -176,6 +194,7 @@ int64_t nexus_linux_socket_create(uint64_t domain, uint64_t type,
     descriptions[description_slot] =
         (struct linux_socket_description){
             .used = true,
+            .socket_type = (uint8_t)base_type,
             .owner_pid = process_current_pid()
         };
     descriptors[descriptor_slot] =
@@ -195,6 +214,154 @@ static bool copy_sockaddr(uint64_t user_address, uint64_t address_length,
     return true;
 }
 
+
+static bool udp_port_is_used(uint16_t port, size_t except_description) {
+    for (size_t i = 0U; i < NEXUS_LINUX_SOCKET_MAX; ++i) {
+        if (i == except_description || !descriptions[i].used) continue;
+        if (descriptions[i].socket_type == LINUX_SOCK_DGRAM &&
+            descriptions[i].bound && descriptions[i].local_port == port)
+            return true;
+    }
+    return false;
+}
+
+static int64_t udp_assign_ephemeral_port(size_t description_slot) {
+    if (description_slot >= NEXUS_LINUX_SOCKET_MAX)
+        return -LINUX_EBADF;
+    for (uint32_t attempt = 0U; attempt < 16384U; ++attempt) {
+        uint16_t candidate = next_udp_port++;
+        if (next_udp_port < 49152U) next_udp_port = 49152U;
+        if (candidate < 49152U) continue;
+        if (udp_port_is_used(candidate, description_slot)) continue;
+        descriptions[description_slot].local_port = candidate;
+        descriptions[description_slot].bound = true;
+        return 0;
+    }
+    return -LINUX_EADDRINUSE;
+}
+
+static int64_t udp_ensure_bound(size_t description_slot) {
+    if (description_slot >= NEXUS_LINUX_SOCKET_MAX ||
+        !descriptions[description_slot].used)
+        return -LINUX_EBADF;
+    if (descriptions[description_slot].bound) return 0;
+    return udp_assign_ephemeral_port(description_slot);
+}
+
+static int64_t udp_send_to(size_t description_slot,
+                           const uint8_t destination[4],
+                           uint16_t destination_port,
+                           uint64_t user_buffer, uint64_t length,
+                           uint64_t flags) {
+    if (description_slot >= NEXUS_LINUX_SOCKET_MAX ||
+        !descriptions[description_slot].used ||
+        descriptions[description_slot].socket_type != LINUX_SOCK_DGRAM)
+        return -LINUX_ENOTSOCK;
+    if (destination == NULL || destination_port == 0U)
+        return -LINUX_EDESTADDRREQ;
+    if ((flags & ~(uint64_t)LINUX_MSG_NOSIGNAL) != 0U)
+        return -LINUX_EOPNOTSUPP;
+    if (length > LINUX_UDP_MAX_PAYLOAD) return -LINUX_EMSGSIZE;
+    const int64_t bound = udp_ensure_bound(description_slot);
+    if (bound < 0) return bound;
+
+    static uint8_t staging[LINUX_UDP_MAX_PAYLOAD];
+    if (length != 0U &&
+        !paging_copy_from_user(staging, user_buffer, (size_t)length))
+        return -LINUX_EFAULT;
+    if (!net_udp_send(destination, descriptions[description_slot].local_port,
+                      destination_port, staging, (uint16_t)length))
+        return -LINUX_EAGAIN;
+    return (int64_t)length;
+}
+
+static int64_t udp_receive_from(size_t description_slot,
+                                uint64_t user_buffer, uint64_t length,
+                                uint64_t flags, uint64_t user_address,
+                                uint64_t user_address_length) {
+    if (description_slot >= NEXUS_LINUX_SOCKET_MAX ||
+        !descriptions[description_slot].used ||
+        descriptions[description_slot].socket_type != LINUX_SOCK_DGRAM)
+        return -LINUX_ENOTSOCK;
+    if (flags != 0U) return -LINUX_EOPNOTSUPP;
+    if (length != 0U && user_buffer == 0U) return -LINUX_EFAULT;
+    const int64_t bound = udp_ensure_bound(description_slot);
+    if (bound < 0) return bound;
+
+    uint32_t address_capacity = 0U;
+    if (user_address != 0U) {
+        if (user_address_length == 0U ||
+            !paging_copy_from_user(&address_capacity, user_address_length,
+                                   sizeof(address_capacity)) ||
+            !paging_user_range_writable(user_address_length,
+                                        sizeof(address_capacity)))
+            return -LINUX_EFAULT;
+        if (address_capacity != 0U &&
+            !paging_user_range_writable(
+                user_address,
+                address_capacity < sizeof(struct linux_sockaddr_in)
+                    ? address_capacity : sizeof(struct linux_sockaddr_in)))
+            return -LINUX_EFAULT;
+    }
+
+    static uint8_t staging[LINUX_UDP_MAX_PAYLOAD];
+    const size_t amount = length > sizeof(staging)
+        ? sizeof(staging) : (size_t)length;
+    const uint64_t start = timer_ticks();
+    uint8_t source_address[4] = {0};
+    uint16_t source_port = 0U;
+    size_t received = 0U;
+    for (;;) {
+        const uint64_t elapsed = timer_ticks() - start;
+        if (elapsed >= LINUX_UDP_RECEIVE_TIMEOUT_TICKS)
+            return -LINUX_EAGAIN;
+        const uint64_t remaining =
+            LINUX_UDP_RECEIVE_TIMEOUT_TICKS - elapsed;
+        const enum nexus_udp_receive_result result =
+            net_udp_receive_wait(descriptions[description_slot].local_port,
+                staging, amount, remaining, source_address,
+                &source_port, &received);
+        if (result == NEXUS_UDP_RECEIVE_TIMEOUT) return -LINUX_EAGAIN;
+        if (result != NEXUS_UDP_RECEIVE_DATA) return -LINUX_ENETDOWN;
+        if (descriptions[description_slot].connected) {
+            bool peer_matches =
+                source_port == descriptions[description_slot].remote_port;
+            for (size_t i = 0U; i < 4U && peer_matches; ++i) {
+                if (source_address[i] !=
+                    descriptions[description_slot].remote_address[i])
+                    peer_matches = false;
+            }
+            if (!peer_matches) continue; /* Ignore unconnected peers. */
+        }
+        break;
+    }
+
+    if (received != 0U &&
+        !paging_copy_to_user(user_buffer, staging, received))
+        return -LINUX_EFAULT;
+
+    if (user_address != 0U) {
+        struct linux_sockaddr_in address = {0};
+        address.family = LINUX_AF_INET;
+        address.port_be[0] = (uint8_t)(source_port >> 8);
+        address.port_be[1] = (uint8_t)source_port;
+        for (size_t i = 0U; i < 4U; ++i)
+            address.address[i] = source_address[i];
+        if (address_capacity != 0U) {
+            const size_t copy_length =
+                address_capacity < sizeof(address)
+                    ? address_capacity : sizeof(address);
+            if (!paging_copy_to_user(user_address, &address, copy_length))
+                return -LINUX_EFAULT;
+        }
+        const uint32_t actual_length = sizeof(address);
+        if (!paging_copy_to_user(user_address_length, &actual_length,
+                                 sizeof(actual_length)))
+            return -LINUX_EFAULT;
+    }
+    return (int64_t)received;
+}
+
 int64_t nexus_linux_socket_connect(uint64_t descriptor,
                                    uint64_t user_address,
                                    uint64_t address_length) {
@@ -204,8 +371,6 @@ int64_t nexus_linux_socket_connect(uint64_t descriptor,
     struct linux_socket_description *description =
         &descriptions[description_slot];
     if (description->connected) return -LINUX_EISCONN;
-    if (active_transport_description >= 0)
-        return -LINUX_EOPNOTSUPP;
 
     struct linux_sockaddr_in address;
     if (!copy_sockaddr(user_address, address_length, &address))
@@ -219,6 +384,20 @@ int64_t nexus_linux_socket_connect(uint64_t descriptor,
     uint8_t nonzero = 0U;
     for (size_t i = 0U; i < 4U; ++i) nonzero |= address.address[i];
     if (port == 0U || nonzero == 0U) return -LINUX_EINVAL;
+
+    if (description->socket_type == LINUX_SOCK_DGRAM) {
+        const int64_t bound = udp_ensure_bound(description_slot);
+        if (bound < 0) return bound;
+        description->remote_port = port;
+        for (size_t i = 0U; i < 4U; ++i)
+            description->remote_address[i] = address.address[i];
+        description->connected = true;
+        return 0;
+    }
+    if (description->socket_type != LINUX_SOCK_STREAM)
+        return -LINUX_EOPNOTSUPP;
+    if (active_transport_description >= 0)
+        return -LINUX_EOPNOTSUPP;
 
     active_transport_description = (int32_t)description_slot;
     if (!net_tcp_connect(address.address, port,
@@ -238,6 +417,14 @@ int64_t nexus_linux_socket_send(uint64_t descriptor, uint64_t user_buffer,
     size_t description_slot = 0U;
     if (!resolve_socket(descriptor, NULL, &description_slot))
         return -LINUX_ENOTSOCK;
+    if (descriptions[description_slot].socket_type == LINUX_SOCK_DGRAM) {
+        if (!descriptions[description_slot].connected)
+            return -LINUX_ENOTCONN;
+        return udp_send_to(description_slot,
+            descriptions[description_slot].remote_address,
+            descriptions[description_slot].remote_port,
+            user_buffer, length, flags);
+    }
     if (!descriptions[description_slot].connected ||
         active_transport_description != (int32_t)description_slot)
         return -LINUX_ENOTCONN;
@@ -260,6 +447,9 @@ int64_t nexus_linux_socket_recv(uint64_t descriptor, uint64_t user_buffer,
     size_t description_slot = 0U;
     if (!resolve_socket(descriptor, NULL, &description_slot))
         return -LINUX_ENOTSOCK;
+    if (descriptions[description_slot].socket_type == LINUX_SOCK_DGRAM)
+        return udp_receive_from(description_slot, user_buffer, length,
+                                 flags, 0U, 0U);
     if (!descriptions[description_slot].connected ||
         active_transport_description != (int32_t)description_slot)
         return -LINUX_ENOTCONN;
@@ -357,6 +547,33 @@ int64_t nexus_linux_socket_sendto(uint64_t descriptor, uint64_t user_buffer,
                                   uint64_t length, uint64_t flags,
                                   uint64_t user_address,
                                   uint64_t address_length) {
+    size_t description_slot = 0U;
+    if (!resolve_socket(descriptor, NULL, &description_slot))
+        return -LINUX_ENOTSOCK;
+    if (descriptions[description_slot].socket_type == LINUX_SOCK_DGRAM) {
+        uint8_t address_bytes[4];
+        uint16_t port = 0U;
+        if (user_address != 0U) {
+            struct linux_sockaddr_in address;
+            if (!copy_sockaddr(user_address, address_length, &address))
+                return -LINUX_EFAULT;
+            if (address.family != LINUX_AF_INET)
+                return -LINUX_EAFNOSUPPORT;
+            port = (uint16_t)(((uint16_t)address.port_be[0] << 8) |
+                              address.port_be[1]);
+            for (size_t i = 0U; i < 4U; ++i)
+                address_bytes[i] = address.address[i];
+        } else {
+            if (!descriptions[description_slot].connected)
+                return -LINUX_EDESTADDRREQ;
+            port = descriptions[description_slot].remote_port;
+            for (size_t i = 0U; i < 4U; ++i)
+                address_bytes[i] =
+                    descriptions[description_slot].remote_address[i];
+        }
+        return udp_send_to(description_slot, address_bytes, port,
+                           user_buffer, length, flags);
+    }
     if (user_address != 0U) {
         size_t description_slot = 0U;
         if (!resolve_socket(descriptor, NULL, &description_slot))
@@ -386,6 +603,9 @@ int64_t nexus_linux_socket_recvfrom(uint64_t descriptor,
     size_t description_slot = 0U;
     if (!resolve_socket(descriptor, NULL, &description_slot))
         return -LINUX_ENOTSOCK;
+    if (descriptions[description_slot].socket_type == LINUX_SOCK_DGRAM)
+        return udp_receive_from(description_slot, user_buffer, length,
+                                 flags, user_address, user_address_length);
 
     uint32_t address_capacity = 0U;
     if (user_address != 0U) {

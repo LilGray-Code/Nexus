@@ -29,6 +29,8 @@ static uint64_t mock_write_fd;
 static uint64_t mock_write_buffer;
 static uint64_t mock_write_length;
 static uint32_t mock_pid = 71U;
+static uint64_t mock_writable_address;
+static bool mock_writable_allowed = true;
 static uint64_t mock_vm_args[6];
 static int64_t mock_vm_result = 0x1000000000LL;
 static uint64_t mock_brk_request;
@@ -154,6 +156,11 @@ uint64_t nexus_linux_vm_brk(uint64_t requested) {
 }
 uint32_t process_current_pid(void) { return mock_pid; }
 void scheduler_yield(void) { ++mock_yields; }
+bool paging_user_range_writable(uint64_t destination, size_t length) {
+    mock_writable_address = destination;
+    return mock_writable_allowed && destination != 0U &&
+           length == sizeof(uint32_t);
+}
 bool paging_copy_to_user(uint64_t destination,
                          const void *source, size_t length) {
     if (destination == 0U || source == NULL) return false;
@@ -257,6 +264,44 @@ static void test_getpid_yield_uname_and_monotonic_clock(void) {
            -NEXUS_LINUX_EINVAL);
 }
 
+static void test_gettid_and_set_tid_address_lifecycle(void) {
+    struct nexus_linux_syscall_frame frame =
+        make_frame(NEXUS_LINUX_SYS_GETTID);
+    assert(nexus_linux_syscall_dispatch(&frame) == 71);
+
+    uint32_t clear_on_exit = 0xAABBCCDDU;
+    frame = make_frame(NEXUS_LINUX_SYS_SET_TID_ADDRESS);
+    frame.rdi = (uint64_t)(uintptr_t)&clear_on_exit;
+    mock_writable_allowed = true;
+    assert(nexus_linux_syscall_dispatch(&frame) == 71);
+    assert(mock_writable_address == frame.rdi);
+    assert(clear_on_exit == 0xAABBCCDDU);
+
+    frame = make_frame(NEXUS_LINUX_SYS_EXIT);
+    frame.rdi = 19U;
+    usermode_exit_seen = false;
+    assert(nexus_linux_syscall_dispatch(&frame) ==
+           NEXUS_LINUX_SYSCALL_EXIT_RETURN);
+    assert(clear_on_exit == 0U);
+    assert(usermode_exit_status == 19U);
+
+    /* Invalid clear-child-tid pointers must not be retained. */
+    frame = make_frame(NEXUS_LINUX_SYS_SET_TID_ADDRESS);
+    frame.rdi = 0x700000U;
+    mock_writable_allowed = false;
+    assert(nexus_linux_syscall_dispatch(&frame) ==
+           -NEXUS_LINUX_EFAULT);
+    mock_writable_allowed = true;
+
+    /* A null pointer unregisters clear-child-tid but still returns the TID. */
+    frame.rdi = 0U;
+    assert(nexus_linux_syscall_dispatch(&frame) == 71);
+    frame = make_frame(NEXUS_LINUX_SYS_EXIT_GROUP);
+    frame.rdi = 23U;
+    assert(nexus_linux_syscall_dispatch(&frame) ==
+           NEXUS_LINUX_SYSCALL_EXIT_RETURN);
+    assert(usermode_exit_status == 23U);
+}
 static void test_linux_memory_syscalls_forward_linux_registers(void) {
     struct nexus_linux_syscall_frame frame =
         make_frame(NEXUS_LINUX_SYS_MMAP);
@@ -429,6 +474,7 @@ int main(void) {
     test_write_is_fd_checked_and_partial();
     test_read_openat_and_close_dispatch();
     test_getpid_yield_uname_and_monotonic_clock();
+    test_gettid_and_set_tid_address_lifecycle();
     test_linux_memory_syscalls_forward_linux_registers();
     test_arch_prctl_fs_and_gs_thread_bases();
     test_getrandom_is_hardware_gated_and_bounded();

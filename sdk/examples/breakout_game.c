@@ -25,6 +25,10 @@ struct game {
     uint32_t paddle_x, score, lives;
     int32_t ball_x, ball_y, ball_vx, ball_vy;
     bool game_over;
+    uint32_t live_fps;
+    uint32_t live_cpu_percent;
+    uint32_t telemetry_frames;
+    bool telemetry_valid;
 };
 
 static uint8_t glyph(char c, uint32_t row) {
@@ -111,6 +115,14 @@ static void draw(const struct game *g) {
             frame[y * W + x] = color;
     }
     text(3U, 2U, "NEXUS BREAKOUT", 0x00E6EDF7U);
+    if (g->telemetry_valid) {
+        text(59U, 2U, "FPS", 0x008EA7C7U);
+        number(71U, 2U, g->live_fps, 3U, 0x00A7E8BDU);
+        text(92U, 2U, "CPU", 0x008EA7C7U);
+        number(105U, 2U, g->live_cpu_percent, 2U, 0x00A7E8BDU);
+    } else {
+        text(62U, 2U, "FPS --", 0x008EA7C7U);
+    }
     text(3U, 11U, "SCORE", 0x008EA7C7U);
     number(25U, 11U, g->score, 4U, 0x00F2C14EU);
     text(82U, 11U, "LIVES", 0x008EA7C7U);
@@ -263,6 +275,34 @@ void _start(void) {
                 reset_game(&g);
         }
         update(&g, move);
+
+        struct nexus_app_game_telemetry telemetry = {
+            .structure_size = sizeof(telemetry)
+        };
+        if (nexus_app_get_game_telemetry(&telemetry) == 0) {
+            g.telemetry_valid = true;
+            g.telemetry_frames = telemetry.present_events > UINT32_MAX
+                ? UINT32_MAX : (uint32_t)telemetry.present_events;
+            if ((telemetry.flags &
+                 NEXUS_APP_GAME_TELEMETRY_FRAME_TIMING_VALID) != 0U)
+                g.live_fps = (uint32_t)(
+                    telemetry.average_fps_milli / 1000U > 999U
+                        ? 999U : telemetry.average_fps_milli / 1000U);
+            else
+                g.live_fps = 0U;
+            if ((telemetry.flags &
+                 NEXUS_APP_GAME_TELEMETRY_CPU_VALID) != 0U)
+                g.live_cpu_percent = (uint32_t)(
+                    telemetry.cpu_utilization_basis_points / 100U > 99U
+                        ? 99U : telemetry.cpu_utilization_basis_points / 100U);
+            else
+                g.live_cpu_percent = 0U;
+        } else {
+            g.telemetry_valid = false;
+            g.live_fps = 0U;
+            g.live_cpu_percent = 0U;
+        }
+
         draw(&g);
         if (nexus_app_blit(ox, oy, W, H, frame, W) != 0)
             nexus_app_exit(4U);

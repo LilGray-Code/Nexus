@@ -211,7 +211,7 @@ framebuffer desktop; it is not a Linux, Debian, or FreeBSD distribution.
   wired Ethernet versus Wi-Fi media, but only the E1000 Ethernet driver is
   implemented; no Wi-Fi chipset driver or firmware is registered. Nexus now
   has explicit FCC (channels 1-11), ETSI (1-13) and Japan (1-14) 2.4 GHz
-  channel plans, with channel 14 restricted to legacy 802.11b. The user must
+  channel plans, with channel 14 restricted to legacy 802.11b (not passive-only). The user must
   choose a regulatory region; an unknown region blocks 2.4 GHz scanning and
   joining. The band-scan interface exposes the permitted channel plan to a
   future radio driver and rejects out-of-region scan results. Network Settings

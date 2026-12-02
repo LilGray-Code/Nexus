@@ -329,6 +329,127 @@ static void test_custom_tgsi_pipeline_is_bounded_and_encoded(void) {
         vertex, fragment, invalid_rgba, &dwords));
 }
 
+static void test_interleaved_vertex_layout_encodes_multiple_attributes(void) {
+    uint32_t stream[768U];
+    size_t dwords = 0U;
+    const char vertex[] =
+        "VERT\\nDCL IN[0]\nDCL IN[1]\nDCL OUT[0], POSITION\n"
+        "DCL OUT[1], COLOR\nMOV OUT[0], IN[0]\nMOV OUT[1], IN[1]\nEND\n";
+    const char fragment[] =
+        "FRAG\\nDCL IN[0], COLOR\\nDCL OUT[0], COLOR\\n"
+        "MOV OUT[0], IN[0]\\nEND\\n";
+    const uint32_t rgba[4] = {
+        0x3F800000U, 0x3F800000U, 0x3F800000U, 0x3F800000U
+    };
+    const struct nexus_virgl_vertex_element elements[2] = {
+        {
+            .src_offset = 0U,
+            .instance_divisor = 0U,
+            .vertex_buffer_index = 0U,
+            .src_format = NEXUS_VIRGL_FORMAT_R32G32B32_FLOAT
+        },
+        {
+            .src_offset = 12U,
+            .instance_divisor = 0U,
+            .vertex_buffer_index = 0U,
+            .src_format = NEXUS_VIRGL_FORMAT_R32G32B32A32_FLOAT
+        }
+    };
+
+    assert(nexus_virgl_encode_triangles_tgsi_layout_rgba32(
+        stream, 768U, 2U, 3U, 3U, 28U, elements, 2U,
+        16U, 16U, vertex, fragment, rgba, &dwords));
+    assert(dwords > 100U && dwords < 768U);
+
+    size_t vertex_elements_command = dwords;
+    for (size_t i = 0U; i < dwords;) {
+        const uint32_t header = stream[i];
+        const uint32_t opcode = header & 0xFFU;
+        const uint32_t object = (header >> 8U) & 0xFFU;
+        const size_t payload = (header >> 16U) & 0xFFFFU;
+        if (opcode == NEXUS_VIRGL_CMD_CREATE_OBJECT &&
+            object == NEXUS_VIRGL_OBJECT_VERTEX_ELEMENTS) {
+            vertex_elements_command = i;
+            break;
+        }
+        i += 1U + payload;
+    }
+    assert(vertex_elements_command < dwords);
+    assert(((stream[vertex_elements_command] >> 16U) & 0xFFFFU) == 9U);
+    assert(stream[vertex_elements_command + 1U] == 13U);
+    assert(stream[vertex_elements_command + 2U] == 0U);
+    assert(stream[vertex_elements_command + 3U] == 0U);
+    assert(stream[vertex_elements_command + 4U] == 0U);
+    assert(stream[vertex_elements_command + 5U] ==
+           NEXUS_VIRGL_FORMAT_R32G32B32_FLOAT);
+    assert(stream[vertex_elements_command + 6U] == 12U);
+    assert(stream[vertex_elements_command + 7U] == 0U);
+    assert(stream[vertex_elements_command + 8U] == 0U);
+    assert(stream[vertex_elements_command + 9U] == 0U);
+    assert(stream[vertex_elements_command + 10U] ==
+           NEXUS_VIRGL_FORMAT_R32G32B32A32_FLOAT);
+
+    /* SET_VERTEX_BUFFERS uses the caller's interleaved stride, not 12 bytes. */
+    bool stride_seen = false;
+    for (size_t i = 0U; i < dwords;) {
+        const uint32_t header = stream[i];
+        const size_t payload = (header >> 16U) & 0xFFFFU;
+        if ((header & 0xFFU) == NEXUS_VIRGL_CMD_SET_VERTEX_BUFFERS &&
+            payload == 3U) {
+            assert(stream[i + 1U] == 28U);
+            stride_seen = true;
+            break;
+        }
+        i += 1U + payload;
+    }
+    assert(stride_seen);
+}
+
+static void test_interleaved_vertex_layout_rejects_invalid_attributes(void) {
+    uint32_t stream[768U];
+    size_t dwords = 0U;
+    const char vertex[] = "VERT\\nDCL IN[0]\\nEND\\n";
+    const char fragment[] = "FRAG\\nDCL CONST[0]\\nEND\\n";
+    const uint32_t rgba[4] = {0x3F800000U, 0U, 0U, 0x3F800000U};
+    struct nexus_virgl_vertex_element element = {
+        .src_offset = 0U,
+        .instance_divisor = 0U,
+        .vertex_buffer_index = 0U,
+        .src_format = NEXUS_VIRGL_FORMAT_R32G32B32_FLOAT
+    };
+
+    assert(!nexus_virgl_encode_triangles_tgsi_layout_rgba32(
+        stream, 768U, 2U, 3U, 3U, 8U, &element, 1U,
+        16U, 16U, vertex, fragment, rgba, &dwords));
+    element.src_offset = 20U;
+    assert(!nexus_virgl_encode_triangles_tgsi_layout_rgba32(
+        stream, 768U, 2U, 3U, 3U, 28U, &element, 1U,
+        16U, 16U, vertex, fragment, rgba, &dwords));
+    element.src_offset = 0U;
+    element.src_format = 0xFFFFFFFFU;
+    assert(!nexus_virgl_encode_triangles_tgsi_layout_rgba32(
+        stream, 768U, 2U, 3U, 3U, 28U, &element, 1U,
+        16U, 16U, vertex, fragment, rgba, &dwords));
+    element.src_format = NEXUS_VIRGL_FORMAT_R32G32B32_FLOAT;
+    element.vertex_buffer_index = 1U;
+    assert(!nexus_virgl_encode_triangles_tgsi_layout_rgba32(
+        stream, 768U, 2U, 3U, 3U, 28U, &element, 1U,
+        16U, 16U, vertex, fragment, rgba, &dwords));
+    element.vertex_buffer_index = 0U;
+    element.instance_divisor = 1U;
+    assert(!nexus_virgl_encode_triangles_tgsi_layout_rgba32(
+        stream, 768U, 2U, 3U, 3U, 28U, &element, 1U,
+        16U, 16U, vertex, fragment, rgba, &dwords));
+    element.instance_divisor = 0U;
+    assert(!nexus_virgl_encode_triangles_tgsi_layout_rgba32(
+        stream, 768U, 2U, 3U, 3U, 28U, &element,
+        NEXUS_VIRGL_MAX_VERTEX_ELEMENTS + 1U,
+        16U, 16U, vertex, fragment, rgba, &dwords));
+    assert(!nexus_virgl_encode_triangles_tgsi_layout_rgba32(
+        stream, 32U, 2U, 3U, 3U, 28U, &element, 1U,
+        16U, 16U, vertex, fragment, rgba, &dwords));
+}
+
 static void test_indexed_triangle_stream_binds_and_clears_index_buffer(void) {
     uint32_t indexed[512U];
     uint32_t plain[512U];
@@ -444,6 +565,8 @@ int main(void) {
     test_triangle_stream_encodes_shader_pipeline_and_draw();
     test_batched_triangle_stream_uses_full_vertex_range();
     test_custom_tgsi_pipeline_is_bounded_and_encoded();
+    test_interleaved_vertex_layout_encodes_multiple_attributes();
+    test_interleaved_vertex_layout_rejects_invalid_attributes();
     test_indexed_triangle_stream_binds_and_clears_index_buffer();
     test_indexed_triangle_encoder_rejects_invalid_layouts();
     test_triangle_encoder_rejects_invalid_or_small_buffers();

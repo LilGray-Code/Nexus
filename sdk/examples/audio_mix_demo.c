@@ -51,28 +51,29 @@ void _start(void) {
         make_tone(tone_a, &phase_a, 440U, AUDIO_AMPLITUDE);
         make_tone(tone_b, &phase_b, 660U, AUDIO_AMPLITUDE / 2);
 
-        sources[0] = (struct nexus_app_audio_mix_stream){
-            .interleaved_s16_stereo = tone_a,
-            .frame_count = AUDIO_CHUNK_FRAMES,
-            .gain_left_q15 = NEXUS_APP_AUDIO_GAIN_Q15_ONE,
-            .gain_right_q15 = 20000U
-        };
-        sources[1] = (struct nexus_app_audio_mix_stream){
-            .interleaved_s16_stereo = tone_b,
-            .frame_count = AUDIO_CHUNK_FRAMES,
-            .gain_left_q15 = 16000U,
-            .gain_right_q15 = NEXUS_APP_AUDIO_GAIN_Q15_ONE
-        };
-
-        bool submitted = false;
-        while (!submitted) {
+        uint32_t queued_frames = 0U;
+        while (queued_frames < AUDIO_CHUNK_FRAMES) {
             if (escape_pressed()) nexus_app_exit(0U);
+            const uint32_t remaining = AUDIO_CHUNK_FRAMES - queued_frames;
+            sources[0] = (struct nexus_app_audio_mix_stream){
+                .interleaved_s16_stereo = &tone_a[(size_t)queued_frames * 2U],
+                .frame_count = remaining,
+                .gain_left_q15 = NEXUS_APP_AUDIO_GAIN_Q15_ONE,
+                .gain_right_q15 = 20000U
+            };
+            sources[1] = (struct nexus_app_audio_mix_stream){
+                .interleaved_s16_stereo = &tone_b[(size_t)queued_frames * 2U],
+                .frame_count = remaining,
+                .gain_left_q15 = 16000U,
+                .gain_right_q15 = NEXUS_APP_AUDIO_GAIN_Q15_ONE
+            };
+
             const int64_t result = nexus_app_audio_mix_write_48k_s16_stereo(
-                sources, 2U, AUDIO_CHUNK_FRAMES);
-            if (result == 0) {
-                submitted = true;
+                sources, 2U, remaining);
+            if (result > 0) {
+                queued_frames += (uint32_t)result;
             } else if (result == -NEXUS_APP_EAGAIN) {
-                /* Keep both generated source blocks unchanged while busy. */
+                /* Retry only the unaccepted tail; do not duplicate audio. */
                 (void)nexus_app_sleep_ticks(1U);
             } else if (result == -NEXUS_APP_ENODEV) {
                 static const char missing[] =
@@ -81,10 +82,11 @@ void _start(void) {
                 nexus_app_exit(3U);
             } else {
                 static const char failed[] =
-                    "Audio mixing or DMA submission failed.\n";
+                    "Audio mixing/stream queue failed.\n";
                 (void)nexus_app_write(1U, failed, sizeof(failed) - 1U);
                 nexus_app_exit(4U);
             }
         }
+        (void)nexus_app_sleep_ticks(1U);
     }
 }

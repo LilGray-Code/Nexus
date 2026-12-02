@@ -267,6 +267,12 @@ void interrupt_dispatch(const struct interrupt_frame *frame) {
                 syscall_frame_trace("return", mutable_frame);
                 return;
 
+            case NEXUS_SYS_GAME_PERF_QUERY:
+                mutable_frame->rax = (uint64_t)
+                    usermode_sys_game_perf_query(frame->rdi);
+                syscall_frame_trace("return", mutable_frame);
+                return;
+
             case NEXUS_SYS_GAMEPAD_POLL:
                 mutable_frame->rax = (uint64_t)
                     usermode_sys_gamepad_poll(frame->rdi);

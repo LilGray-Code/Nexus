@@ -1517,12 +1517,15 @@ bool virtio_gpu_3d_resource_upload(uint32_t resource_id,
     return true;
 }
 
-bool virtio_gpu_3d_draw_triangle_rgba32(
+bool virtio_gpu_3d_draw_triangles_rgba32(
     uint32_t render_target_resource_id, uint32_t vertex_resource_id,
-    const uint32_t rgba[4], uint64_t *completed_fence) {
+    uint32_t vertex_count, const uint32_t rgba[4],
+    uint64_t *completed_fence) {
     if (render_target_resource_id <= VIRTIO_GPU_RESOURCE_ID ||
         vertex_resource_id <= VIRTIO_GPU_RESOURCE_ID ||
         render_target_resource_id == vertex_resource_id || rgba == NULL ||
+        vertex_count < 3U || (vertex_count % 3U) != 0U ||
+        vertex_count > VIRTIO_GPU_READBACK_MAX_BYTES / 12U ||
         !active || !virgl_context_created ||
         !virgl_command_submission_ready) return false;
 
@@ -1541,6 +1544,7 @@ bool virtio_gpu_3d_draw_triangle_rgba32(
         &tracked_resources[target_slot].description;
     const struct nexus_virtio_gpu_3d_resource_desc *vertices =
         &tracked_resources[vertex_slot].description;
+    const uint32_t required_vertex_bytes = vertex_count * 12U;
     if (!tracked_resources[target_slot].attached ||
         !tracked_resources[vertex_slot].attached ||
         target->target != NEXUS_VIRGL_PIPE_TEXTURE_2D ||
@@ -1551,7 +1555,7 @@ bool virtio_gpu_3d_draw_triangle_rgba32(
         target->last_level != 0U || target->nr_samples != 0U ||
         vertices->target != NEXUS_VIRGL_PIPE_BUFFER ||
         (vertices->bind & NEXUS_VIRGL_PIPE_BIND_VERTEX_BUFFER) == 0U ||
-        vertices->width != NEXUS_VIRGL_TRIANGLE_VERTEX_BYTES ||
+        vertices->width != required_vertex_bytes ||
         vertices->height != 1U || vertices->depth != 1U ||
         vertices->array_size != 1U || vertices->last_level != 0U ||
         vertices->nr_samples != 0U) {
@@ -1561,9 +1565,9 @@ bool virtio_gpu_3d_draw_triangle_rgba32(
 
     uint32_t stream[512U];
     size_t stream_dwords = 0U;
-    const bool encoded = nexus_virgl_encode_triangle_rgba32(
+    const bool encoded = nexus_virgl_encode_triangles_rgba32(
         stream, sizeof(stream) / sizeof(stream[0]),
-        render_target_resource_id, vertex_resource_id,
+        render_target_resource_id, vertex_resource_id, vertex_count,
         target->width, target->height, rgba, &stream_dwords);
     if (!encoded) {
         gpu_resource_table_unlock();
@@ -1574,6 +1578,14 @@ bool virtio_gpu_3d_draw_triangle_rgba32(
         stream, stream_dwords * sizeof(stream[0]), completed_fence);
     gpu_resource_table_unlock();
     return drawn;
+}
+
+bool virtio_gpu_3d_draw_triangle_rgba32(
+    uint32_t render_target_resource_id, uint32_t vertex_resource_id,
+    const uint32_t rgba[4], uint64_t *completed_fence) {
+    return virtio_gpu_3d_draw_triangles_rgba32(
+        render_target_resource_id, vertex_resource_id, 3U,
+        rgba, completed_fence);
 }
 
 bool virtio_gpu_display_get_info(

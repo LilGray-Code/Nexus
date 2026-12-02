@@ -1,6 +1,8 @@
 #include "interrupts.h"
 #include "input.h"
 #include "usermode.h"
+#include "gaming_runtime.h"
+#include "process.h"
 #include "syscall.h"
 #include "scheduler.h"
 #include "gdt.h"
@@ -259,6 +261,12 @@ void interrupt_dispatch(const struct interrupt_frame *frame) {
                 syscall_frame_trace("return", mutable_frame);
                 return;
 
+            case NEXUS_SYS_FRAME_PRESENT:
+                mutable_frame->rax =
+                    (uint64_t)usermode_sys_frame_present();
+                syscall_frame_trace("return", mutable_frame);
+                return;
+
             case NEXUS_SYS_GAMEPAD_POLL:
                 mutable_frame->rax = (uint64_t)
                     usermode_sys_gamepad_poll(frame->rdi);
@@ -318,6 +326,9 @@ void interrupt_dispatch(const struct interrupt_frame *frame) {
         const uint8_t irq = (uint8_t)(frame->vector - 32);
         if (irq == 0) {
             timer_interrupt_tick();
+            if ((frame->code_segment & 3U) == 3U)
+                nexus_gaming_runtime_account_user_tick(
+                    process_current_pid());
             scheduler_timer_tick(timer_ticks());
         } else if (irq == 1) {
             input_keyboard_interrupt();

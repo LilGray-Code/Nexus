@@ -14,8 +14,9 @@ The assembly entry saves the Linux syscall register frame, switches from the use
 |---|---|
 | `read(0)` | Existing bounded Nexus file descriptors; no stdin/terminal input descriptor |
 | `write(1)` | stdout/stderr only; bounded 128-byte partial writes |
-| `openat(257)` | `AT_FDCWD`, root-level leaf names, `O_RDONLY`, mode zero |
+| `openat(257)` | `AT_FDCWD`, root-level leaf names, `O_RDONLY`, optional `O_CLOEXEC`, mode zero |
 | `close(3)` | Existing per-foreground-process read-only file descriptors |
+| `fcntl(72)` | `F_GETFD`, `F_SETFD`, read-only `F_GETFL`, `F_SETFL` no-op, `F_DUPFD`, and `F_DUPFD_CLOEXEC`; duplicates share a single VFS file offset |
 | `sched_yield(24)` | Yields to the existing cooperative Nexus scheduler |
 | `mmap(9)` | Bounded zero-filled `MAP_PRIVATE|MAP_ANONYMOUS` mappings and eager read-only-file `MAP_PRIVATE` snapshots; optional `MAP_NORESERVE`; file offsets must be page-aligned and requested bytes must fit within the file. File contents are copied into private pages before final protection is applied. No `MAP_SHARED`, fixed placement, demand paging, page cache, or mappings past EOF |
 | `mprotect(10)` | Protection changes for ranges wholly covered by tracked anonymous VM regions; W+X rejected; `PROT_NONE` removes the leaf user bit |

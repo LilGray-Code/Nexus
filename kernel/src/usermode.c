@@ -187,6 +187,35 @@ static const char test_invalid_path[] = "../NEXUS";
 static const size_t test_message_immediate_offset = 75U;
 static const size_t test_path_immediate_offset = 98U;
 
+/*
+ * Minimal Linux x86-64 ABI smoke program:
+ *   - unknown syscall must return -ENOSYS;
+ *   - write(1, "NEXUS LINUX ABI", 15) must return 15;
+ *   - exit(42) must return to the kernel process runner.
+ */
+static const uint8_t linux_syscall_test_program[] = {
+    0xB8, 0xE7, 0x03, 0x00, 0x00,
+    0x0F, 0x05,
+    0x48, 0x83, 0xF8, 0xDA,
+    0x75, 0x2A,
+    0xB8, 0x01, 0x00, 0x00, 0x00,
+    0xBF, 0x01, 0x00, 0x00, 0x00,
+    0x48, 0x8D, 0x35, 0x32, 0x00, 0x00, 0x00,
+    0xBA, 0x0F, 0x00, 0x00, 0x00,
+    0x0F, 0x05,
+    0x48, 0x83, 0xF8, 0x0F,
+    0x75, 0x0C,
+    0xB8, 0x3C, 0x00, 0x00, 0x00,
+    0xBF, 0x2A, 0x00, 0x00, 0x00,
+    0x0F, 0x05,
+    0xB8, 0x3C, 0x00, 0x00, 0x00,
+    0xBF, 0x63, 0x00, 0x00, 0x00,
+    0x0F, 0x05,
+    0xEB, 0xFE
+};
+static const char linux_syscall_test_message[] = "NEXUS LINUX ABI";
+static const size_t linux_syscall_test_message_offset = 80U;
+
 static bool build_test_elf(size_t *file_size) {
     if (file_size == NULL) return false;
 
@@ -269,6 +298,68 @@ static bool build_test_elf(size_t *file_size) {
     return true;
 }
 
+
+static bool build_linux_syscall_test_elf(size_t *file_size) {
+    if (file_size == NULL ||
+        sizeof(linux_syscall_test_program) >
+            linux_syscall_test_message_offset ||
+        sizeof(linux_syscall_test_message) - 1U >
+            TEST_ELF_FILE_CAPACITY - 0x1000U -
+                linux_syscall_test_message_offset)
+        return false;
+
+    for (size_t i = 0U; i < sizeof(usermode_test_elf); ++i)
+        usermode_test_elf[i] = 0U;
+
+    const size_t segment_file_offset = 0x1000U;
+    const size_t message_size = sizeof(linux_syscall_test_message) - 1U;
+    const size_t segment_file_size =
+        linux_syscall_test_message_offset + message_size;
+    const size_t total_size = segment_file_offset + segment_file_size;
+    if (total_size > sizeof(usermode_test_elf)) return false;
+
+    struct test_elf_header *header =
+        (struct test_elf_header *)(void *)usermode_test_elf;
+    header->ident[0] = 0x7FU;
+    header->ident[1] = 'E';
+    header->ident[2] = 'L';
+    header->ident[3] = 'F';
+    header->ident[4] = 2U;
+    header->ident[5] = 1U;
+    header->ident[6] = 1U;
+    header->type = 2U;
+    header->machine = 62U;
+    header->version = 1U;
+    header->entry = USER_CODE_VA;
+    header->program_header_offset = sizeof(*header);
+    header->header_size = sizeof(*header);
+    header->program_header_entry_size =
+        sizeof(struct test_elf_program_header);
+    header->program_header_count = 1U;
+
+    struct test_elf_program_header *program =
+        (struct test_elf_program_header *)(void *)(
+            usermode_test_elf + sizeof(*header));
+    program->type = 1U;
+    program->flags = 0x5U;
+    program->offset = segment_file_offset;
+    program->virtual_address = USER_CODE_VA;
+    program->file_size = segment_file_size;
+    program->memory_size = 4096U;
+    program->alignment = 4096U;
+
+    for (size_t i = 0U; i < sizeof(linux_syscall_test_program); ++i)
+        usermode_test_elf[segment_file_offset + i] =
+            linux_syscall_test_program[i];
+    for (size_t i = 0U; i < message_size; ++i)
+        usermode_test_elf[segment_file_offset +
+            linux_syscall_test_message_offset + i] =
+            (uint8_t)linux_syscall_test_message[i];
+
+    *file_size = total_size;
+    return true;
+}
+
 static void usermode_close_all_files(void) {
     for (size_t i = 0; i < USERMODE_FILE_SLOTS; ++i) {
         if (usermode_file_used[i]) vfs_close(&usermode_files[i]);
@@ -333,9 +424,8 @@ bool usermode_run_selftest(void) {
     if (!build_test_elf(&elf_file_size)) return false;
 
     uint32_t pid = 0U;
-    if (!process_spawn_elf("BOOTTEST", usermode_test_elf, elf_file_size, &pid)) {
+    if (!process_spawn_elf("BOOTTEST", usermode_test_elf, elf_file_size, &pid))
         return false;
-    }
 
     uint64_t exit_status = UINT64_MAX;
     const bool executed = process_run(pid, &exit_status);
@@ -348,9 +438,34 @@ bool usermode_run_selftest(void) {
     for (size_t i = 0U; i < output_length && output_matches; ++i) {
         if (captured_output[i] != test_message[i]) output_matches = false;
     }
-    const bool result_ok = executed && exit_status == USER_EXIT_STATUS &&
-                           usermode_write_rejected && output_matches;
-    return process_reap(pid) && result_ok;
+    const bool native_result_ok = executed &&
+        exit_status == USER_EXIT_STATUS && usermode_write_rejected &&
+        output_matches;
+    if (!process_reap(pid) || !native_result_ok) return false;
+
+    /* Older processors may still boot Nexus without enabling Linux SYSCALL. */
+    if (!nexus_linux_syscall_available()) return true;
+    if (!build_linux_syscall_test_elf(&elf_file_size) ||
+        !process_spawn_elf("LINUXABI", usermode_test_elf, elf_file_size, &pid))
+        return false;
+
+    exit_status = UINT64_MAX;
+    const bool linux_executed = process_run(pid, &exit_status);
+    char linux_output[sizeof(linux_syscall_test_message)] = {0};
+    output_truncated = false;
+    const size_t linux_output_length = usermode_console_output_copy(
+        linux_output, sizeof(linux_output), &output_truncated);
+    bool linux_output_matches =
+        linux_output_length == sizeof(linux_syscall_test_message) - 1U &&
+        !output_truncated;
+    for (size_t i = 0U; i < linux_output_length && linux_output_matches; ++i) {
+        if (linux_output[i] != linux_syscall_test_message[i])
+            linux_output_matches = false;
+    }
+    const bool linux_result_ok =
+        linux_executed && exit_status == USER_EXIT_STATUS &&
+        linux_output_matches;
+    return process_reap(pid) && linux_result_ok;
 }
 
 int64_t usermode_sys_write_count(uint64_t descriptor,

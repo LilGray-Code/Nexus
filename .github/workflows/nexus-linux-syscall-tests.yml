@@ -12,6 +12,17 @@ on:
       - "kernel/src/usermode*"
       - "kernel/src/process*"
       - "kernel/src/main.c"
+      - "kernel/src/timer.c"
+      - "kernel/src/timer.h"
+      - "kernel/src/gaming_runtime.c"
+      - "kernel/src/gaming_runtime.h"
+      - "kernel/src/gaming_perf.c"
+      - "kernel/src/gaming_perf.h"
+      - "kernel/src/game_library.c"
+      - "kernel/src/interrupts.c"
+      - "kernel/src/desktop.c"
+      - "userland/include/nexus/syscall.h"
+      - "kernel/tests/gaming_runtime_test.c"
       - "kernel/Makefile"
       - "kernel/tests/linux_syscall_test.c"
       - "kernel/tests/linux_vm_test.c"
@@ -28,6 +39,17 @@ on:
       - "kernel/src/usermode*"
       - "kernel/src/process*"
       - "kernel/src/main.c"
+      - "kernel/src/timer.c"
+      - "kernel/src/timer.h"
+      - "kernel/src/gaming_runtime.c"
+      - "kernel/src/gaming_runtime.h"
+      - "kernel/src/gaming_perf.c"
+      - "kernel/src/gaming_perf.h"
+      - "kernel/src/game_library.c"
+      - "kernel/src/interrupts.c"
+      - "kernel/src/desktop.c"
+      - "userland/include/nexus/syscall.h"
+      - "kernel/tests/gaming_runtime_test.c"
       - "kernel/Makefile"
       - "kernel/tests/linux_syscall_test.c"
       - "kernel/tests/linux_vm_test.c"
@@ -62,6 +84,15 @@ jobs:
             kernel/tests/linux_vm_test.c \
             -o /tmp/nexus-linux-vm-test
           /tmp/nexus-linux-vm-test
+
+      - name: Test live per-game process and frame telemetry
+        run: |
+          set -euo pipefail
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/gaming_runtime.c \
+            kernel/src/gaming_perf.c kernel/tests/gaming_runtime_test.c \
+            -o /tmp/nexus-gaming-runtime-test
+          /tmp/nexus-gaming-runtime-test
 
       - name: Build the full freestanding custom kernel and SYSCALL entry
         run: |

@@ -860,7 +860,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          qemu-system-x86_64 -machine q35 -device virtio-vga-gl,help >/dev/null
+          # Do not probe virtio-vga-gl with ",help" before EGL/GTK is
+          # initialized: QEMU's Virgl module may resolve frontend symbols
+          # only during the normal GTK/GL launch below.
           qemu-system-x86_64 -display help | grep -q gtk
           cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/nexus-virgl-vars.fd
           set +e

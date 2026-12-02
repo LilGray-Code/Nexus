@@ -46,6 +46,12 @@ struct nexus_wifi_network {
 struct nexus_wifi_driver_ops {
     bool (*start)(void *context);
     bool (*scan)(void *context);
+    /*
+     * connect is called synchronously. passphrase is NULL for an open network
+     * and otherwise remains valid only for the duration of this callback.
+     * A driver must derive the PMK or make a bounded secure copy before return;
+     * it must never retain the caller's pointer.
+     */
     bool (*connect)(void *context, const struct nexus_wifi_network *network,
                     const char *passphrase);
     void (*disconnect)(void *context);

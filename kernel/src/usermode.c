@@ -820,7 +820,7 @@ int64_t usermode_sys_fstat(uint64_t descriptor, uint64_t user_stat) {
 
     struct linux_x86_64_stat value;
     if (!usermode_linux_fill_stat(&usermode_files[description_slot],
-                                  (uint64_t)slot + 1U, &value))
+                                  (uint64_t)description_slot + 1U, &value))
         return -NEXUS_EIO;
     return paging_copy_to_user(user_stat, &value, sizeof(value))
         ? 0 : -NEXUS_EFAULT;

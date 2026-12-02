@@ -422,8 +422,8 @@ bool nexus_virgl_encode_indexed_triangles_rgba32(
     uint32_t target_resource_id, uint32_t vertex_resource_id,
     uint32_t index_resource_id, uint32_t index_count,
     uint32_t index_size, uint32_t index_offset,
-    uint32_t width, uint32_t height, const uint32_t rgba[4],
-    size_t *stream_dwords) {
+    uint32_t maximum_index, uint32_t width, uint32_t height,
+    const uint32_t rgba[4], size_t *stream_dwords) {
     if (stream == NULL || stream_dwords == NULL || rgba == NULL ||
         target_resource_id == 0U || vertex_resource_id == 0U ||
         index_resource_id == 0U ||
@@ -478,6 +478,10 @@ bool nexus_virgl_encode_indexed_triangles_rgba32(
 
     /* Mark DRAW_VBO indexed and copy its exact 12-dword payload. */
     base_stream[draw_offset + 4U] = 1U;
+    /* Gallium DRAW_VBO.MAX_INDEX is the maximum referenced vertex index,
+     * not the number of indices minus one.
+     */
+    base_stream[draw_offset + 11U] = maximum_index;
     for (size_t i = draw_offset; i < cleanup_offset; ++i)
         stream[output++] = base_stream[i];
 

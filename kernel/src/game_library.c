@@ -1,6 +1,7 @@
 #include "game_library.h"
 
 #include "process.h"
+#include "gaming_runtime.h"
 #include "sha256.h"
 #include "timer.h"
 #include "vfs.h"
@@ -485,10 +486,13 @@ bool nexus_game_library_launch(
         return false;
     }
 
+    const bool telemetry_armed =
+        nexus_gaming_runtime_arm(game_id, 16666667ULL);
     struct nexus_process_result result;
     enum nexus_process_error process_error = NEXUS_PROCESS_ERROR_NONE;
     if (!process_execute_root_file(
             entry->executable_path, &result, &process_error)) {
+        if (telemetry_armed) nexus_gaming_runtime_cancel();
         last_error = NEXUS_GAME_LIBRARY_ERROR_EXECUTION;
         return false;
     }

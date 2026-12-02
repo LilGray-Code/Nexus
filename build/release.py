@@ -113,6 +113,33 @@ REQUIRED_KERNEL_SYMBOLS = {
     "nexus_firmware_init",
     "acpi_init",
     "nxfs_mount",
+    # Input and xHCI lifecycle must be present in the linked release ELF.
+    "xhci_init",
+    "xhci_poll",
+    "xhci_resume",
+    "xhci_bluetooth_read_l2cap",
+    "xhci_bluetooth_send_l2cap",
+    "xhci_bluetooth_read_advertisement",
+    "xhci_bluetooth_connect_le",
+    "xhci_bluetooth_start_scan",
+    "xhci_bluetooth_get_status",
+    "xhci_bluetooth_get_pairing_request",
+    "xhci_bluetooth_confirm_pairing",
+    "xhci_bluetooth_start_classic_inquiry",
+    "xhci_bluetooth_connect_classic",
+    # Hub, generic multi-report HID, BLE HOGP, Classic HIDP and EHCI
+    # protocol/controller components must survive the final kernel link.
+    "nexus_usb_hub_parse_descriptor",
+    "nexus_usb3_hub_parse_descriptor",
+    "nexus_usb_path_child",
+    "usb_hid_generic_parse_descriptor_multi",
+    "usb_hid_generic_decode_mouse_multi",
+    "nexus_bt_hogp_client_start",
+    "nexus_bt_hogp_client_decode_notification",
+    "nexus_bt_classic_hid_start",
+    "nexus_bt_classic_hid_handle_l2cap",
+    "ehci_controller_init_all",
+    "ehci_controller_control_transfer",
 }
 
 

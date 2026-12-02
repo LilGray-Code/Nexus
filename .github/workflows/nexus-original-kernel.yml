@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - nexus-original-kernel-roadmap
+      - nexus-linux-syscall-compat-20261202
     paths:
       - "kernel/**"
       - "boot/**"
@@ -327,6 +328,14 @@ jobs:
             kernel/tests/usb_hid_generic_test.c \
             -o /tmp/nexus-usb-hid-generic-test
           /tmp/nexus-usb-hid-generic-test
+
+      - name: Test initial Linux x86-64 syscall ABI dispatch
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/linux_syscall.c \
+            kernel/tests/linux_syscall_test.c \
+            -o /tmp/nexus-linux-syscall-test
+          /tmp/nexus-linux-syscall-test
 
       - name: Test per-controller gamepad snapshot coalescing and disconnect ordering
         run: |

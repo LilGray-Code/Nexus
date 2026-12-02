@@ -47,7 +47,7 @@ a completion fence. The render target can then be read back separately for
 pixel verification.
 
 This is a first reusable primitive, not a full rendering engine: it currently
-supports one tightly packed float3 triangle and one fragment color constant,
+supports non-indexed triangle lists with tightly packed float3 vertices and one fragment color constant,
 not indexed or instanced drawing, general vertex layouts, arbitrary shaders,
 textures, depth/stencil, blending modes, pipeline caching, or a userspace
 graphics API. The desktop continues to render through its CPU rasterizer.

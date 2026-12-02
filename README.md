@@ -223,6 +223,13 @@ framebuffer desktop; it is not a Linux, Debian, or FreeBSD distribution.
   chipset driver or radio firmware is registered, so physical scanning,
   authentication, association, DHCP over Wi-Fi and wireless internet are still
   unavailable until a real driver is integrated and hardware-validated.
+  A bounded 802.11 station layer now builds Open System authentication and
+  open/WPA2 association frames, validates AP responses and association IDs,
+  wraps/unwraps unprotected EAPOL data frames, and keeps WPA2 links in an
+  ASSOCIATED state until the external four-way handshake reports completion.
+  Japan channel 14 association requests advertise only legacy 802.11b rates.
+  Strict host tests cover these frame/state transitions. This protocol layer
+  is not yet bound to a WLAN chipset transport.
   WPA2-Personal PMK/PTK derivation, EAPOL-Key MIC verification, AES-128-CCM,
   RFC 3394 key unwrap, EAPOL-Key/GTK parsing, and a bounded supplicant M1-M4
   handshake engine have known-answer or integration tests. The engine

@@ -61,6 +61,7 @@ struct nexus_virtio_gpu_3d_info {
     bool virgl_feature_negotiated;
     bool context_created;
     bool command_submission_ready;
+    bool render_readback_verified;
     uint32_t capset_id;
     uint32_t capset_max_version;
     uint32_t capset_max_size;
@@ -111,6 +112,22 @@ bool virtio_gpu_3d_resource_destroy(uint32_t resource_id);
 bool virtio_gpu_3d_clear_rgba32(uint32_t resource_id,
                                const uint32_t rgba[4],
                                uint64_t *completed_fence);
+
+/* A successful call copied host-rendered pixels into canonical RGBA8 order. */
+struct nexus_virtio_gpu_3d_readback_result {
+    uint32_t width;
+    uint32_t height;
+    uint32_t row_stride_bytes;
+    uint32_t pixels_read;
+};
+/*
+ * Read a single-sample B8G8R8A8_UNORM 2D resource back from the host.
+ * The transfer is bounded to 4 MiB and uses guest-backed DMA memory.
+ * Success verifies rendered pixel data, not physical-GPU execution.
+ */
+bool virtio_gpu_3d_readback_rgba8(
+    uint32_t resource_id, uint8_t *rgba_pixels, size_t pixel_capacity,
+    struct nexus_virtio_gpu_3d_readback_result *result);
 /* Submit a 4-byte-aligned Virgl command stream. Returns only after its fence
  * has been acknowledged; this call is synchronous and serialized.
  */

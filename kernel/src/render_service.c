@@ -29,6 +29,11 @@ struct render_resource_record {
 static struct render_resource_record
     render_resources[NEXUS_RENDER_SERVICE_RESOURCE_SLOTS];
 
+#ifdef NEXUS_RENDER_SERVICE_HOST_TEST
+/* Host tests model the single-threaded service table without privileged IRQ ops. */
+static uint64_t render_disable_interrupts(void) { return 0U; }
+static void render_restore_interrupts(uint64_t flags) { (void)flags; }
+#else
 /*
  * The resource table is shared by CPUs. Disable local IRQs before taking
  * this ticket lock so an interrupt cannot recursively deadlock its owner.
@@ -37,11 +42,6 @@ static struct render_resource_record
 static volatile uint32_t render_lock_next_ticket;
 static volatile uint32_t render_lock_serving_ticket;
 
-#ifdef NEXUS_RENDER_SERVICE_HOST_TEST
-/* Host tests model the single-threaded service table without privileged IRQ ops. */
-static uint64_t render_disable_interrupts(void) { return 0U; }
-static void render_restore_interrupts(uint64_t flags) { (void)flags; }
-#else
 static uint64_t render_disable_interrupts(void) {
     uint64_t flags = 0U;
     __asm__ volatile ("pushfq; popq %0; cli"

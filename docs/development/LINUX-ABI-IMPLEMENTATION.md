@@ -23,6 +23,9 @@ The assembly entry saves the Linux syscall register frame, switches from the use
 | `brk(12)` | Per-process page-backed heap break with a bounded growth limit |
 | `arch_prctl(158)` | `ARCH_SET_FS/GET_FS` and `ARCH_SET_GS/GET_GS` for one foreground user thread; base addresses are restricted to the lower user range |
 | `getrandom(318)` | Hardware-RNG-backed output when RDRAND is available; returns at most 256 bytes per call, wipes its staging buffer, and returns `EAGAIN` if the source is unavailable or fails |
+| `fstat(5)` | Describes an existing read-only VFS regular-file descriptor using the x86-64 Linux stat layout |
+| `lseek(8)` | Repositions an existing read-only descriptor within its file extent for `SEEK_SET`, `SEEK_CUR`, and `SEEK_END`; seeking beyond EOF is rejected |
+| `nanosleep(35)` | Timer-scheduler sleep with 100 Hz granularity, rounded up to the next timer tick; no signal interruption or remaining-time reporting yet |
 | `getpid(39)` | Returns the currently running Nexus process ID |
 | `uname(63)` | Returns the initial Nexus x86-64 identity structure |
 | `clock_gettime(228)` | `CLOCK_MONOTONIC` using the current 100 Hz timer; wall-clock time is not provided |

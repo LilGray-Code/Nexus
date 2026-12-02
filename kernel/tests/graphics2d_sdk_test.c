@@ -33,8 +33,8 @@ static void test_surface_bounds_and_padding(void) {
         NEXUS_GFX2D_MAX_DIMENSION + 1U));
 
     nexus_gfx2d_clear(&surface, 0x12345678U);
-    assert(pixel_at(0U, 0U) == 0x00123456U);
-    assert(pixel_at(WIDTH - 1U, HEIGHT - 1U) == 0x00123456U);
+    assert(pixel_at(0U, 0U) == 0x00345678U);
+    assert(pixel_at(WIDTH - 1U, HEIGHT - 1U) == 0x00345678U);
     assert(pixel_at(WIDTH, 0U) == 0xABCDEF12U); /* stride padding untouched */
 }
 

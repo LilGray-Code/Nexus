@@ -3,6 +3,7 @@
 #include <assert.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 static uint64_t fake_ticks;
 static uint8_t queued_frame[NET_MAX_FRAME];

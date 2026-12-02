@@ -17,6 +17,11 @@ The assembly entry saves the Linux syscall register frame, switches from the use
 | `openat(257)` | `AT_FDCWD`, root-level leaf names, `O_RDONLY`, mode zero |
 | `close(3)` | Existing per-foreground-process read-only file descriptors |
 | `sched_yield(24)` | Yields to the existing cooperative Nexus scheduler |
+| `mmap(9)` | Bounded, zero-filled `MAP_PRIVATE|MAP_ANONYMOUS` mappings; optional `MAP_NORESERVE`; user-range hints, no file-backed mappings or fixed placement |
+| `mprotect(10)` | Protection changes for ranges wholly covered by tracked anonymous VM regions; W+X rejected; `PROT_NONE` removes the leaf user bit |
+| `munmap(11)` | Full or partial unmap within the managed anonymous mapping aperture; holes succeed |
+| `brk(12)` | Per-process page-backed heap break with a bounded growth limit |
+| `arch_prctl(158)` | `ARCH_SET_FS/GET_FS` and `ARCH_SET_GS/GET_GS` for one foreground user thread; base addresses are restricted to the lower user range |
 | `getpid(39)` | Returns the currently running Nexus process ID |
 | `uname(63)` | Returns the initial Nexus x86-64 identity structure |
 | `clock_gettime(228)` | `CLOCK_MONOTONIC` using the current 100 Hz timer; wall-clock time is not provided |
@@ -34,9 +39,9 @@ The boot-time ring-3 smoke program invokes the actual x86-64 `syscall` instructi
 
 This does **not** run the Steam client, glibc, musl, a general Linux binary, Wine, or Proton. Important missing work includes:
 
-- `mmap`, `munmap`, `mprotect`, `brk`, demand paging, and complete VMA management;
+- file-backed/shared mappings, fixed mappings, demand paging, copy-on-write, guard pages, general VMA merging/splitting semantics, and complete per-process virtual-memory management beyond the managed anonymous aperture;
 - the full dynamically linked ELF loader, dependency resolution, symbol lookup, relocations, TLS, constructors, RELRO, and shared-library ABI;
-- Linux thread/process operations such as `clone`, futexes, signals, thread-local setup, robust lists, and independent per-process file descriptor tables;
+- Linux thread/process operations such as `clone`, futexes, signals, robust lists, and independent per-process file descriptor tables. The current `arch_prctl` FS/GS support is only the single-thread TLS base primitive; it does not provide Linux thread creation or scheduling;
 - complete file semantics, directories, metadata/stat, pipes, sockets, poll/epoll, device files, `/proc`, `/sys`, and `/dev`;
 - the remaining Linux syscall surface required by the chosen C runtime and Steam Runtime;
 - OpenGL/Vulkan userspace APIs, complete GPU command/VM management, modern audio mixing/HDA, and the windowing/display contract required by Proton games.

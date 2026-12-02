@@ -605,21 +605,28 @@ struct linux_x86_64_stat {
 _Static_assert(sizeof(struct linux_x86_64_stat) == 144U,
                "Linux x86-64 struct stat ABI must be 144 bytes");
 
-int64_t usermode_sys_fstat(uint64_t descriptor, uint64_t user_stat) {
-    if (descriptor < USERMODE_FD_BASE ||
-        descriptor >= USERMODE_FD_BASE + USERMODE_FILE_SLOTS)
-        return -NEXUS_EBADF;
-    const size_t slot = (size_t)(descriptor - USERMODE_FD_BASE);
-    if (!usermode_file_used[slot]) return -NEXUS_EBADF;
+static bool usermode_linux_copy_leaf_path(uint64_t user_path,
+                                          char path[NEXUS_VFS_NAME_MAX]) {
+    if (!paging_copy_from_user(path, user_path, NEXUS_VFS_NAME_MAX))
+        return false;
+    size_t length = 0U;
+    while (length < NEXUS_VFS_NAME_MAX && path[length] != '\0') {
+        if (path[length] == '/' || path[length] == '\\') return false;
+        ++length;
+    }
+    return length != 0U && length < NEXUS_VFS_NAME_MAX &&
+           path[0] != '.';
+}
 
+static bool usermode_linux_fill_stat(const struct nexus_vfs_file *file,
+                                     uint64_t inode,
+                                     struct linux_x86_64_stat *value) {
+    if (file == NULL || value == NULL) return false;
     uint32_t size = 0U;
-    if (!vfs_file_size(&usermode_files[slot], &size))
-        return -NEXUS_EIO;
-
-    /* All currently exposed VFS handles are regular, read-only files. */
-    const struct linux_x86_64_stat value = {
+    if (!vfs_file_size(file, &size)) return false;
+    *value = (struct linux_x86_64_stat){
         .device = 1U,
-        .inode = (uint64_t)slot + 1U,
+        .inode = inode == 0U ? 1U : inode,
         .link_count = 1U,
         .mode = 0100444U, /* S_IFREG | 0444 */
         .user_id = 0U,
@@ -629,6 +636,72 @@ int64_t usermode_sys_fstat(uint64_t descriptor, uint64_t user_stat) {
         .block_size = 4096,
         .blocks = ((int64_t)size + 511LL) / 512LL
     };
+    return true;
+}
+
+int64_t usermode_sys_fstat(uint64_t descriptor, uint64_t user_stat) {
+    if (descriptor < USERMODE_FD_BASE ||
+        descriptor >= USERMODE_FD_BASE + USERMODE_FILE_SLOTS)
+        return -NEXUS_EBADF;
+    const size_t slot = (size_t)(descriptor - USERMODE_FD_BASE);
+    if (!usermode_file_used[slot]) return -NEXUS_EBADF;
+
+    struct linux_x86_64_stat value;
+    if (!usermode_linux_fill_stat(&usermode_files[slot],
+                                  (uint64_t)slot + 1U, &value))
+        return -NEXUS_EIO;
+    return paging_copy_to_user(user_stat, &value, sizeof(value))
+        ? 0 : -NEXUS_EFAULT;
+}
+
+int64_t usermode_sys_getcwd(uint64_t user_buffer, uint64_t buffer_size) {
+    char path[NEXUS_VFS_NAME_MAX];
+    if (buffer_size == 0U || buffer_size > SIZE_MAX)
+        return -NEXUS_EINVAL;
+    if (!vfs_current_path(path, sizeof(path))) return -NEXUS_EIO;
+    size_t length = 0U;
+    while (length < sizeof(path) && path[length] != '\0') ++length;
+    if (length == sizeof(path)) return -NEXUS_EIO;
+    if (buffer_size <= length) return -NEXUS_ERANGE;
+    return paging_copy_to_user(user_buffer, path, length + 1U)
+        ? (int64_t)user_buffer : -NEXUS_EFAULT;
+}
+
+int64_t usermode_sys_access(uint64_t user_path, uint64_t mode) {
+    if ((mode & ~7ULL) != 0U) return -NEXUS_EINVAL;
+    /* VFS handles are read-only: existence and read checks are supportable. */
+    if ((mode & (2ULL | 1ULL)) != 0U) return -NEXUS_EACCES;
+    char path[NEXUS_VFS_NAME_MAX];
+    if (!usermode_linux_copy_leaf_path(user_path, path))
+        return -NEXUS_EFAULT;
+    struct nexus_vfs_file file;
+    if (!vfs_open_readonly(path, &file)) return -NEXUS_ENOENT;
+    vfs_close(&file);
+    return 0;
+}
+
+int64_t usermode_sys_newfstatat(uint64_t directory_fd,
+                                uint64_t user_path,
+                                uint64_t user_stat,
+                                uint64_t flags) {
+    if ((int64_t)directory_fd != -100LL || flags != 0U)
+        return -NEXUS_EINVAL;
+    char path[NEXUS_VFS_NAME_MAX];
+    if (!usermode_linux_copy_leaf_path(user_path, path))
+        return -NEXUS_EFAULT;
+    struct nexus_vfs_file file;
+    if (!vfs_open_readonly(path, &file)) return -NEXUS_ENOENT;
+
+    /* A deterministic name hash gives stat(path) a stable synthetic inode. */
+    uint64_t inode = 1469598103934665603ULL;
+    for (size_t i = 0U; path[i] != '\0'; ++i) {
+        inode ^= (uint8_t)path[i];
+        inode *= 1099511628211ULL;
+    }
+    struct linux_x86_64_stat value;
+    const bool valid = usermode_linux_fill_stat(&file, inode, &value);
+    vfs_close(&file);
+    if (!valid) return -NEXUS_EIO;
     return paging_copy_to_user(user_stat, &value, sizeof(value))
         ? 0 : -NEXUS_EFAULT;
 }

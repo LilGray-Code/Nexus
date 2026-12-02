@@ -41,6 +41,7 @@
 #define NEXUS_VIRGL_OBJECT_VERTEX_ELEMENTS 5U
 #define NEXUS_VIRGL_OBJECT_SURFACE 8U
 #define NEXUS_VIRGL_TRIANGLE_VERTEX_BYTES 36U
+#define NEXUS_VIRGL_MAX_SHADER_TEXT_BYTES 4096U
 
 /*
  * Encode a bounded color-clear stream for one 2D render-target surface.
@@ -64,6 +65,19 @@ bool nexus_virgl_convert_bgra8_to_rgba8(
  * The target resource must be a 2D B8G8R8A8 render target and the vertex
  * resource a PIPE_BUFFER containing three tightly-packed float3 positions.
  */
+/*
+ * Encode a triangle-list pipeline using caller-supplied Virgl TGSI text.
+ * The fragment constant buffer is four IEEE-754 binary32 RGBA bit patterns.
+ * Only one tightly-packed float3 vertex element is bound; custom shaders must
+ * use that input layout and the caller-provided constant at CONST[0] if needed.
+ * Each shader string is bounded to NEXUS_VIRGL_MAX_SHADER_TEXT_BYTES.
+ */
+bool nexus_virgl_encode_triangles_tgsi_rgba32(
+    uint32_t *stream, size_t stream_capacity_dwords,
+    uint32_t target_resource_id, uint32_t vertex_resource_id,
+    uint32_t vertex_count, uint32_t width, uint32_t height,
+    const char *vertex_shader_tgsi, const char *fragment_shader_tgsi,
+    const uint32_t fragment_rgba[4], size_t *stream_dwords);
 bool nexus_virgl_encode_triangles_rgba32(
     uint32_t *stream, size_t stream_capacity_dwords,
     uint32_t target_resource_id, uint32_t vertex_resource_id,

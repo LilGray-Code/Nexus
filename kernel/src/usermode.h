@@ -20,6 +20,15 @@ size_t usermode_console_output_copy(char *destination, size_t capacity,
                                     bool *truncated);
 int64_t usermode_sys_open(uint64_t user_path);
 int64_t usermode_sys_open_flags(uint64_t user_path, bool close_on_exec);
+int64_t usermode_sys_dup(uint64_t old_descriptor);
+int64_t usermode_sys_dup2(uint64_t old_descriptor, uint64_t new_descriptor,
+                          bool close_on_exec, bool same_is_success);
+int64_t usermode_sys_readv(uint64_t descriptor, uint64_t user_iov,
+                           uint64_t iov_count);
+int64_t usermode_sys_pread64(uint64_t descriptor, uint64_t user_buffer,
+                             uint64_t length, uint64_t offset);
+int64_t usermode_sys_writev(uint64_t descriptor, uint64_t user_iov,
+                            uint64_t iov_count);
 int64_t usermode_sys_read(uint64_t descriptor, uint64_t user_buffer,
                           uint64_t length);
 int64_t usermode_sys_mmap_file(uint64_t descriptor, uint64_t file_offset,

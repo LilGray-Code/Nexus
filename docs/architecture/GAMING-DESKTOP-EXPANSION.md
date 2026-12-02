@@ -105,10 +105,18 @@ operations or dynamic allocations and is host-tested for clipping, gain,
 mixing, bounds, and empty-input silence.
 
 The mixer is linked into the kernel and is exposed through an AC'97 mixed-submit
-entry point that combines the caller's stream block before one DMA submission.
-The device still accepts one submitted DMA block at a time; live per-application
-stream queues, scheduling, device hot-switching, resampling, capture, and
-Bluetooth/USB audio routing are not implemented.
+entry point. A kernel audio service now maintains up to eight independent
+owner-tagged streams, each with a 4096-frame ring buffer, left/right gain,
+pause/resume, nonblocking writes, and status queries. Its main-loop pump builds
+a 1024-frame mix and advances source queues only after AC'97 accepts that DMA
+block; a busy device leaves queued frames intact. The queue API and ring-wrap,
+partial-write, pause, gain, and backpressure behavior have host regression tests.
+
+The hardware transport is still AC'97-only and submits one DMA block at a time.
+The stream manager is a kernel-side interface, not yet a user-mode audio syscall
+or a full audio server. Resampling, capture, device hot-switching, USB Audio
+Class, Bluetooth audio codecs/transports, and low-latency synchronization across
+multiple output devices remain unimplemented.
 
 ### Frame pacing and performance-report core
 
@@ -127,7 +135,7 @@ This is a tested reporting foundation, not yet a live Game Bar or Task Manager o
 | 2D graphics | CPU-side raster/framebuffer and current VirtIO 2D scanout path |
 | Virgl 3D primitive | Vertex-buffer upload, validated 16/32-bit index buffers, and bounded triangle-list draw; not a general rendering engine |
 | Virgl draw test | 16×16 clear plus repeated non-indexed/indexed triangles and interior/exterior pixel readback; no physical-GPU execution proof |
-| Audio | AC'97 single-block PCM output plus bounded eight-input software mixer core; no live per-app stream service yet |
+| Audio | AC'97 PCM output, eight owner-tagged kernel stream queues, per-stream gain/pause and bounded software mixing; no user-mode audio server or USB/Bluetooth audio yet |
 | Game profiles | Persistent, checksummed NXFS library with explicit compatibility states |
 | Frame performance math | Implemented and host-tested; not connected to live per-game samples yet |
 | OpenGL / Vulkan | Not implemented as general userspace graphics APIs |

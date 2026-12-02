@@ -184,8 +184,6 @@ bool nexus_gaming_runtime_get_live_report(
     snapshot.finished = true;
     snapshot.crashed = false;
     snapshot.cpu_busy_total_ns = active_runtime.cpu_busy_ns;
-    if (active_runtime.present_events != 0U)
-        snapshot.measured_sources |= NEXUS_GAMING_PERF_SAMPLE_FRAME;
     if (active_runtime.cpu_busy_ns != 0U)
         snapshot.measured_sources |= NEXUS_GAMING_PERF_SAMPLE_CPU;
 

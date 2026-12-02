@@ -2,6 +2,7 @@
 #define NEXUS_VIRTIO_GPU_H
 
 #include "graphics.h"
+#include "virgl_protocol.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -129,6 +130,20 @@ bool virtio_gpu_3d_draw_indexed_triangles_rgba32(
     uint32_t render_target_resource_id, uint32_t vertex_resource_id,
     uint32_t index_resource_id, const uint32_t rgba[4],
     uint64_t *completed_fence);
+/*
+ * Draw a non-indexed triangle list using a caller-supplied interleaved vertex
+ * layout and bounded TGSI vertex/fragment shader strings. Every attribute must
+ * use buffer slot 0, no instancing, and one of the supported R32 float formats.
+ * The tracked vertex buffer must contain at least vertex_count * stride bytes.
+ */
+bool virtio_gpu_3d_draw_mesh_tgsi_rgba32(
+    uint32_t render_target_resource_id, uint32_t vertex_resource_id,
+    uint32_t vertex_count, uint32_t vertex_stride,
+    const struct nexus_virgl_vertex_element *elements,
+    uint32_t element_count,
+    const char *vertex_shader_tgsi, const char *fragment_shader_tgsi,
+    const uint32_t fragment_rgba[4], uint64_t *completed_fence);
+
 /*
  * Draw one triangle from a tracked 36-byte PIPE_BUFFER containing three
  * tightly packed float3 clip-space vertices. rgba contains binary32 R,G,B,A

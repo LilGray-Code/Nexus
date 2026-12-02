@@ -614,8 +614,10 @@ static bool usermode_linux_copy_leaf_path(uint64_t user_path,
         if (path[length] == '/' || path[length] == '\\') return false;
         ++length;
     }
-    return length != 0U && length < NEXUS_VFS_NAME_MAX &&
-           path[0] != '.';
+    if (length == 0U || length >= NEXUS_VFS_NAME_MAX) return false;
+    if (length == 1U && path[0] == '.') return false;
+    if (length == 2U && path[0] == '.' && path[1] == '.') return false;
+    return true;
 }
 
 static bool usermode_linux_fill_stat(const struct nexus_vfs_file *file,
@@ -656,7 +658,7 @@ int64_t usermode_sys_fstat(uint64_t descriptor, uint64_t user_stat) {
 
 int64_t usermode_sys_getcwd(uint64_t user_buffer, uint64_t buffer_size) {
     char path[NEXUS_VFS_NAME_MAX];
-    if (buffer_size == 0U || buffer_size > SIZE_MAX)
+    if (buffer_size == 0U)
         return -NEXUS_EINVAL;
     if (!vfs_current_path(path, sizeof(path))) return -NEXUS_EIO;
     size_t length = 0U;

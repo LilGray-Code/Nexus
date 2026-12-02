@@ -64,6 +64,9 @@ bool nexus_linux_syscall_init(void);
 bool nexus_linux_syscall_available(void);
 uint64_t nexus_linux_syscall_get_kernel_stack(void);
 bool nexus_linux_syscall_set_kernel_stack(uint64_t stack_top);
+/* Isolate user FS/GS base state around each foreground ring-3 process. */
+void nexus_linux_user_context_begin(void);
+void nexus_linux_user_context_end(void);
 
 /* Host-testable dispatch body used by the SYSCALL fast-entry assembly. */
 int64_t nexus_linux_syscall_dispatch(

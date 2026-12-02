@@ -33,7 +33,7 @@ The `inspect` target also reports ELF headers/program headers and a short disass
 Override the toolchain prefix when needed:
 
 ```sh
-make -C sdk CROSS_COMPILE=x86_64-linux-gnu-
+make -C sdk CROSS_COMPILE=x86_64-elf-
 ```
 
 The example uses a 128×96 software-rendered frame, submits it through the native display syscall, reads live keyboard/mouse events, and sleeps one 100-Hz timer tick between frames. On the existing VirtIO-GPU path, frame updates are transferred and flushed through the VirtIO 2D display queue. Other displays use the active firmware framebuffer.

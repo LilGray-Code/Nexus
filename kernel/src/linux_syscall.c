@@ -296,9 +296,59 @@ int64_t nexus_linux_syscall_dispatch(
         return -NEXUS_LINUX_EFAULT;
 
     switch ((uint32_t)frame->rax) {
-        case NEXUS_LINUX_SYS_MMAP:
-            return nexus_linux_vm_mmap(frame->rdi, frame->rsi, frame->rdx,
-                                       frame->r10, frame->r8, frame->r9);
+        case NEXUS_LINUX_SYS_MMAP: {
+            const uint64_t protection = frame->rdx;
+            const uint64_t flags = frame->r10;
+            const uint64_t known_protection = 0x7U;
+            const uint64_t known_mmap_flags =
+                NEXUS_LINUX_MAP_PRIVATE | NEXUS_LINUX_MAP_ANONYMOUS |
+                NEXUS_LINUX_MAP_NORESERVE;
+            if ((protection & ~known_protection) != 0U ||
+                (protection & 0x6U) == 0x6U ||
+                (flags & ~known_mmap_flags) != 0U)
+                return -NEXUS_LINUX_EINVAL;
+
+            /* Anonymous mappings keep the strict fd=-1, offset=0 contract. */
+            if ((flags & NEXUS_LINUX_MAP_ANONYMOUS) != 0U)
+                return nexus_linux_vm_mmap(
+                    frame->rdi, frame->rsi, protection, flags,
+                    frame->r8, frame->r9);
+
+            /*
+             * File-backed MAP_PRIVATE is an eager private snapshot. We first
+             * allocate zeroed RW pages, copy exactly the requested bytes from
+             * a read-only VFS descriptor without changing its file offset,
+             * then apply final W^X protection. No shared page cache, mmap
+             * beyond EOF, fixed mappings, or demand paging is implied.
+             */
+            if ((flags & NEXUS_LINUX_MAP_PRIVATE) == 0U ||
+                frame->r9 % 4096U != 0U)
+                return -NEXUS_LINUX_EINVAL;
+
+            const uint64_t temporary_flags =
+                NEXUS_LINUX_MAP_PRIVATE | NEXUS_LINUX_MAP_ANONYMOUS |
+                (flags & NEXUS_LINUX_MAP_NORESERVE);
+            const int64_t mapping = nexus_linux_vm_mmap(
+                frame->rdi, frame->rsi,
+                NEXUS_LINUX_PROT_READ | NEXUS_LINUX_PROT_WRITE,
+                temporary_flags, UINT64_MAX, 0U);
+            if (mapping < 0) return mapping;
+
+            const int64_t copied = usermode_sys_mmap_file(
+                frame->r8, frame->r9, (uint64_t)mapping, frame->rsi);
+            if (copied < 0 || (uint64_t)copied != frame->rsi) {
+                (void)nexus_linux_vm_munmap((uint64_t)mapping, frame->rsi);
+                return copied < 0 ? copied : -NEXUS_LINUX_EIO;
+            }
+
+            const int64_t protected = nexus_linux_vm_mprotect(
+                (uint64_t)mapping, frame->rsi, protection);
+            if (protected < 0) {
+                (void)nexus_linux_vm_munmap((uint64_t)mapping, frame->rsi);
+                return protected;
+            }
+            return mapping;
+        }
 
         case NEXUS_LINUX_SYS_MPROTECT:
             return nexus_linux_vm_mprotect(frame->rdi, frame->rsi,

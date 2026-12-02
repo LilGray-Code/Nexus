@@ -374,6 +374,9 @@ int64_t nexus_linux_syscall_dispatch(
 
         case NEXUS_LINUX_SYS_CLOSE:
             return usermode_sys_close(frame->rdi);
+        case NEXUS_LINUX_SYS_FCNTL:
+            return usermode_sys_fcntl(frame->rdi, frame->rsi, frame->rdx);
+
 
         case NEXUS_LINUX_SYS_FSTAT:
             return usermode_sys_fstat(frame->rdi, frame->rsi);
@@ -396,11 +399,15 @@ int64_t nexus_linux_syscall_dispatch(
             return usermode_sys_nanosleep(frame->rdi, frame->rsi);
 
         case NEXUS_LINUX_SYS_OPENAT:
-            /* Initial root-only O_RDONLY subset: openat(AT_FDCWD, leaf, 0, 0). */
+            /*
+             * Root/current-directory read-only leaf open. O_CLOEXEC is kept
+             * per descriptor; file writes and other open flags are rejected.
+             */
             if ((int64_t)frame->rdi != -100LL ||
-                frame->rdx != 0U || frame->r10 != 0U)
+                (frame->rdx & ~0x80000ULL) != 0U || frame->r10 != 0U)
                 return -NEXUS_LINUX_EINVAL;
-            return usermode_sys_open(frame->rsi);
+            return usermode_sys_open_flags(
+                frame->rsi, (frame->rdx & 0x80000ULL) != 0U);
 
         case NEXUS_LINUX_SYS_SCHED_YIELD:
             scheduler_yield();

@@ -43,8 +43,12 @@ Callers supply a 36-byte, three-vertex float3 buffer, a validated 2D
 B8G8R8A8 render target, and four IEEE-754 binary32 RGBA channel bit patterns.
 The driver uploads and fences the vertex data, binds the shader/pipeline state,
 sets a fragment constant buffer for the chosen color, and submits the draw with
-a completion fence. The render target can then be read back separately for
-pixel verification.
+a completion fence. After each draw, the encoder unbinds the framebuffer,
+vertex buffers, shader stages, and pipeline state, then destroys the temporary
+surface, shader, vertex-element, blend, rasterizer, and depth/stencil objects.
+The same bounded handle set can therefore be reused for repeated draws in one
+context without accumulating stale host objects. The render target can then be
+read back separately for pixel verification.
 
 A bounded TGSI-text variant also accepts caller-supplied vertex and fragment
 shader text (up to 4 KiB per shader), while retaining the same fixed float3

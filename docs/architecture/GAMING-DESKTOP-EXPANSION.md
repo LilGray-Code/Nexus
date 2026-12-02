@@ -35,6 +35,24 @@ System capability discovery reports only known Nexus interfaces: the bounded nat
 
 The assessment deliberately leaves Linux syscall/POSIX ABI, glibc, dynamic linking, Steam, Wine, Proton, Win32, OpenGL, Vulkan, DXVK, VKD3D, GPU fence synchronization, and anti-cheat integration unavailable until their complete runtimes exist. This prevents Store entries or detected GPUs from being mislabeled as working game support.
 
+### Virgl render-target readback verification
+
+The Virgl bring-up path now goes beyond a no-op fence check. After creating a
+Virgl context, it allocates a small B8G8R8A8 render target, issues a red clear,
+attaches a bounded guest DMA backing, requests TRANSFER_FROM_HOST_3D, converts
+the returned BGRA bytes into RGBA, and compares every pixel against the expected
+opaque-red value. The transfer is limited to 4 MiB. DMA pages are not freed
+until RESOURCE_DETACH_BACKING is acknowledged; if a queue timeout leaves
+ownership ambiguous, the pages remain tracked for cleanup rather than risking
+a DMA use-after-free.
+
+The desktop diagnostics can separately report queue readiness and a successful
+render-target readback. This proves that a host renderer returned the expected
+rendered pixel data for this workload. It does **not** identify whether the
+host used a physical GPU or a software renderer, does not prove triangle
+rasterization, and does not enable the general 2D/3D acceleration flags. The
+desktop continues to render through the CPU framebuffer path.
+
 ### Frame pacing and performance-report core
 
 The kernel now includes a monotonic frame-deadline pacer and a bounded performance aggregation module. Given actual samples from a future compositor/process instrumentation path, it can calculate average frame time/FPS, frame-time p50/p95/p99 buckets, missed frame deadlines, CPU/GPU busy-time ratios, input-to-present latency percentiles, loading duration, and resident/GPU-memory peaks.
@@ -50,6 +68,7 @@ This is a tested reporting foundation, not yet a live Game Bar or Task Manager o
 | Bundled native Nexus game | Breakout ELF is included in the system pack and can be launched with `game NEXUS_BREAKOUT` |
 | Standard controller input | USB HID and BLE HOGP gamepad snapshots are exposed through the Nexus app ABI |
 | 2D graphics | CPU-side raster/framebuffer and current VirtIO 2D scanout path |
+| Virgl readback | 16×16 clear/readback self-test; verifies returned pixels but not physical-GPU execution or triangle drawing |
 | Audio | AC'97 PCM path when supported hardware initializes |
 | Game profiles | Persistent, checksummed NXFS library with explicit compatibility states |
 | Frame performance math | Implemented and host-tested; not connected to live per-game samples yet |

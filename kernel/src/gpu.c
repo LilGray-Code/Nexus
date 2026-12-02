@@ -8,6 +8,7 @@ static uint32_t adapter_count;
 static bool firmware_framebuffer_active;
 static bool virtio_display_active;
 static bool virtio_3d_submission_ready;
+static bool virtio_3d_render_readback_verified;
 static uint32_t virtio_3d_capset_id;
 
 static enum nexus_gpu_vendor identify_vendor(uint16_t vendor_id) {
@@ -148,6 +149,7 @@ bool gpu_init(void) {
     firmware_framebuffer_active = false;
     virtio_display_active = false;
     virtio_3d_submission_ready = false;
+    virtio_3d_render_readback_verified = false;
     virtio_3d_capset_id = 0U;
     for (uint32_t i = 0U; i < NEXUS_GPU_MAX_ADAPTERS; ++i)
         adapters[i] = (struct nexus_gpu_info){0};
@@ -257,8 +259,11 @@ const char *gpu_primary_name(void) {
 }
 
 const char *gpu_render_path_name(void) {
+    if (virtio_display_active && virtio_3d_submission_ready &&
+        virtio_3d_render_readback_verified)
+        return "GPU: VIRTIO HOST SCANOUT / CPU RASTER / VIRGL CLEAR READBACK VERIFIED";
     if (virtio_display_active && virtio_3d_submission_ready)
-        return "GPU: VIRTIO HOST SCANOUT / CPU RASTER / VIRGL QUEUE READY";
+        return "GPU: VIRTIO HOST SCANOUT / CPU RASTER / VIRGL QUEUE READY / RENDER OUTPUT UNVERIFIED";
     if (virtio_display_active)
         return "GPU: VIRTIO HOST SCANOUT / CPU RASTER";
     return firmware_framebuffer_active
@@ -291,4 +296,9 @@ void gpu_set_virtio_3d_submission_ready(bool ready, uint32_t capset_id) {
         adapters[i].virgl_command_submission_ready = ready;
         adapters[i].virgl_capset_id = virtio_3d_capset_id;
     }
+}
+
+void gpu_set_virtio_3d_render_readback_verified(bool verified) {
+    virtio_3d_render_readback_verified =
+        verified && virtio_3d_submission_ready;
 }

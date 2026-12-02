@@ -2,8 +2,6 @@
 
 #include <string.h>
 
-#include <string.h>
-
 #define ATT_OP_ERROR_RESPONSE 0x01U
 #define ATT_OP_EXCHANGE_MTU_REQUEST 0x02U
 #define ATT_OP_EXCHANGE_MTU_RESPONSE 0x03U
@@ -35,7 +33,10 @@ bool nexus_bt_hogp_client_start(
     *client = (struct nexus_bt_hogp_client){
         .state = NEXUS_BT_HOGP_MTU_PENDING,
         .client_mtu = preferred_mtu,
-        .server_mtu = 23U
+        .server_mtu = 23U,
+        .gamepad_state = {
+            .hat = NEXUS_USB_GAMEPAD_HAT_NEUTRAL
+        }
     };
     return true;
 }
@@ -480,7 +481,14 @@ bool nexus_bt_hogp_client_decode_notification(
                 NEXUS_USB_HID_GENERIC_MOUSE,
                 &client->mouse_layout);
     }
-    if (!client->keyboard_layout_valid && !client->mouse_layout_valid)
+    if (!client->gamepad_layout_valid) {
+        client->gamepad_layout_valid =
+            usb_hid_gamepad_parse_descriptor_multi(
+                client->report_map, client->report_map_length,
+                &client->gamepad_layout);
+    }
+    if (!client->keyboard_layout_valid && !client->mouse_layout_valid &&
+        !client->gamepad_layout_valid)
         return false;
 
     uint8_t formatted[256U];
@@ -501,9 +509,20 @@ bool nexus_bt_hogp_client_decode_notification(
         usb_hid_generic_decode_mouse_multi(
             &client->mouse_layout, formatted, formatted_length,
             &input->mouse_event);
+    input->gamepad_valid = client->gamepad_layout_valid &&
+        usb_hid_gamepad_update_state(
+            &client->gamepad_layout, formatted, formatted_length,
+            0U, 0U, 0U, &client->gamepad_state);
+    if (input->gamepad_valid) {
+        client->gamepad_state_valid = true;
+        input->gamepad_event = client->gamepad_state;
+    }
     if (input->keyboard_valid)
         input->kind = NEXUS_BT_HOGP_INPUT_KEYBOARD;
     else if (input->mouse_valid)
         input->kind = NEXUS_BT_HOGP_INPUT_MOUSE;
-    return input->keyboard_valid || input->mouse_valid;
+    else if (input->gamepad_valid)
+        input->kind = NEXUS_BT_HOGP_INPUT_GAMEPAD;
+    return input->keyboard_valid || input->mouse_valid ||
+           input->gamepad_valid;
 }

@@ -13,6 +13,9 @@ int64_t nexus_linux_socket_create(uint64_t domain, uint64_t type,
 int64_t nexus_linux_socket_connect(uint64_t descriptor,
                                    uint64_t user_address,
                                    uint64_t address_length);
+int64_t nexus_linux_socket_bind(uint64_t descriptor,
+                                uint64_t user_address,
+                                uint64_t address_length);
 int64_t nexus_linux_socket_send(uint64_t descriptor, uint64_t user_buffer,
                                 uint64_t length, uint64_t flags);
 int64_t nexus_linux_socket_recv(uint64_t descriptor, uint64_t user_buffer,

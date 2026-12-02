@@ -117,6 +117,10 @@ bool virtio_gpu_3d_resource_upload(uint32_t resource_id,
  * bit patterns. This executes a bounded Virgl shader/pipeline/draw stream;
  * pixel verification is a separate virtio_gpu_3d_readback_rgba8 call.
  */
+bool virtio_gpu_3d_draw_triangles_rgba32(
+    uint32_t render_target_resource_id, uint32_t vertex_resource_id,
+    uint32_t vertex_count, const uint32_t rgba[4],
+    uint64_t *completed_fence);
 bool virtio_gpu_3d_draw_triangle_rgba32(
     uint32_t render_target_resource_id, uint32_t vertex_resource_id,
     const uint32_t rgba[4], uint64_t *completed_fence);

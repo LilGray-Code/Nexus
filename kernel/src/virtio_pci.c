@@ -265,8 +265,18 @@ bool virtio_pci_queue_init(struct nexus_virtio_pci *device,
         requested_size < 2U) return false;
     volatile uint8_t *common = device->common;
     write_le16(common + VIRTIO_QUEUE_SELECT, queue_index);
-
+    /* Common-config selector writes precede queue_count/queue_size reads. */
+    memory_barrier();
+    const uint16_t selected_queue = read_le16(common + VIRTIO_QUEUE_SELECT);
     const uint16_t queue_count = read_le16(common + 18U);
+    if (selected_queue != queue_index) {
+        serial_write("VIRTIO PCI: queue selector readback mismatch requested/selected=");
+        serial_write_hex(queue_index);
+        serial_write("/");
+        serial_write_hex(selected_queue);
+        serial_write("\r\n");
+        return false;
+    }
     if (queue_count == 0U || queue_index >= queue_count) {
         serial_write("VIRTIO PCI: requested queue is outside device queue count index/count=");
         serial_write_hex(queue_index);
@@ -278,10 +288,14 @@ bool virtio_pci_queue_init(struct nexus_virtio_pci *device,
 
     const uint16_t maximum = read_le16(common + VIRTIO_QUEUE_SIZE);
     if (maximum < 2U) {
-        serial_write("VIRTIO PCI: device reports unavailable queue index/max=");
-        serial_write_hex(queue_index);
+        serial_write("VIRTIO PCI: selected queue has no usable descriptors index/count/max/status=");
+        serial_write_hex(selected_queue);
+        serial_write("/");
+        serial_write_hex(queue_count);
         serial_write("/");
         serial_write_hex(maximum);
+        serial_write("/");
+        serial_write_hex(device->common[20]);
         serial_write("\r\n");
         return false;
     }

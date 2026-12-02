@@ -2,6 +2,7 @@
 
 #include "elf64.h"
 #include "linux_vm.h"
+#include "linux_socket.h"
 #include "gaming_runtime.h"
 #include "timer.h"
 #include "paging.h"
@@ -215,6 +216,7 @@ bool process_run(uint32_t pid, uint64_t *exit_status) {
     running_pid = 0U;
     const bool reclaimed =
         paging_destroy_user_address_space(process->address_space);
+    nexus_linux_socket_process_remove(pid);
     nexus_linux_vm_process_remove(pid);
     process->address_space = 0U;
     process->exit_status = status;

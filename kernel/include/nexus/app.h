@@ -29,6 +29,7 @@
 #define NEXUS_APP_SYS_GAMEPAD_POLL 13ULL
 #define NEXUS_APP_SYS_AUDIO_WRITE 14ULL
 #define NEXUS_APP_SYS_CPU_INFO 15ULL
+#define NEXUS_APP_SYS_AUDIO_MIX_WRITE 16ULL
 
 #define NEXUS_APP_INPUT_KEYBOARD 1U
 #define NEXUS_APP_INPUT_MOUSE 2U
@@ -69,6 +70,20 @@ struct nexus_app_input_event {
 #define NEXUS_APP_AUDIO_SAMPLE_RATE_HZ 48000U
 #define NEXUS_APP_AUDIO_CHANNELS 2U
 #define NEXUS_APP_AUDIO_MAX_FRAMES 1024U
+#define NEXUS_APP_AUDIO_MAX_STREAMS 8U
+#define NEXUS_APP_AUDIO_GAIN_Q15_ONE 32768U
+
+/*
+ * One independent 48 kHz signed-16 stereo source for a single mixed block.
+ * Frames beyond frame_count are silence; gains use unsigned Q15 [0, 32768].
+ * The pointer and all samples remain in the calling app's address space.
+ */
+struct nexus_app_audio_mix_stream {
+    const int16_t *interleaved_s16_stereo;
+    uint32_t frame_count;
+    uint16_t gain_left_q15;
+    uint16_t gain_right_q15;
+};
 
 struct nexus_app_gamepad_event {
     uint16_t device_id;
@@ -218,6 +233,19 @@ static inline int64_t nexus_app_audio_write_48k_s16_stereo(
     const int16_t *interleaved_samples, uint32_t sample_frames) {
     return nexus_app_syscall3(NEXUS_APP_SYS_AUDIO_WRITE,
         (uint64_t)(uintptr_t)interleaved_samples, sample_frames, 0U);
+}
+
+/*
+ * Mix up to eight independent stereo sources into one output block.
+ * Returns -NEXUS_APP_EAGAIN if the AC97 DMA block is still playing,
+ * -NEXUS_APP_ENODEV when no audio device is ready, or -NEXUS_APP_EFAULT /
+ * -NEXUS_APP_EINVAL for bad pointers, descriptors, gains or frame counts.
+ */
+static inline int64_t nexus_app_audio_mix_write_48k_s16_stereo(
+    const struct nexus_app_audio_mix_stream *streams, uint32_t stream_count,
+    uint32_t output_frames) {
+    return nexus_app_syscall3(NEXUS_APP_SYS_AUDIO_MIX_WRITE,
+        (uint64_t)(uintptr_t)streams, stream_count, output_frames);
 }
 
 static inline int64_t nexus_app_get_display(

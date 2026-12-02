@@ -36,7 +36,7 @@ jobs:
       - name: Install build and emulator dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential binutils curl git xorriso qemu-system-x86 qemu-system-gui ovmf file dosfstools mtools xvfb libvirglrenderer1 libgl1-mesa-dri libegl1 libgbm1
+          sudo apt-get install -y build-essential binutils curl git xorriso qemu-system-x86 qemu-system-gui qemu-system-modules-opengl ovmf file dosfstools mtools xvfb libvirglrenderer1 libgl1-mesa-dri libegl1 libgbm1
 
       - name: Test durable installer recovery journal (host-only mock disk)
         run: |

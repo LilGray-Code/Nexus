@@ -238,6 +238,15 @@ jobs:
             -o /tmp/nexus-audio-mixer-test
           /tmp/nexus-audio-mixer-test
 
+      - name: Test queued per-application audio streams and AC97 backpressure
+        run: |
+          set -euo pipefail
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/audio_mixer.c kernel/src/audio_service.c \
+            kernel/tests/audio_service_test.c \
+            -o /tmp/nexus-audio-service-test
+          /tmp/nexus-audio-service-test
+
       - name: Test SuperSpeed hub class request builders
         run: |
           cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \

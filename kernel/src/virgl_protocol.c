@@ -417,6 +417,84 @@ bool nexus_virgl_encode_triangle_rgba32(
         3U, width, height, rgba, stream_dwords);
 }
 
+bool nexus_virgl_encode_indexed_triangles_rgba32(
+    uint32_t *stream, size_t capacity,
+    uint32_t target_resource_id, uint32_t vertex_resource_id,
+    uint32_t index_resource_id, uint32_t index_count,
+    uint32_t index_size, uint32_t index_offset,
+    uint32_t width, uint32_t height, const uint32_t rgba[4],
+    size_t *stream_dwords) {
+    if (stream == NULL || stream_dwords == NULL || rgba == NULL ||
+        target_resource_id == 0U || vertex_resource_id == 0U ||
+        index_resource_id == 0U ||
+        target_resource_id == vertex_resource_id ||
+        target_resource_id == index_resource_id ||
+        vertex_resource_id == index_resource_id ||
+        index_count < 3U || (index_count % 3U) != 0U ||
+        index_size != 2U && index_size != 4U ||
+        (index_offset % index_size) != 0U ||
+        index_count > (4U * 1024U * 1024U) / 12U)
+        return false;
+
+    uint32_t base_stream[512U];
+    size_t base_dwords = 0U;
+    if (!nexus_virgl_encode_triangles_rgba32(
+            base_stream, sizeof(base_stream) / sizeof(base_stream[0]),
+            target_resource_id, vertex_resource_id, index_count,
+            width, height, rgba, &base_dwords))
+        return false;
+    if (capacity < base_dwords + NEXUS_VIRGL_INDEXED_TRIANGLE_EXTRA_DWORDS)
+        return false;
+
+    size_t draw_offset = base_dwords;
+    size_t cleanup_offset = base_dwords;
+    for (size_t cursor = 0U; cursor < base_dwords;) {
+        const uint32_t header = base_stream[cursor];
+        const uint32_t opcode = header & 0xFFU;
+        const size_t payload_dwords = (header >> 16U) & 0xFFFFU;
+        const size_t command_dwords = 1U + payload_dwords;
+        if (command_dwords > base_dwords - cursor) return false;
+        if (opcode == NEXUS_VIRGL_CMD_DRAW_VBO &&
+            payload_dwords == 12U)
+            draw_offset = cursor;
+        if (opcode == NEXUS_VIRGL_CMD_SET_VERTEX_BUFFERS &&
+            payload_dwords == 0U)
+            cleanup_offset = cursor;
+        cursor += command_dwords;
+    }
+    if (draw_offset == base_dwords || cleanup_offset == base_dwords ||
+        cleanup_offset != draw_offset + 13U) return false;
+
+    /* Insert SET_INDEX_BUFFER immediately before DRAW_VBO. */
+    for (size_t i = 0U; i < draw_offset; ++i)
+        stream[i] = base_stream[i];
+    size_t output = draw_offset;
+    if (!append_dword(stream, capacity, &output,
+            command_header(NEXUS_VIRGL_CMD_SET_INDEX_BUFFER, 0U, 3U)) ||
+        !append_dword(stream, capacity, &output, index_resource_id) ||
+        !append_dword(stream, capacity, &output, index_size) ||
+        !append_dword(stream, capacity, &output, index_offset))
+        return false;
+
+    /* Mark DRAW_VBO indexed and copy its exact 12-dword payload. */
+    base_stream[draw_offset + 4U] = 1U;
+    for (size_t i = draw_offset; i < cleanup_offset + 0U; ++i)
+        stream[output++] = base_stream[i];
+
+    /* Clear the index binding before the shared per-draw pipeline cleanup. */
+    if (!append_dword(stream, capacity, &output,
+            command_header(NEXUS_VIRGL_CMD_SET_INDEX_BUFFER, 0U, 1U)) ||
+        !append_dword(stream, capacity, &output, 0U))
+        return false;
+
+    for (size_t i = cleanup_offset; i < base_dwords; ++i)
+        stream[output++] = base_stream[i];
+    if (output != base_dwords + NEXUS_VIRGL_INDEXED_TRIANGLE_EXTRA_DWORDS)
+        return false;
+    *stream_dwords = output;
+    return true;
+}
+
 bool nexus_virgl_encode_triangle_red(
     uint32_t *stream, size_t capacity,
     uint32_t target_resource_id, uint32_t vertex_resource_id,

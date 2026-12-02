@@ -297,7 +297,10 @@ buffer and presented as partial updates through the existing VirtIO 2D
 scanout when available. The foreground app gets an isolated x87/SSE2 state
 context for floating-point/vector math; AVX remains disabled until XSAVE
 context management exists. This enables simple native 2D apps and game
-prototypes to draw without bypassing user-memory checks. USB HID and BLE
+prototypes to draw without bypassing user-memory checks. The SDK also
+provides `nexus/graphics2d.h`, a bounded CPU rasterizer for clipped rectangles,
+integer lines, filled triangles, circles, and chunked framebuffer presentation.
+See the Native App SDK guide for the first-party graphics demo. USB HID and BLE
 HOGP gamepads are parsed across up to eight independent input report IDs;
 separate stick, button, and hat reports are merged into one full controller
 snapshot instead of overwriting one another. Bluetooth LE notifications are

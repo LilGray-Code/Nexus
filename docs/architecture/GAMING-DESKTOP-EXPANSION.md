@@ -60,13 +60,16 @@ contents are checked when uploaded, the maximum index is checked against the
 tracked vertex-buffer length before drawing, and the index-buffer binding is
 cleared after the draw. The layout-aware path accepts up to eight interleaved
 attributes in one vertex buffer, with 32-bit float R, RG, RGB and RGBA formats,
-per-attribute byte offsets, and a caller-selected stride. It rejects other
-buffer slots and instancing until those features are implemented. TGSI vertex
-and fragment programs are supplied by the caller and are passed to the host
-Virgl compiler; Nexus does not yet compile GLSL or HLSL. The bring-up self-test
-performs repeated non-indexed draws, indexed draws with both index widths, and
-a position-plus-color draw, reusing temporary pipeline handles only after
-their previous objects have been unbound and destroyed.
+per-attribute byte offsets, and a caller-selected stride. Both non-indexed and
+indexed TGSI draw APIs are exposed; the indexed variant accepts the validated
+16-bit or 32-bit index buffers and checks the maximum vertex index against the
+submitted vertex count. It rejects other vertex-buffer slots and instancing
+until those features are implemented. TGSI vertex and fragment programs are
+supplied by the caller and are passed to the host Virgl compiler; Nexus does
+not yet compile GLSL or HLSL. The bring-up self-test performs repeated
+non-indexed and indexed draws with both index widths using the position-plus-
+color layout, and reuses temporary pipeline handles only after their previous
+objects have been unbound and destroyed.
 
 This is a first reusable primitive, not a full rendering engine: it still lacks
 arbitrary multi-buffer/instanced layouts, texture resource and sampler
@@ -138,7 +141,7 @@ This is a tested reporting foundation, not yet a live Game Bar or Task Manager o
 | Bundled native Nexus game | Breakout ELF is included in the system pack and can be launched with `game NEXUS_BREAKOUT` |
 | Standard controller input | USB HID and BLE HOGP gamepad snapshots are exposed through the Nexus app ABI |
 | 2D graphics | CPU-side raster/framebuffer and current VirtIO 2D scanout path |
-| Virgl 3D primitive | Vertex-buffer upload, validated 16/32-bit index buffers, and bounded triangle-list draw with up to eight interleaved float attributes; not a general rendering engine |
+| Virgl 3D primitive | Vertex-buffer upload, validated 16/32-bit index buffers, and bounded non-indexed/indexed TGSI triangle-list draws with up to eight interleaved float attributes; not a general rendering engine |
 | Virgl draw test | 16×16 clear plus repeated non-indexed/indexed triangles and position-plus-color TGSI mesh readback; no physical-GPU execution proof |
 | Audio | AC'97 PCM output, eight owner-tagged kernel stream queues, per-stream gain/pause and bounded software mixing; no user-mode audio server or USB/Bluetooth audio yet |
 | Game profiles | Persistent, checksummed NXFS library with explicit compatibility states |

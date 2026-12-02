@@ -37,7 +37,7 @@ $(AUDIO_APP): examples/audio_demo.c ../kernel/include/nexus/app.h | $(OUT)
 $(PIE_APP): examples/pie_demo.c ../kernel/include/nexus/app.h | $(OUT)
 	$(CC) $(PIE_CFLAGS) $(PIE_LDFLAGS) $< -o $@
 
-$(ARCADE_APP): examples/breakout_game.c ../kernel/include/nexus/app.h | $(OUT)
+$(ARCADE_APP): examples/breakout_game.c ../kernel/include/nexus/app.h ../kernel/include/nexus/graphics2d.h | $(OUT)
 	$(CC) $(CFLAGS) $(LDFLAGS) $< -o $@
 
 $(RENDER_APP): examples/render_service_demo.c ../kernel/include/nexus/app.h | $(OUT)

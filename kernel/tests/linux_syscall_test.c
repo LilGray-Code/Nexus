@@ -21,6 +21,8 @@ static uint64_t mock_brk_result = 0x00402000ULL;
 static uint64_t mock_msr_fs_base;
 static uint64_t mock_msr_gs_base;
 static uint64_t mock_msr_kernel_gs_base;
+static bool mock_rng_ready = true;
+static bool mock_rng_fill_ok = true;
 #define TEST_MSR_FS_BASE 0xC0000100U
 #define TEST_MSR_GS_BASE 0xC0000101U
 #define TEST_MSR_KERNEL_GS_BASE 0xC0000102U
@@ -36,6 +38,13 @@ void nexus_linux_test_write_msr(uint32_t msr, uint64_t value) {
     else if (msr == TEST_MSR_GS_BASE) mock_msr_gs_base = value;
     else if (msr == TEST_MSR_KERNEL_GS_BASE)
         mock_msr_kernel_gs_base = value;
+}
+
+bool nexus_rng_available(void) { return mock_rng_ready; }
+bool nexus_rng_fill(void *output, size_t length) {
+    if (!mock_rng_fill_ok || output == NULL) return false;
+    memset(output, 0x5A, length);
+    return true;
 }
 static int32_t mock_yields;
 static int64_t mock_ticks = 12345;
@@ -224,6 +233,34 @@ static void test_linux_memory_syscalls_forward_linux_registers(void) {
     assert(mock_brk_request == frame.rdi);
 }
 
+static void test_getrandom_is_hardware_gated_and_bounded(void) {
+    uint8_t output[300];
+    memset(output, 0, sizeof(output));
+    struct nexus_linux_syscall_frame frame =
+        make_frame(NEXUS_LINUX_SYS_GETRANDOM);
+    frame.rdi = (uint64_t)(uintptr_t)output;
+    frame.rsi = sizeof(output);
+    frame.rdx = 0U;
+    mock_rng_ready = true;
+    mock_rng_fill_ok = true;
+    assert(nexus_linux_syscall_dispatch(&frame) == 256);
+    for (size_t i = 0U; i < 256U; ++i) assert(output[i] == 0x5AU);
+    assert(output[256] == 0U);
+
+    frame.rdx = 0x4U; /* Unknown flags must be rejected. */
+    assert(nexus_linux_syscall_dispatch(&frame) ==
+           -NEXUS_LINUX_EINVAL);
+    frame.rdx = 0U;
+    mock_rng_ready = false;
+    assert(nexus_linux_syscall_dispatch(&frame) ==
+           -NEXUS_LINUX_EAGAIN);
+    mock_rng_ready = true;
+    mock_rng_fill_ok = false;
+    assert(nexus_linux_syscall_dispatch(&frame) ==
+           -NEXUS_LINUX_EAGAIN);
+    mock_rng_fill_ok = true;
+}
+
 static void test_arch_prctl_fs_and_gs_thread_bases(void) {
     struct nexus_linux_syscall_frame frame =
         make_frame(NEXUS_LINUX_SYS_ARCH_PRCTL);
@@ -285,6 +322,7 @@ int main(void) {
     test_getpid_yield_uname_and_monotonic_clock();
     test_linux_memory_syscalls_forward_linux_registers();
     test_arch_prctl_fs_and_gs_thread_bases();
+    test_getrandom_is_hardware_gated_and_bounded();
     test_exit_uses_kernel_return_sentinel();
     puts("NEXUS LINUX X86-64 SYSCALL ABI TESTS PASSED");
     return 0;

@@ -149,6 +149,7 @@ REQUIRED_KERNEL_SYMBOLS = {
     "ehci_controller_control_transfer",
     "nexus_linux_syscall_init",
     "nexus_linux_syscall_dispatch",
+    "nexus_linux_syscall_entry",
     "nexus_gaming_query_system",
     "nexus_gaming_assess",
     "nexus_game_library_load",

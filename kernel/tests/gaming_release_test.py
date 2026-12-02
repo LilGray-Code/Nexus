@@ -54,6 +54,13 @@ assert "nexus_render_process_cleanup" in render_source
 assert "NEXUS_RENDER_BACKEND_VIRTIO_VIRGL" in render_header
 assert "NEXUS_APP_SYS_RENDER_DEVICE_QUERY 16ULL" in app_abi
 assert "NEXUS_APP_SYS_RENDER_RESOURCE_CLEAR 19ULL" in app_abi
+graphics_sdk = (ROOT / "kernel" / "include" / "nexus" / "graphics2d.h").read_text(encoding="utf-8")
+breakout_app = (ROOT / "sdk" / "examples" / "breakout_game.c").read_text(encoding="utf-8")
+assert "nexus_gfx2d_fill_rect" in graphics_sdk
+assert "nexus_gfx2d_fill_triangle" in graphics_sdk
+assert "nexus_gfx2d_present" in graphics_sdk
+assert '#include "nexus/graphics2d.h"' in breakout_app
+assert "nexus_gfx2d_present" in breakout_app
 query = gaming.split("void nexus_gaming_query_system", 1)[1].split(
     "static uint64_t graphics_api_requirements", 1
 )[0]

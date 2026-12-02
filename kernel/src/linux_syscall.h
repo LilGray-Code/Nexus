@@ -14,6 +14,7 @@
 #define NEXUS_LINUX_SYS_READ          0U
 #define NEXUS_LINUX_SYS_WRITE         1U
 #define NEXUS_LINUX_SYS_CLOSE         3U
+#define NEXUS_LINUX_SYS_FCNTL        72U
 #define NEXUS_LINUX_SYS_FSTAT         5U
 #define NEXUS_LINUX_SYS_ACCESS       21U
 #define NEXUS_LINUX_SYS_GETCWD       79U

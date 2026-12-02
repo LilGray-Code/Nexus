@@ -66,6 +66,225 @@ bool nexus_virgl_encode_clear_rgba32(
     return true;
 }
 
+
+static bool append_dword(uint32_t *stream, size_t capacity,
+                         size_t *cursor, uint32_t value) {
+    if (stream == NULL || cursor == NULL || *cursor >= capacity)
+        return false;
+    stream[(*cursor)++] = value;
+    return true;
+}
+
+static uint32_t float32_bits(float value) {
+    union {
+        float as_float;
+        uint32_t as_bits;
+    } bits;
+    bits.as_float = value;
+    return bits.as_bits;
+}
+
+static bool append_shader_text(uint32_t *stream, size_t capacity,
+                               size_t *cursor, uint32_t handle,
+                               uint32_t shader_type, const char *text) {
+    if (stream == NULL || cursor == NULL || text == NULL || handle == 0U)
+        return false;
+    size_t text_bytes = 0U;
+    while (text[text_bytes] != '\\0') {
+        if (text_bytes >= UINT16_MAX * 4U) return false;
+        ++text_bytes;
+    }
+    ++text_bytes; /* TGSI text is sent with its trailing NUL. */
+    const size_t text_dwords = (text_bytes + 3U) / 4U;
+    const size_t payload_dwords = 5U + text_dwords;
+    if (payload_dwords > UINT16_MAX ||
+        *cursor > capacity ||
+        capacity - *cursor < 1U + payload_dwords) return false;
+
+    if (!append_dword(stream, capacity, cursor,
+            command_header(1U, NEXUS_VIRGL_OBJECT_SHADER,
+                           (uint16_t)payload_dwords)) ||
+        !append_dword(stream, capacity, cursor, handle) ||
+        !append_dword(stream, capacity, cursor, shader_type) ||
+        !append_dword(stream, capacity, cursor, (uint32_t)text_bytes) ||
+        !append_dword(stream, capacity, cursor, 4096U) ||
+        !append_dword(stream, capacity, cursor, 0U)) return false;
+
+    for (size_t d = 0U; d < text_dwords; ++d) {
+        uint32_t packed = 0U;
+        for (size_t byte = 0U; byte < 4U; ++byte) {
+            const size_t index = d * 4U + byte;
+            uint8_t value = 0U;
+            if (index < text_bytes)
+                value = (uint8_t)text[index];
+            packed |= (uint32_t)value << (byte * 8U);
+        }
+        if (!append_dword(stream, capacity, cursor, packed)) return false;
+    }
+    return true;
+}
+
+static bool append_bind_shader(uint32_t *stream, size_t capacity,
+                               size_t *cursor, uint32_t handle,
+                               uint32_t shader_type) {
+    return append_dword(stream, capacity, cursor,
+               command_header(NEXUS_VIRGL_CMD_BIND_SHADER, 0U, 2U)) &&
+           append_dword(stream, capacity, cursor, handle) &&
+           append_dword(stream, capacity, cursor, shader_type);
+}
+
+static bool append_bind_object(uint32_t *stream, size_t capacity,
+                               size_t *cursor, uint32_t object_type,
+                               uint32_t handle) {
+    return append_dword(stream, capacity, cursor,
+               command_header(NEXUS_VIRGL_CMD_BIND_OBJECT,
+                              (uint8_t)object_type, 1U)) &&
+           append_dword(stream, capacity, cursor, handle);
+}
+
+bool nexus_virgl_encode_triangle_red(
+    uint32_t *stream, size_t capacity,
+    uint32_t target_resource_id, uint32_t vertex_resource_id,
+    uint32_t width, uint32_t height, size_t *stream_dwords) {
+    if (stream == NULL || stream_dwords == NULL ||
+        target_resource_id == 0U || vertex_resource_id == 0U ||
+        target_resource_id == vertex_resource_id ||
+        width == 0U || height == 0U ||
+        width > 16384U || height > 16384U) return false;
+
+    size_t cursor = 0U;
+    const char *vertex_shader =
+        "VERT\\n"
+        "DCL IN[0]\\n"
+        "DCL OUT[0], POSITION\\n"
+        "MOV OUT[0], IN[0]\\n"
+        "END\\n";
+    const char *fragment_shader =
+        "FRAG\\n"
+        "DCL OUT[0], COLOR\\n"
+        "IMM[0] FLT32 { 1.0, 0.0, 0.0, 1.0 }\\n"
+        "MOV OUT[0], IMM[0]\\n"
+        "END\\n";
+
+    /* Create and bind a passthrough vertex shader and constant-red pixel shader. */
+    if (!append_shader_text(stream, capacity, &cursor, 11U, 0U,
+                            vertex_shader) ||
+        !append_bind_shader(stream, capacity, &cursor, 11U, 0U) ||
+        !append_shader_text(stream, capacity, &cursor, 12U, 1U,
+                            fragment_shader) ||
+        !append_bind_shader(stream, capacity, &cursor, 12U, 1U))
+        return false;
+
+    /* Surface object over the target texture. */
+    if (!append_dword(stream, capacity, &cursor,
+            command_header(1U, NEXUS_VIRGL_OBJECT_SURFACE, 5U)) ||
+        !append_dword(stream, capacity, &cursor, 10U) ||
+        !append_dword(stream, capacity, &cursor, target_resource_id) ||
+        !append_dword(stream, capacity, &cursor,
+                      VIRTIO_GPU_VIRGL_FORMAT_B8G8R8A8_UNORM) ||
+        !append_dword(stream, capacity, &cursor, 0U) ||
+        !append_dword(stream, capacity, &cursor, 0U))
+        return false;
+
+    /* One float3 vertex element at offset zero. */
+    if (!append_dword(stream, capacity, &cursor,
+            command_header(1U, NEXUS_VIRGL_OBJECT_VERTEX_ELEMENTS, 5U)) ||
+        !append_dword(stream, capacity, &cursor, 13U) ||
+        !append_dword(stream, capacity, &cursor, 0U) ||
+        !append_dword(stream, capacity, &cursor, 0U) ||
+        !append_dword(stream, capacity, &cursor, 0U) ||
+        !append_dword(stream, capacity, &cursor,
+                      NEXUS_VIRGL_FORMAT_R32G32B32_FLOAT) ||
+        !append_bind_object(stream, capacity, &cursor,
+                            NEXUS_VIRGL_OBJECT_VERTEX_ELEMENTS, 13U))
+        return false;
+
+    /* Rasterizer: no culling, depth clip, conventional half-pixel centre. */
+    if (!append_dword(stream, capacity, &cursor,
+            command_header(1U, NEXUS_VIRGL_OBJECT_RASTERIZER, 9U)) ||
+        !append_dword(stream, capacity, &cursor, 14U) ||
+        !append_dword(stream, capacity, &cursor, (1U << 1) | (1U << 29)) ||
+        !append_dword(stream, capacity, &cursor, float32_bits(1.0f)) ||
+        !append_dword(stream, capacity, &cursor, 0U) ||
+        !append_dword(stream, capacity, &cursor, 0U) ||
+        !append_dword(stream, capacity, &cursor, float32_bits(1.0f)) ||
+        !append_dword(stream, capacity, &cursor, float32_bits(0.0f)) ||
+        !append_dword(stream, capacity, &cursor, float32_bits(0.0f)) ||
+        !append_dword(stream, capacity, &cursor, float32_bits(0.0f)) ||
+        !append_bind_object(stream, capacity, &cursor,
+                            NEXUS_VIRGL_OBJECT_RASTERIZER, 14U))
+        return false;
+
+    /* Blend: write all RGBA channels; blend disabled. */
+    if (!append_dword(stream, capacity, &cursor,
+            command_header(1U, NEXUS_VIRGL_OBJECT_BLEND, 11U)) ||
+        !append_dword(stream, capacity, &cursor, 15U) ||
+        !append_dword(stream, capacity, &cursor, 0U) ||
+        !append_dword(stream, capacity, &cursor, 0U) ||
+        !append_dword(stream, capacity, &cursor, 0xFU << 27))
+        return false;
+    for (uint32_t i = 0U; i < 7U; ++i)
+        if (!append_dword(stream, capacity, &cursor, 0U)) return false;
+    if (!append_bind_object(stream, capacity, &cursor,
+                            NEXUS_VIRGL_OBJECT_BLEND, 15U))
+        return false;
+
+    /* Depth/stencil/alpha disabled. */
+    if (!append_dword(stream, capacity, &cursor,
+            command_header(1U, NEXUS_VIRGL_OBJECT_DSA, 5U)) ||
+        !append_dword(stream, capacity, &cursor, 16U) ||
+        !append_dword(stream, capacity, &cursor, 0U) ||
+        !append_dword(stream, capacity, &cursor, 0U) ||
+        !append_dword(stream, capacity, &cursor, 0U) ||
+        !append_dword(stream, capacity, &cursor, 0U) ||
+        !append_bind_object(stream, capacity, &cursor,
+                            NEXUS_VIRGL_OBJECT_DSA, 16U))
+        return false;
+
+    /* Bind framebuffer, viewport, vertex buffer and draw three vertices. */
+    const float half_width = (float)width * 0.5f;
+    const float half_height = (float)height * 0.5f;
+    if (!append_dword(stream, capacity, &cursor,
+            command_header(5U, 0U, 3U)) ||
+        !append_dword(stream, capacity, &cursor, 1U) ||
+        !append_dword(stream, capacity, &cursor, 0U) ||
+        !append_dword(stream, capacity, &cursor, 10U) ||
+        !append_dword(stream, capacity, &cursor,
+            command_header(NEXUS_VIRGL_CMD_SET_VIEWPORT_STATE, 0U, 7U)) ||
+        !append_dword(stream, capacity, &cursor, 0U) ||
+        !append_dword(stream, capacity, &cursor, float32_bits(half_width)) ||
+        !append_dword(stream, capacity, &cursor, float32_bits(half_height)) ||
+        !append_dword(stream, capacity, &cursor, float32_bits(0.5f)) ||
+        !append_dword(stream, capacity, &cursor, float32_bits(half_width)) ||
+        !append_dword(stream, capacity, &cursor, float32_bits(half_height)) ||
+        !append_dword(stream, capacity, &cursor, float32_bits(0.5f)) ||
+        !append_dword(stream, capacity, &cursor,
+            command_header(NEXUS_VIRGL_CMD_SET_VERTEX_BUFFERS, 0U, 3U)) ||
+        !append_dword(stream, capacity, &cursor,
+                      NEXUS_VIRGL_TRIANGLE_VERTEX_BYTES / 3U) ||
+        !append_dword(stream, capacity, &cursor, 0U) ||
+        !append_dword(stream, capacity, &cursor, vertex_resource_id) ||
+        !append_dword(stream, capacity, &cursor,
+            command_header(NEXUS_VIRGL_CMD_DRAW_VBO, 0U, 12U)) ||
+        !append_dword(stream, capacity, &cursor, 0U) ||
+        !append_dword(stream, capacity, &cursor, 3U) ||
+        !append_dword(stream, capacity, &cursor,
+                      NEXUS_VIRGL_PIPE_PRIM_TRIANGLES) ||
+        !append_dword(stream, capacity, &cursor, 0U) ||
+        !append_dword(stream, capacity, &cursor, 1U) ||
+        !append_dword(stream, capacity, &cursor, 0U) ||
+        !append_dword(stream, capacity, &cursor, 0U) ||
+        !append_dword(stream, capacity, &cursor, 0U) ||
+        !append_dword(stream, capacity, &cursor, 0U) ||
+        !append_dword(stream, capacity, &cursor, 0U) ||
+        !append_dword(stream, capacity, &cursor, UINT32_MAX) ||
+        !append_dword(stream, capacity, &cursor, 0U))
+        return false;
+
+    *stream_dwords = cursor;
+    return true;
+}
+
 bool nexus_virgl_convert_bgra8_to_rgba8(
     const volatile uint8_t *source, size_t source_stride,
     uint32_t width, uint32_t height,

@@ -329,6 +329,91 @@ static void test_custom_tgsi_pipeline_is_bounded_and_encoded(void) {
         vertex, fragment, invalid_rgba, &dwords));
 }
 
+static void test_indexed_triangle_stream_binds_and_clears_index_buffer(void) {
+    uint32_t indexed[512U];
+    uint32_t plain[512U];
+    size_t indexed_dwords = 0U;
+    size_t plain_dwords = 0U;
+    const uint32_t rgba[4] = {
+        0x3F800000U, 0x3F000000U, 0x3E800000U, 0x3F800000U
+    };
+
+    assert(nexus_virgl_encode_triangle_rgba32(
+        plain, 512U, 2U, 3U, 16U, 16U, rgba, &plain_dwords));
+    assert(nexus_virgl_encode_indexed_triangles_rgba32(
+        indexed, 512U, 2U, 3U, 4U, 3U, 2U, 0U,
+        16U, 16U, rgba, &indexed_dwords));
+    assert(indexed_dwords ==
+           plain_dwords + NEXUS_VIRGL_INDEXED_TRIANGLE_EXTRA_DWORDS);
+
+    size_t index_bind = indexed_dwords;
+    size_t draw = indexed_dwords;
+    for (size_t i = 0U; i < indexed_dwords;) {
+        const uint32_t header = indexed[i];
+        const size_t payload = (header >> 16U) & 0xFFFFU;
+        if ((header & 0xFFU) == NEXUS_VIRGL_CMD_SET_INDEX_BUFFER &&
+            payload == 3U)
+            index_bind = i;
+        if ((header & 0xFFU) == NEXUS_VIRGL_CMD_DRAW_VBO)
+            draw = i;
+        i += 1U + payload;
+    }
+    assert(index_bind < draw && draw < indexed_dwords);
+    assert(indexed[index_bind] ==
+           (NEXUS_VIRGL_CMD_SET_INDEX_BUFFER | (3U << 16U)));
+    assert(indexed[index_bind + 1U] == 4U);
+    assert(indexed[index_bind + 2U] == 2U);
+    assert(indexed[index_bind + 3U] == 0U);
+
+    assert(((indexed[draw] >> 16U) & 0xFFFFU) == 12U);
+    assert(indexed[draw + 1U] == 0U);
+    assert(indexed[draw + 2U] == 3U);
+    assert(indexed[draw + 3U] == NEXUS_VIRGL_PIPE_PRIM_TRIANGLES);
+    assert(indexed[draw + 4U] == 1U);
+    assert(indexed[draw + 5U] == 1U);
+
+    const size_t draw_end = draw + 13U;
+    assert(indexed[draw_end] ==
+           (NEXUS_VIRGL_CMD_SET_INDEX_BUFFER | (1U << 16U)));
+    assert(indexed[draw_end + 1U] == 0U);
+    assert(indexed[draw_end + 2U] == NEXUS_VIRGL_CMD_SET_VERTEX_BUFFERS);
+}
+
+static void test_indexed_triangle_encoder_rejects_invalid_layouts(void) {
+    uint32_t stream[512U];
+    size_t dwords = 0U;
+    const uint32_t rgba[4] = {
+        0x3F800000U, 0U, 0U, 0x3F800000U
+    };
+    assert(!nexus_virgl_encode_indexed_triangles_rgba32(
+        stream, 512U, 0U, 3U, 4U, 3U, 2U, 0U,
+        16U, 16U, rgba, &dwords));
+    assert(!nexus_virgl_encode_indexed_triangles_rgba32(
+        stream, 512U, 2U, 2U, 4U, 3U, 2U, 0U,
+        16U, 16U, rgba, &dwords));
+    assert(!nexus_virgl_encode_indexed_triangles_rgba32(
+        stream, 512U, 2U, 3U, 3U, 3U, 2U, 0U,
+        16U, 16U, rgba, &dwords));
+    assert(!nexus_virgl_encode_indexed_triangles_rgba32(
+        stream, 512U, 2U, 3U, 4U, 4U, 2U, 0U,
+        16U, 16U, rgba, &dwords));
+    assert(!nexus_virgl_encode_indexed_triangles_rgba32(
+        stream, 512U, 2U, 3U, 4U, 3U, 1U, 0U,
+        16U, 16U, rgba, &dwords));
+    assert(!nexus_virgl_encode_indexed_triangles_rgba32(
+        stream, 512U, 2U, 3U, 4U, 3U, 2U, 1U,
+        16U, 16U, rgba, &dwords));
+    assert(!nexus_virgl_encode_indexed_triangles_rgba32(
+        stream, 16U, 2U, 3U, 4U, 3U, 2U, 0U,
+        16U, 16U, rgba, &dwords));
+    assert(!nexus_virgl_encode_indexed_triangles_rgba32(
+        NULL, 512U, 2U, 3U, 4U, 3U, 2U, 0U,
+        16U, 16U, rgba, &dwords));
+    assert(!nexus_virgl_encode_indexed_triangles_rgba32(
+        stream, 512U, 2U, 3U, 4U, 3U, 2U, 0U,
+        16U, 16U, NULL, &dwords));
+}
+
 static void test_triangle_encoder_rejects_invalid_or_small_buffers(void) {
     uint32_t stream[512];
     size_t dwords = 0U;
@@ -357,6 +442,8 @@ int main(void) {
     test_triangle_stream_encodes_shader_pipeline_and_draw();
     test_batched_triangle_stream_uses_full_vertex_range();
     test_custom_tgsi_pipeline_is_bounded_and_encoded();
+    test_indexed_triangle_stream_binds_and_clears_index_buffer();
+    test_indexed_triangle_encoder_rejects_invalid_layouts();
     test_triangle_encoder_rejects_invalid_or_small_buffers();
     puts("NEXUS VIRGL CLEAR/READBACK/TRIANGLE PROTOCOL TESTS PASSED");
     return 0;

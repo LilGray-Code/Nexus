@@ -311,6 +311,7 @@ jobs:
 
       - name: Test single- and multi-report USB HID gamepad parsing and state merging
         run: |
+          test -s kernel/src/usb_hid.h
           cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
             -Ikernel/src kernel/src/usb_hid.c \
             kernel/tests/usb_hid_gamepad_test.c \

@@ -12,6 +12,7 @@
 #include "random.h"
 #include "xhci_ownership.h"
 #include "xhci_ports.h"
+#include "xhci_input_retry.h"
 #include "xhci_power.h"
 #include "usb_host_controller.h"
 #include "ehci_controller.h"
@@ -386,6 +387,8 @@ struct xhci_controller {
      * resetting unrelated connected devices after failed HID probing. */
     bool root_port_connected[NEXUS_XHCI_MAX_ROOT_PORTS + 1U];
     uint8_t root_port_reset_attempts[NEXUS_XHCI_MAX_ROOT_PORTS + 1U];
+    struct nexus_xhci_input_retry_state input_retry[
+        NEXUS_XHCI_MAX_ROOT_PORTS + 1U];
     uint64_t erst_physical;
     struct xhci_mmio_mapping mappings[XHCI_MAX_MMIO_PAGES];
     size_t mapping_count;
@@ -397,6 +400,32 @@ struct xhci_controller {
 };
 
 static struct xhci_controller controller;
+
+static void xhci_schedule_input_retry(struct xhci_controller *xhci,
+                                     uint8_t root_port) {
+    if (xhci == NULL || root_port == 0U ||
+        root_port > xhci->max_ports) return;
+    struct nexus_xhci_input_retry_state *retry =
+        &xhci->input_retry[root_port];
+    if (nexus_xhci_input_retry_schedule(retry, timer_ticks())) {
+        serial_write("xHCI: scheduled bounded HID re-enumeration on root port ");
+        serial_write_hex(root_port);
+        serial_write(" attempt=");
+        serial_write_hex(retry->attempts);
+        serial_write("\r\n");
+    } else if (retry->pending) {
+        serial_write("xHCI: HID re-enumeration retry limit reached on root port ");
+        serial_write_hex(root_port);
+        serial_write("\r\n");
+    }
+}
+
+static void xhci_clear_input_retry(struct xhci_controller *xhci,
+                                   uint8_t root_port) {
+    if (xhci == NULL || root_port == 0U ||
+        root_port > NEXUS_XHCI_MAX_ROOT_PORTS) return;
+    nexus_xhci_input_retry_clear(&xhci->input_retry[root_port]);
+}
 
 static bool xhci_alloc_page(uint64_t *physical, volatile uint8_t **virtual_address) {
     if (physical == NULL || virtual_address == NULL ||
@@ -4197,7 +4226,9 @@ static bool xhci_initialize_hub(struct xhci_controller *xhci,
 static bool xhci_enumerate_hid_port(struct xhci_controller *xhci,
                                     const struct nexus_usb_path *path,
                                     uint8_t speed,
-                                    struct xhci_hid_device *device) {
+                                    struct xhci_hid_device *device,
+                                    bool *input_candidate) {
+    if (input_candidate != NULL) *input_candidate = false;
     if (xhci == NULL || path == NULL || device == NULL ||
         path->root_port == 0U) return false;
     *device = (struct xhci_hid_device){0};
@@ -4262,6 +4293,10 @@ static bool xhci_enumerate_hid_port(struct xhci_controller *xhci,
             serial_write("/");
             serial_write_hex(config_buffer[descriptor_offset + 7U]);
             serial_write("\r\n");
+            if (config_buffer[descriptor_offset + 5U] == 3U ||
+                config_buffer[descriptor_offset + 5U] == 9U) {
+                if (input_candidate != NULL) *input_candidate = true;
+            }
             if (config_buffer[descriptor_offset + 5U] == 9U) {
                 has_usb_hub_interface = true;
                 hub_multi_tt = config_buffer[descriptor_offset + 7U] == 2U;
@@ -4274,6 +4309,8 @@ static bool xhci_enumerate_hid_port(struct xhci_controller *xhci,
         nexus_bluetooth_usb_find_interface(
             (const uint8_t *)(uintptr_t)config_buffer,
             total_length, &bluetooth_interface);
+    if (has_bluetooth_interface && input_candidate != NULL)
+        *input_candidate = true;
     if (has_usb_hub_interface) {
         serial_write("xHCI: USB hub interface found; configuration=");
         serial_write_hex(config_buffer[5]);
@@ -4623,10 +4660,18 @@ static bool xhci_try_controller(const struct nexus_pci_device *pci_device) {
         struct nexus_usb_path path = {0};
         if (!nexus_usb_path_root(port_number, &path)) continue;
         struct xhci_hid_device device = {0};
-        if (!xhci_enumerate_hid_port(xhci, &path, speed, &device))
+        bool input_candidate = false;
+        if (!xhci_enumerate_hid_port(xhci, &path, speed, &device,
+                                     &input_candidate)) {
+            if (input_candidate) xhci_schedule_input_retry(xhci, port_number);
             continue;
-        if (!xhci_attach_hid_device(xhci, &device))
+        }
+        if (!xhci_attach_hid_device(xhci, &device)) {
             xhci_release_hid_device(xhci, &device);
+            if (input_candidate) xhci_schedule_input_retry(xhci, port_number);
+        } else {
+            xhci_clear_input_retry(xhci, port_number);
+        }
     }
     bool any_gamepad = false;
     for (size_t i = 0U; i < XHCI_MAX_GAMEPADS; ++i)
@@ -4991,6 +5036,7 @@ static void xhci_poll_usb_hubs(struct xhci_controller *xhci) {
 
 static void xhci_rescan_root_ports_internal(struct xhci_controller *xhci) {
     if (xhci == NULL || !xhci->initialized) return;
+    const uint64_t now = timer_ticks();
     for (uint16_t port = 1U; port <= xhci->max_ports; ++port) {
         const uint8_t port_number = (uint8_t)port;
         uint64_t port_offset = 0U;
@@ -4999,37 +5045,63 @@ static void xhci_rescan_root_ports_internal(struct xhci_controller *xhci) {
                 port_number, &port_offset) ||
             !xhci_read32(xhci, port_offset, &port_status)) continue;
 
-        /* Only enumerate on an observed disconnected -> connected edge.
-         * This keeps periodic recovery polling from resetting attached
-         * storage, hubs, audio, or other non-HID devices over and over. */
-        if (!nexus_xhci_port_connection_changed(
-                xhci->root_port_connected[port_number], port_status))
-            continue;
-        xhci->root_port_connected[port_number] =
-            nexus_xhci_port_connected(port_status);
+        const bool connected = nexus_xhci_port_connected(port_status);
+        const bool changed =
+            xhci->root_port_connected[port_number] != connected;
+        const bool retry_due = nexus_xhci_input_retry_due(
+            &xhci->input_retry[port_number], now);
 
-        if (!xhci->root_port_connected[port_number]) {
+        if (!connected) {
+            if (xhci->root_port_connected[port_number] ||
+                xhci->input_retry[port_number].pending)
+                xhci_detach_port(xhci, port_number);
+            xhci->root_port_connected[port_number] = false;
             xhci->root_port_reset_attempts[port_number] = 0U;
-            xhci_detach_port(xhci, port_number);
+            xhci_clear_input_retry(xhci, port_number);
             continue;
         }
 
-        uint8_t speed = 0U;
-        if (!xhci_port_reset(xhci, port_number, &speed)) {
+        /* Do not reset unrelated attached devices during watchdog scans.
+         * Retry only a new connection or a previously identified input path. */
+        if (!changed && !retry_due) continue;
+        xhci->root_port_connected[port_number] = true;
+
+        uint8_t speed = nexus_xhci_port_speed_id(port_status);
+        const bool need_reset = changed || (port_status & XHCI_PORT_PED) == 0U;
+        if (need_reset && !xhci_port_reset(xhci, port_number, &speed)) {
             (void)nexus_xhci_port_reset_failed(
                 &xhci->root_port_reset_attempts[port_number],
                 &xhci->root_port_connected[port_number]);
+            if (xhci->input_retry[port_number].pending)
+                xhci_schedule_input_retry(xhci, port_number);
             continue;
         }
-        nexus_xhci_port_reset_succeeded(
-            &xhci->root_port_reset_attempts[port_number]);
+        if (need_reset)
+            nexus_xhci_port_reset_succeeded(
+                &xhci->root_port_reset_attempts[port_number]);
+
         struct nexus_usb_path path = {0};
-        if (!nexus_usb_path_root(port_number, &path)) continue;
-        struct xhci_hid_device device = {0};
-        if (!xhci_enumerate_hid_port(xhci, &path, speed, &device))
+        if (!nexus_usb_path_root(port_number, &path)) {
+            xhci_clear_input_retry(xhci, port_number);
             continue;
-        if (!xhci_attach_hid_device(xhci, &device))
+        }
+        struct xhci_hid_device device = {0};
+        bool input_candidate = false;
+        if (!xhci_enumerate_hid_port(xhci, &path, speed, &device,
+                                     &input_candidate)) {
+            if (input_candidate ||
+                xhci->input_retry[port_number].pending)
+                xhci_schedule_input_retry(xhci, port_number);
+            else
+                xhci_clear_input_retry(xhci, port_number);
+            continue;
+        }
+        if (!xhci_attach_hid_device(xhci, &device)) {
             xhci_release_hid_device(xhci, &device);
+            if (input_candidate) xhci_schedule_input_retry(xhci, port_number);
+        } else {
+            xhci_clear_input_retry(xhci, port_number);
+        }
     }
 }
 
@@ -5051,6 +5123,7 @@ static void xhci_handle_port_status_change(struct xhci_controller *xhci,
         nexus_xhci_port_connected(port_status);
     if (!xhci->root_port_connected[port_number]) {
         xhci->root_port_reset_attempts[port_number] = 0U;
+        xhci_clear_input_retry(xhci, port_number);
         xhci_detach_port(xhci, port_number);
         return;
     }
@@ -5069,18 +5142,26 @@ static void xhci_handle_port_status_change(struct xhci_controller *xhci,
     struct nexus_usb_path path = {0};
     if (!nexus_usb_path_root(port_number, &path)) return;
     struct xhci_hid_device device = {0};
-    if (!xhci_enumerate_hid_port(xhci, &path, speed, &device))
+    bool input_candidate = false;
+    if (!xhci_enumerate_hid_port(xhci, &path, speed, &device,
+                                 &input_candidate)) {
+        if (input_candidate) xhci_schedule_input_retry(xhci, port_number);
         return;
+    }
 
-    if (!xhci_attach_hid_device(xhci, &device))
+    if (!xhci_attach_hid_device(xhci, &device)) {
         xhci_release_hid_device(xhci, &device);
+        if (input_candidate) xhci_schedule_input_retry(xhci, port_number);
+    } else {
+        xhci_clear_input_retry(xhci, port_number);
+    }
 }
 
 bool xhci_init(void) {
     usb_hid_keyboard_reset();
     uint32_t candidates = 0U;
     serial_write("USB: scanning PCI inventory for xHCI host controllers\r\n");
-    for (uint32_t i = 0U; i < pci_device_count(); ++i) {
+    for (uint32_t i = 0U; i < pci_stored_device_count(); ++i) {
         const struct nexus_pci_device *device = pci_device_at(i);
         if (device == NULL) continue;
         const enum nexus_usb_host_controller_kind host_kind =

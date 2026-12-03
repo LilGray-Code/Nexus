@@ -18,7 +18,7 @@ trap cleanup EXIT HUP INT TERM
 # separate request can race a CDN/cache update and compare different versions.
 # This digest is for curl.se/ca/cacert.pem with Mozilla data dated 2026-12-03.
 EXPECTED_SHA256="e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12"
-EXPECTED_MOZILLA_DATE="Thu Dec 3 04:12:02 2026 GMT"
+EXPECTED_MOZILLA_DATE="Thu Dec  3 04:12:02 2026 GMT"
 curl --fail --location --retry 3 --retry-all-errors https://curl.se/ca/cacert.pem --output "$TMP_DIR/cacert.pem"
 
 actual_sha256=$(sha256sum "$TMP_DIR/cacert.pem" | awk '{print $1}')

@@ -14,7 +14,27 @@ struct nexus_acpi_mcfg_region {
 };
 struct nexus_acpi_ioapic { uint8_t id; uint64_t physical_address; uint32_t gsi_base; };
 struct nexus_acpi_iso { uint8_t bus; uint8_t source_irq; uint32_t gsi; uint16_t flags; };
+struct nexus_acpi_table_inventory {
+    bool xsdt_present;
+    uint32_t root_entry_count;
+    uint32_t validated_root_table_count;
+    uint32_t ssdt_count;
+    uint32_t unknown_table_count;
+    bool fadt_present;
+    bool dsdt_present;
+    bool madt_present;
+    bool mcfg_present;
+    bool srat_present;
+    bool slit_present;
+    bool dmar_present;
+    bool ivrs_present;
+    bool pptt_present;
+    bool tpm2_present;
+    bool bgrt_present;
+    bool wsmt_present;
+};
 struct nexus_acpi_topology {
+    struct nexus_acpi_table_inventory tables;
     bool hpet_present;
     uint64_t hpet_physical_address;
     uint16_t hpet_minimum_tick;

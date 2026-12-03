@@ -301,6 +301,40 @@ static void catalog_root_tables(const struct acpi_root_info *root) {
             topology.tables.bgrt_present = true;
         } else if (signature_equals(table->signature, "WSMT", 4U)) {
             topology.tables.wsmt_present = true;
+        } else if (signature_equals(table->signature, "BERT", 4U)) {
+            topology.tables.bert_present = true;
+        } else if (signature_equals(table->signature, "HEST", 4U)) {
+            topology.tables.hest_present = true;
+        } else if (signature_equals(table->signature, "EINJ", 4U)) {
+            topology.tables.einj_present = true;
+        } else if (signature_equals(table->signature, "ERST", 4U)) {
+            topology.tables.erst_present = true;
+        } else if (signature_equals(table->signature, "HMAT", 4U)) {
+            topology.tables.hmat_present = true;
+        } else if (signature_equals(table->signature, "NFIT", 4U)) {
+            topology.tables.nfit_present = true;
+        } else if (signature_equals(table->signature, "PCCT", 4U)) {
+            topology.tables.pcct_present = true;
+        } else if (signature_equals(table->signature, "SPCR", 4U)) {
+            topology.tables.spcr_present = true;
+        } else if (signature_equals(table->signature, "WAET", 4U)) {
+            topology.tables.waet_present = true;
+        } else if (signature_equals(table->signature, "ECDT", 4U)) {
+            topology.tables.ecdt_present = true;
+        } else if (signature_equals(table->signature, "WDAT", 4U)) {
+            topology.tables.wdat_present = true;
+        } else if (signature_equals(table->signature, "LPIT", 4U)) {
+            topology.tables.lpit_present = true;
+        } else if (signature_equals(table->signature, "MSCT", 4U)) {
+            topology.tables.msct_present = true;
+        } else if (signature_equals(table->signature, "MPST", 4U)) {
+            topology.tables.mpst_present = true;
+        } else if (signature_equals(table->signature, "SBST", 4U)) {
+            topology.tables.sbst_present = true;
+        } else if (signature_equals(table->signature, "DBG2", 4U)) {
+            topology.tables.dbg2_present = true;
+        } else if (signature_equals(table->signature, "IORT", 4U)) {
+            topology.tables.iort_present = true;
         } else if (!signature_equals(table->signature, "HPET", 4U)) {
             if (topology.tables.unknown_table_count != UINT32_MAX)
                 ++topology.tables.unknown_table_count;

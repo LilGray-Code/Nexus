@@ -389,7 +389,8 @@ def exercise_desktop_mouse_controls(
     menu_y = taskbar_top - menu_height + 4 if taskbar_top > menu_height else top_limit
     if menu_y < top_limit:
         menu_y = top_limit
-    first_app_x = 72
+    # Keep both axes moving on the path from the taskbar to the launcher row.
+    first_app_x = 270
     first_app_y = menu_y + 80 + 16
     move_cursor_to(
         qmp, serial_log, first_app_x, first_app_y,

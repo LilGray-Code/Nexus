@@ -58,6 +58,15 @@ jobs:
           cc -std=gnu11 -O2 -Wall -Wextra -Werror -DNEXUS_INPUT_HOST_TEST -ffunction-sections -fdata-sections -Ikernel/src kernel/src/input.c kernel/tests/input_queue_test.c -Wl,--gc-sections -o /tmp/nexus-input-queue-test
           /tmp/nexus-input-queue-test
 
+      - name: Test bounded xHCI HID recovery backoff
+        shell: bash
+        run: |
+          set -euo pipefail
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Ikernel/src \
+            kernel/tests/xhci_input_retry_test.c \
+            -o /tmp/nexus-xhci-input-retry-test
+          /tmp/nexus-xhci-input-retry-test
+
       - name: Validate USB hub, composite HID, multi-report gamepads, and Bluetooth runtime protocols
         shell: bash
         run: |

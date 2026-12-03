@@ -3625,7 +3625,8 @@ static bool xhci_configure_secondary_hid_interface(
             xhci, &endpoint, selected->number,
             selected->report_descriptor_length, endpoint.max_packet,
             wanted, false);
-    }    if (!boot_protocol_ready && !report_protocol_ready) {
+    }
+    if (!boot_protocol_ready && !report_protocol_ready) {
         (void)memory_free_page(endpoint.report_buffer_physical);
         return false;
     }
@@ -3716,7 +3717,7 @@ static bool xhci_configure_extra_hid_interface(
                 xhci_control_transfer(xhci, &endpoint, 0x21U, 0x0BU,
                     0U, selected->number, NULL, 0U);
     } else {
-        /* Non-boot HID interfaces are classified from their report descriptor.    } else {
+    } else {
         /* Non-boot HID interfaces are classified from their report descriptor.
          * Gamepads and unsupported/vendor-specific layouts are rejected here. */
         if (xhci_load_generic_hid_report_protocol(
@@ -4418,7 +4419,6 @@ static bool xhci_enumerate_hid_port(struct xhci_controller *xhci,
             serial_write("xHCI: keyboard using boot protocol fallback\r\n");
         }
     }
-    if (!xhci_configure_interrupt_endpoint(xhci, device, endpoint_address,    }
     if (!xhci_configure_interrupt_endpoint(xhci, device, endpoint_address,
                                            max_packet, interval, speed))
         goto failed;

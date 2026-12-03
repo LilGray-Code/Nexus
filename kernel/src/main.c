@@ -631,8 +631,8 @@ void kmain(void) {
         serial_write_hex(firmware->memory_installed_capacity_bytes);
         serial_write("; maximum bytes ");
         serial_write_hex(firmware->memory_array_max_capacity_bytes);
-        serial_write("; configured speed MHz ");
-        serial_write_hex(firmware->memory_configured_speed_mhz);
+        serial_write("; configured speed MT/s ");
+        serial_write_hex(firmware->memory_configured_speed_mt_s);
         serial_write("\r\n");
     }
     const struct nexus_acpi_topology *acpi_inventory = acpi_get_topology();

@@ -1382,7 +1382,8 @@ static bool xhci_configure_hid_interrupt_endpoint(
         interface->endpoint_in == 0U || interface->max_packet == 0U)
         return false;
     if (speed >= 4U) {
-        if (!interface->has_superspeed_companion) return false;
+        if (!interface->has_superspeed_companion ||
+            interface->interval > 16U) return false;
         return xhci_configure_interrupt_endpoint_ex(
             xhci, device, interface->endpoint_in, interface->max_packet,
             interface->interval, speed, interface->max_burst_size,

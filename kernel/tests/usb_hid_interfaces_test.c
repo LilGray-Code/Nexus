@@ -146,9 +146,11 @@ static void test_superspeed_hid_endpoint_companion(void) {
     uint8_t malformed[sizeof(superspeed_keyboard_config)];
     for (size_t i = 0U; i < sizeof(malformed); ++i)
         malformed[i] = superspeed_keyboard_config[i];
-    malformed[35U] = 0x31U; /* A companion must have descriptor type 0x30. */
-    assert(!nexus_usb_hid_collect_interfaces(
+    malformed[35U] = 0x31U; /* Not a USB 3 companion descriptor. */
+    assert(nexus_usb_hid_collect_interfaces(
         malformed, sizeof(malformed), &set));
+    assert(set.interface_count == 1U);
+    assert(!set.interfaces[0].has_superspeed_companion);
 
     for (size_t i = 0U; i < sizeof(malformed); ++i)
         malformed[i] = superspeed_keyboard_config[i];

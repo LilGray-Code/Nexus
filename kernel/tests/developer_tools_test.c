@@ -1,5 +1,7 @@
 #include "diagnostics.h"
 
+#include "acpi.h"
+#include "firmware.h"
 #include "blockdev.h"
 #include "cpu.h"
 #include "driver_manager.h"
@@ -13,6 +15,51 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+
+static struct nexus_firmware_info mock_firmware = {
+    .firmware_type = 2U,
+    .acpi_present = true,
+    .acpi_revision = 6U,
+    .smbios_present = true,
+    .smbios_64bit = true,
+    .smbios_major = 3U,
+    .smbios_minor = 6U,
+    .smbios_table_present = true,
+    .smbios_table_valid = true,
+    .smbios_table_size = 1024U,
+    .smbios_structure_count = 12U,
+    .bios_vendor = "Nexus Firmware Labs",
+    .bios_version = "Nexus UEFI 4.2",
+    .bios_release_date = "12/02/2026",
+    .system_manufacturer = "Example Systems",
+    .system_product_name = "Nexus Test Workstation",
+    .board_manufacturer = "Example Board Co.",
+    .board_product_name = "NX Board"
+};
+static struct nexus_acpi_topology mock_acpi = {
+    .tables = {
+        .xsdt_present = true,
+        .root_entry_count = 10U,
+        .validated_root_table_count = 9U,
+        .ssdt_count = 3U,
+        .fadt_present = true,
+        .dsdt_present = true,
+        .madt_present = true,
+        .mcfg_present = true,
+        .srat_present = true,
+        .dmar_present = true,
+        .tpm2_present = true
+    }
+};
+const struct nexus_firmware_info *nexus_firmware_get_info(void) {
+    return &mock_firmware;
+}
+const char *nexus_firmware_type_label(void) {
+    return "UEFI 64-BIT";
+}
+const struct nexus_acpi_topology *acpi_get_topology(void) {
+    return &mock_acpi;
+}
 
 static struct nexus_cpu_info mock_cpu = {
     .cpuid_available = true,
@@ -158,7 +205,7 @@ int main(void) {
     _Static_assert((NEXUS_CPU_FEATURE_AVX512VNNI &
                     NEXUS_CPU_FEATURE_AVX512F) == 0U,
                    "CPU feature masks must remain distinct");
-    char output[160];
+    char output[256];
 
     assert(nexus_diagnostics_command("cpu", output, sizeof(output)));
     assert(has(output, "GenuineIntel") && has(output, "AVX2-hw yes"));
@@ -188,6 +235,17 @@ int main(void) {
 
     assert(nexus_diagnostics_command("sysinfo", output, sizeof(output)));
     assert(has(output, "uptime 23s") && has(output, "2048/8192 MiB"));
+
+    assert(nexus_diagnostics_command("firmware", output, sizeof(output)));
+    assert(has(output, "UEFI 64-BIT") && has(output, "ACPI revision 6"));
+    assert(has(output, "SMBIOS 3.6 table-valid records 12"));
+    assert(has(output, "Example Systems Nexus Test Workstation"));
+    assert(has(output, "Example Board Co. NX Board"));
+    assert(has(output, "Nexus Firmware Labs Nexus UEFI 4.2"));
+    assert(has(output, "XSDT 9/10 valid"));
+    assert(has(output, "FADT/DSDT yes/yes") && has(output, "DMAR"));
+    assert(nexus_diagnostics_command("platform", output, sizeof(output)));
+    assert(has(output, "Nexus Test Workstation"));
 
     assert(nexus_diagnostics_command("logs", output, sizeof(output)));
     assert(has(output, "BOOT OK"));

@@ -142,6 +142,13 @@ def build_command(args: argparse.Namespace, qmp_socket: Path,
     # "ps2" deliberately leaves USB input devices unattached so QEMU's
     # i8042 keyboard and mouse are the only active input peripherals.
     if args.mode == "installer":
+        # An NVMe target makes the installer drive row and firmware controls
+        # real, visible hit targets during the mouse UI regression test.
+        if args.disk is not None:
+            command += [
+                "-drive", f"file={args.disk},if=none,id=installer-target,format=raw",
+                "-device", "nvme,drive=installer-target,serial=NEXUSINPUT0002",
+            ]
         command += ["-cdrom", str(args.iso), "-boot", "d"]
     else:
         command += [
@@ -230,6 +237,186 @@ def wait_for_cursor_motion(
             f"position=({x},{y}) screen=({width},{height})"
         )
     return x, y, width, height
+
+
+def move_cursor_to(qmp: QMP, serial_log: Path, target_x: int,
+                    target_y: int, description: str) -> tuple[int, int, int, int]:
+    """Move the pointer to a framebuffer target using bounded HID-sized steps."""
+    log = serial_log.read_text(encoding="utf-8", errors="replace")
+    positions = cursor_positions(log)
+    if not positions:
+        raise RuntimeError("Nexus has not painted a cursor before UI hit testing")
+    current = positions[-1]
+
+    for _ in range(64):
+        dx = target_x - current[0]
+        dy = target_y - current[1]
+        if abs(dx) <= 7 and abs(dy) <= 7:
+            return current
+
+        # Keep each relative USB HID report in the signed 8-bit boot range.
+        step_x = max(-48, min(48, dx))
+        step_y = max(-48, min(48, dy))
+        previous_count = len(positions)
+        qmp.hmp(f"mouse_move {step_x} {step_y}")
+        log = wait_for_predicate(
+            serial_log,
+            lambda text: len(cursor_positions(text)) > previous_count,
+            description,
+            timeout=4,
+        )
+        positions = cursor_positions(log)
+        current = positions[-1]
+
+    raise RuntimeError(
+        f"cursor did not reach requested UI target ({target_x},{target_y}); "
+        f"last painted position was ({current[0]},{current[1]})"
+    )
+
+
+def click_left_mouse(qmp: QMP) -> None:
+    qmp.hmp("mouse_button 1")
+    time.sleep(0.08)
+    qmp.hmp("mouse_button 0")
+    time.sleep(0.08)
+
+
+def exercise_installer_mouse_controls(
+    qmp: QMP, serial_log: Path
+) -> None:
+    """Click the actual installer drive selector and firmware controls."""
+    positions = cursor_positions(
+        serial_log.read_text(encoding="utf-8", errors="replace")
+    )
+    if not positions:
+        raise RuntimeError("installer did not paint its cursor")
+    _x, _y, width, height = positions[-1]
+    if width < 700 or height < 500:
+        raise RuntimeError(
+            f"installer framebuffer is too small for UI test: {width}x{height}"
+        )
+
+    # The dedicated installer window begins at (8,8); its content origin is
+    # offset by (32,48), shared by the draw and mouse-hit-test coordinates.
+    dropdown_x = 8 + 32 + 70
+    dropdown_y = 8 + 48 + 62
+    move_cursor_to(
+        qmp, serial_log, dropdown_x, dropdown_y,
+        "cursor movement to the installer drive selector",
+    )
+
+    # The earlier, deliberate click outside the dropdown closed the
+    # installer list. Verify that known state, then require fresh serial
+    # markers for each subsequent click rather than accepting stale markers.
+    close_marker = "NEXUS INSTALLER DROPDOWN CLOSED BY MOUSE"
+    open_marker = "NEXUS INSTALLER DROPDOWN OPEN BY MOUSE"
+    initial_log = serial_log.read_text(encoding="utf-8", errors="replace")
+    close_count = initial_log.count(close_marker)
+    if close_count == 0:
+        raise RuntimeError(
+            "installer dropdown was not observed closing after the initial "
+            "outside click"
+        )
+
+    open_count = initial_log.count(open_marker)
+    click_left_mouse(qmp)
+    wait_for_predicate(
+        serial_log,
+        lambda log: log.count(open_marker) > open_count,
+        "installer drive selector opened by a fresh left-click",
+    )
+
+    # Move far enough across both axes to make each HID report observable,
+    # then click the first target row in the open dropdown.
+    first_drive_x = 8 + 32 + 310
+    first_drive_y = 8 + 48 + 96
+    move_cursor_to(
+        qmp, serial_log, first_drive_x, first_drive_y,
+        "cursor movement to the first installer target-drive row",
+    )
+    selected_marker = "NEXUS INSTALLER DRIVE SELECTED BY MOUSE index="
+    before_select_count = serial_log.read_text(
+        encoding="utf-8", errors="replace"
+    ).count(selected_marker)
+    close_count = serial_log.read_text(
+        encoding="utf-8", errors="replace"
+    ).count(close_marker)
+    click_left_mouse(qmp)
+    wait_for_predicate(
+        serial_log,
+        lambda log: log.count(selected_marker) > before_select_count,
+        "installer target drive selected by a fresh left-click",
+    )
+    wait_for_predicate(
+        serial_log,
+        lambda log: log.count(close_marker) > close_count,
+        "installer drive selector closed after choosing a target",
+    )
+
+    firmware_x = 8 + 32 + 52
+    firmware_y = 8 + 48 + 170
+    move_cursor_to(
+        qmp, serial_log, firmware_x, firmware_y,
+        "cursor movement to the installer UEFI selection control",
+    )
+    click_left_mouse(qmp)
+    wait_for_predicate(
+        serial_log,
+        lambda log: "NEXUS INSTALLER FIRMWARE SELECTED BY MOUSE: UEFI" in log,
+        "installer UEFI option activated by left-click",
+    )
+    print("Installer drive dropdown and UEFI option activated by mouse")
+
+
+def exercise_desktop_mouse_controls(
+    qmp: QMP, serial_log: Path
+) -> None:
+    """Click Start and launch the first app through the desktop shell."""
+    positions = cursor_positions(
+        serial_log.read_text(encoding="utf-8", errors="replace")
+    )
+    if not positions:
+        raise RuntimeError("desktop did not paint its cursor")
+    _x, _y, width, height = positions[-1]
+    if width < 700 or height < 500:
+        raise RuntimeError(
+            f"desktop framebuffer is too small for shell UI test: {width}x{height}"
+        )
+
+    taskbar_height = max(height // 11, 48)
+    start_x = 55
+    start_y = height - taskbar_height + 24
+    move_cursor_to(
+        qmp, serial_log, start_x, start_y,
+        "cursor movement to the desktop Start button",
+    )
+    click_left_mouse(qmp)
+    wait_for_predicate(
+        serial_log,
+        lambda log: "NEXUS START MENU OPEN BY MOUSE" in log,
+        "desktop Start menu opened by left-click",
+    )
+
+    taskbar_top = height - taskbar_height
+    top_limit = max(height // 16, 34) + 8
+    menu_height = 294
+    menu_y = taskbar_top - menu_height + 4 if taskbar_top > menu_height else top_limit
+    if menu_y < top_limit:
+        menu_y = top_limit
+    # Keep both axes moving on the path from the taskbar to the launcher row.
+    first_app_x = 270
+    first_app_y = menu_y + 80 + 16
+    move_cursor_to(
+        qmp, serial_log, first_app_x, first_app_y,
+        "cursor movement to the first desktop Start menu app",
+    )
+    click_left_mouse(qmp)
+    wait_for_predicate(
+        serial_log,
+        lambda log: "NEXUS START MENU APP OPEN BY MOUSE index=" in log,
+        "desktop app launched from the Start menu by left-click",
+    )
+    print("Desktop Start menu and first app activated by mouse")
 
 
 def exercise_context_menu(qmp: QMP, serial_log: Path, mode: str) -> None:
@@ -400,6 +587,13 @@ def exercise_usb_inputs(qmp: QMP, serial_log: Path, topology: str, mode: str) ->
         ),
         "USB mouse wheel-up event in the desktop event dispatcher",
     )
+
+    # Go beyond raw event delivery: left-click real controls in each UI mode.
+    if mode == "installer":
+        exercise_installer_mouse_controls(qmp, serial_log)
+    else:
+        exercise_desktop_mouse_controls(qmp, serial_log)
+
     print(f"USB HID mouse selected: {selected.get('name')} (index {index})")
     print("USB keyboard A make/break reached Nexus input dispatcher")
     print("USB mouse motion/click/wheel reached Nexus input dispatcher")
@@ -558,6 +752,8 @@ def main() -> None:
         parser.error("--iso is required for installer mode")
     if args.mode == "desktop" and (args.disk is None or not args.disk.is_file()):
         parser.error("--disk is required for desktop mode")
+    if args.disk is not None and not args.disk.is_file():
+        parser.error("--disk must refer to an existing raw image")
     if not args.firmware_code.is_file() or not args.firmware_vars.is_file():
         parser.error("OVMF firmware code/variables files must exist")
 

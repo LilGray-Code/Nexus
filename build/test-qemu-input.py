@@ -167,6 +167,69 @@ def usb_mouse_click_dispatched(log: str) -> bool:
     )
 
 
+def cursor_positions(log: str) -> list[tuple[int, int, int, int]]:
+    """Return framebuffer cursor paints as (x, y, width, height)."""
+    positions: list[tuple[int, int, int, int]] = []
+    marker = "NEXUS CURSOR PAINTED "
+    for line in log.splitlines():
+        if marker not in line:
+            continue
+        fields: dict[str, int] = {}
+        for token in line.split(marker, 1)[1].split():
+            if "=" not in token:
+                continue
+            key, value = token.split("=", 1)
+            try:
+                fields[key] = int(value, 16)
+            except ValueError:
+                continue
+        if all(key in fields for key in (
+            "x", "y", "screen-width", "screen-height"
+        )):
+            positions.append((
+                fields["x"], fields["y"],
+                fields["screen-width"], fields["screen-height"],
+            ))
+    return positions
+
+
+def wait_for_cursor_motion(
+    serial_log: Path,
+    baseline_positions: list[tuple[int, int, int, int]],
+    description: str,
+) -> tuple[int, int, int, int]:
+    """Require a painted cursor to move on both axes and stay on-screen."""
+    if not baseline_positions:
+        raise RuntimeError("Nexus did not paint an initial framebuffer cursor")
+    baseline = baseline_positions[-1]
+    baseline_count = len(baseline_positions)
+
+    def moved(log: str) -> bool:
+        current = cursor_positions(log)
+        return any(
+            x != baseline[0] and y != baseline[1]
+            for x, y, _width, _height in current[baseline_count:]
+        )
+
+    log = wait_for_predicate(
+        serial_log, moved, description, timeout=8
+    )
+    current = cursor_positions(log)
+    moved_positions = [
+        position for position in current[baseline_count:]
+        if position[0] != baseline[0] and position[1] != baseline[1]
+    ]
+    if not moved_positions:
+        raise RuntimeError("cursor movement marker disappeared unexpectedly")
+    x, y, width, height = moved_positions[-1]
+    if width == 0 or height == 0 or x >= width or y >= height:
+        raise RuntimeError(
+            f"framebuffer cursor escaped screen bounds: "
+            f"position=({x},{y}) screen=({width},{height})"
+        )
+    return x, y, width, height
+
+
 def exercise_usb_inputs(qmp: QMP, serial_log: Path, topology: str) -> None:
     mice = qmp.command("query-mice")
     if not isinstance(mice, list):
@@ -239,10 +302,21 @@ def exercise_usb_inputs(qmp: QMP, serial_log: Path, topology: str) -> None:
         "USB keyboard make/break in the desktop event dispatcher",
     )
 
-    # Move and click through the selected USB mouse, then verify both the
-    # USB-specific decoded report and the common installer/desktop event loop.
+    # Move the device and require the cursor to be repainted at new X/Y
+    # framebuffer coordinates. This tests the complete HID -> input queue ->
+    # desktop pointer state -> rasterized cursor path.
+    before_cursor = cursor_positions(
+        serial_log.read_text(encoding="utf-8", errors="replace")
+    )
     qmp.hmp("mouse_move 48 24")
-    time.sleep(0.15)
+    cursor = wait_for_cursor_motion(
+        serial_log, before_cursor,
+        "USB mouse movement to repaint the cursor at a new framebuffer position",
+    )
+    print(
+        "USB cursor moved to framebuffer position "
+        f"({cursor[0]},{cursor[1]}) within {cursor[2]}x{cursor[3]}"
+    )
     qmp.hmp("mouse_button 1")
     time.sleep(0.12)
     qmp.hmp("mouse_button 0")
@@ -377,8 +451,18 @@ def exercise_ps2_inputs(qmp: QMP, serial_log: Path) -> None:
         "PS/2 keyboard make/break in the common input dispatcher",
     )
 
+    before_cursor = cursor_positions(
+        serial_log.read_text(encoding="utf-8", errors="replace")
+    )
     qmp.hmp("mouse_move 48 24")
-    time.sleep(0.15)
+    cursor = wait_for_cursor_motion(
+        serial_log, before_cursor,
+        "PS/2 mouse movement to repaint the cursor at a new framebuffer position",
+    )
+    print(
+        "PS/2 cursor moved to framebuffer position "
+        f"({cursor[0]},{cursor[1]}) within {cursor[2]}x{cursor[3]}"
+    )
     qmp.hmp("mouse_button 1")
     time.sleep(0.12)
     qmp.hmp("mouse_button 0")

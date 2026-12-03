@@ -1485,10 +1485,10 @@ static void desktop_draw_hardware_overview(uint64_t x, uint64_t y) {
     /* SMBIOS-derived identity is useful for support and driver matching.
        Serial numbers and UUIDs are intentionally not shown. */
     size_t detail_length = 0U;
-    line[0] = '\\0';
+    line[0] = '\0';
     hardware_append_text(line, sizeof(line), &detail_length, "SYSTEM: ");
     hardware_append_text(line, sizeof(line), &detail_length,
-        firmware->system_manufacturer[0] != '\\0'
+        firmware->system_manufacturer[0] != '\0'
             ? firmware->system_manufacturer : "NOT REPORTED");
     hardware_append_text(line, sizeof(line), &detail_length, " ");
     hardware_append_text(line, sizeof(line), &detail_length,
@@ -1497,10 +1497,10 @@ static void desktop_draw_hardware_overview(uint64_t x, uint64_t y) {
     row += 16U;
 
     detail_length = 0U;
-    line[0] = '\\0';
+    line[0] = '\0';
     hardware_append_text(line, sizeof(line), &detail_length, "BOARD: ");
     hardware_append_text(line, sizeof(line), &detail_length,
-        firmware->board_manufacturer[0] != '\\0'
+        firmware->board_manufacturer[0] != '\0'
             ? firmware->board_manufacturer : "NOT REPORTED");
     hardware_append_text(line, sizeof(line), &detail_length, " ");
     hardware_append_text(line, sizeof(line), &detail_length,
@@ -1509,15 +1509,15 @@ static void desktop_draw_hardware_overview(uint64_t x, uint64_t y) {
     row += 16U;
 
     detail_length = 0U;
-    line[0] = '\\0';
+    line[0] = '\0';
     hardware_append_text(line, sizeof(line), &detail_length, "BIOS: ");
     hardware_append_text(line, sizeof(line), &detail_length,
-        firmware->bios_vendor[0] != '\\0'
+        firmware->bios_vendor[0] != '\0'
             ? firmware->bios_vendor : "VERSION NOT REPORTED");
     hardware_append_text(line, sizeof(line), &detail_length, " ");
     hardware_append_text(line, sizeof(line), &detail_length,
         firmware->bios_version);
-    if (firmware->bios_release_date[0] != '\\0') {
+    if (firmware->bios_release_date[0] != '\0') {
         hardware_append_text(line, sizeof(line), &detail_length, " ");
         hardware_append_text(line, sizeof(line), &detail_length,
                              firmware->bios_release_date);
@@ -1529,7 +1529,7 @@ static void desktop_draw_hardware_overview(uint64_t x, uint64_t y) {
     const struct nexus_acpi_table_inventory *tables =
         acpi != NULL ? &acpi->tables : NULL;
     detail_length = 0U;
-    line[0] = '\\0';
+    line[0] = '\0';
     hardware_append_text(line, sizeof(line), &detail_length, "ACPI: ");
     if (tables != NULL) {
         hardware_append_text(line, sizeof(line), &detail_length,

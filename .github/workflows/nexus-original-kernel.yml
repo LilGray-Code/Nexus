@@ -526,20 +526,26 @@ jobs:
 
       - name: Test USB keyboard and mouse in the live installer (xHCI)
         run: |
+          truncate -s 2G /tmp/nexus-input-installer-target.img
           cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/nexus-input-installer-vars.fd
           python3 build/test-qemu-input.py \
             --mode installer \
             --iso release/NexusOS-OriginalKernel-x86_64.iso \
+            --disk /tmp/nexus-input-installer-target.img \
+            --disk-interface nvme \
             --firmware-code /usr/share/OVMF/OVMF_CODE_4M.fd \
             --firmware-vars /tmp/nexus-input-installer-vars.fd
 
       - name: Test USB keyboard and mouse through a USB 2 hub (xHCI)
         run: |
+          truncate -s 2G /tmp/nexus-input-hub-installer-target.img
           cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/nexus-input-hub-installer-vars.fd
           python3 build/test-qemu-input.py \
             --mode installer \
             --topology hub \
             --iso release/NexusOS-OriginalKernel-x86_64.iso \
+            --disk /tmp/nexus-input-hub-installer-target.img \
+            --disk-interface nvme \
             --firmware-code /usr/share/OVMF/OVMF_CODE_4M.fd \
             --firmware-vars /tmp/nexus-input-hub-installer-vars.fd
 

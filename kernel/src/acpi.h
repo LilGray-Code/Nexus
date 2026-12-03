@@ -32,6 +32,23 @@ struct nexus_acpi_table_inventory {
     bool tpm2_present;
     bool bgrt_present;
     bool wsmt_present;
+    bool bert_present;
+    bool hest_present;
+    bool einj_present;
+    bool erst_present;
+    bool hmat_present;
+    bool nfit_present;
+    bool pcct_present;
+    bool spcr_present;
+    bool waet_present;
+    bool ecdt_present;
+    bool wdat_present;
+    bool lpit_present;
+    bool msct_present;
+    bool mpst_present;
+    bool sbst_present;
+    bool dbg2_present;
+    bool iort_present;
 };
 struct nexus_acpi_topology {
     struct nexus_acpi_table_inventory tables;

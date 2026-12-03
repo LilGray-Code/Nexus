@@ -291,6 +291,25 @@ jobs:
             --firmware-code /usr/share/OVMF/OVMF_CODE_4M.fd \
             --firmware-vars /usr/share/OVMF/OVMF_VARS_4M.fd
 
+      - name: Verify USB keyboard and mouse behind a two-tier USB 2 hub chain in installer and desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 build/test-qemu-input.py \
+            --mode installer \
+            --topology multi-hub \
+            --iso release/NexusOS-OriginalKernel-x86_64.iso \
+            --disk /tmp/nexus-installed-uefi.img \
+            --disk-interface nvme \
+            --firmware-code /usr/share/OVMF/OVMF_CODE_4M.fd \
+            --firmware-vars /usr/share/OVMF/OVMF_VARS_4M.fd
+          python3 build/test-qemu-input.py \
+            --mode desktop \
+            --topology multi-hub \
+            --disk /tmp/nexus-installed-uefi.img \
+            --firmware-code /usr/share/OVMF/OVMF_CODE_4M.fd \
+            --firmware-vars /usr/share/OVMF/OVMF_VARS_4M.fd
+
       - name: Verify PS/2 keyboard and mouse in installer and installed desktop
         shell: bash
         run: |

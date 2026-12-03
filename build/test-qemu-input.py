@@ -127,6 +127,16 @@ def build_command(args: argparse.Namespace, qmp_socket: Path,
             "-device", "usb-kbd,id=nexus-usb-keyboard,bus=xhci.0,port=1.1",
             "-device", "usb-mouse,id=nexus-usb-mouse,bus=xhci.0,port=1.2",
         ]
+    elif args.topology == "multi-hub":
+        # Place a second USB 2 hub downstream of the first hub. The devices
+        # therefore traverse two independently enumerated hub slots and have
+        # the physical QEMU paths 1.1.1 and 1.1.2.
+        command += [
+            "-device", "usb-hub,id=nexus-usb-hub-primary,bus=xhci.0,port=1",
+            "-device", "usb-hub,id=nexus-usb-hub-secondary,bus=xhci.0,port=1.1",
+            "-device", "usb-kbd,id=nexus-usb-keyboard,bus=xhci.0,port=1.1.1",
+            "-device", "usb-mouse,id=nexus-usb-mouse,bus=xhci.0,port=1.1.2",
+        ]
     elif args.topology == "direct":
         command += [
             "-device", "usb-kbd,id=nexus-usb-keyboard,bus=xhci.0",
@@ -626,11 +636,13 @@ def exercise_usb_inputs(qmp: QMP, serial_log: Path, topology: str, mode: str) ->
     )
 
     keyboard_port = (
-        "1.1" if topology == "hub"
+        "1.1.1" if topology == "multi-hub"
+        else "1.1" if topology == "hub"
         else "1" if topology == "case-panel" else None
     )
     mouse_port = (
-        "1.2" if topology == "hub"
+        "1.1.2" if topology == "multi-hub"
+        else "1.2" if topology == "hub"
         else "3" if topology == "case-panel" else None
     )
     qmp.command("device_add", {
@@ -741,7 +753,7 @@ def main() -> None:
     parser.add_argument("--qemu", default="qemu-system-x86_64")
     parser.add_argument("--mode", choices=("installer", "desktop"), required=True)
     parser.add_argument("--topology", choices=(
-        "direct", "hub", "case-panel", "ps2"
+        "direct", "hub", "multi-hub", "case-panel", "ps2"
     ), default="direct")
     parser.add_argument("--iso", type=Path)
     parser.add_argument("--disk", type=Path)
@@ -776,7 +788,7 @@ def main() -> None:
             )
         qmp = None
         try:
-            if args.topology == "hub":
+            if args.topology in ("hub", "multi-hub"):
                 required = (
                     "NEXUS K0 BOOT COMPLETE",
                     "NEXUS USB HUB READY",
@@ -864,7 +876,7 @@ def main() -> None:
                     f"keyboard={sorted(input_root_ports(final_topology_log, 'KEYBOARD'))}, "
                     f"mouse={sorted(input_root_ports(final_topology_log, 'MOUSE'))}"
                 )
-            if args.topology == "hub":
+            if args.topology in ("hub", "multi-hub"):
                 wait_for_predicate(
                     serial_log,
                     lambda log: (
@@ -874,6 +886,31 @@ def main() -> None:
                     "keyboard and mouse enumeration downstream of USB hub",
                     timeout=args.timeout,
                 )
+            if args.topology == "multi-hub":
+                def maximum_input_depth(log: str, device_kind: str) -> int:
+                    ready_marker = f"NEXUS USB HID {device_kind} READY"
+                    depths = []
+                    for line in log.splitlines():
+                        if ready_marker not in line or "depth=" not in line:
+                            continue
+                        raw_depth = line.split("depth=", 1)[1].split()[0]
+                        try:
+                            depths.append(int(raw_depth, 0))
+                        except ValueError:
+                            continue
+                    return max(depths, default=-1)
+
+                wait_for_predicate(
+                    serial_log,
+                    lambda log: (
+                        log.count("NEXUS USB HUB READY") >= 2
+                        and maximum_input_depth(log, "KEYBOARD") >= 2
+                        and maximum_input_depth(log, "MOUSE") >= 2
+                    ),
+                    "keyboard and mouse behind two independently enumerated USB hubs",
+                    timeout=args.timeout,
+                )
+                print("Two-tier USB hub route verified for keyboard and mouse")
             if args.topology == "ps2":
                 exercise_ps2_inputs(qmp, serial_log, args.mode)
             else:

@@ -7749,36 +7749,47 @@ void desktop_handle_input(const struct nexus_input_event *event) {
     if (event->type == NEXUS_INPUT_MOUSE) {
         const int64_t sensitivity =
             desktop_settings.mouse_sensitivity_percent;
-        const int64_t scaled_dx =
-            (int64_t)event->mouse_dx * sensitivity + pointer_remainder_x;
-        const int64_t scaled_dy =
-            (int64_t)event->mouse_dy * sensitivity + pointer_remainder_y;
-        const int64_t move_x = scaled_dx / 100;
-        const int64_t move_y = scaled_dy / 100;
-        pointer_remainder_x = scaled_dx % 100;
-        pointer_remainder_y = scaled_dy % 100;
-
-        const int64_t next_x = pointer_x + move_x;
-        const int64_t next_y = pointer_y + move_y;
-        if (next_x < 0) {
-            pointer_x = 0;
-            pointer_remainder_x = 0;
-        } else if (screen_width == 0U ||
-                   (uint64_t)next_x >= screen_width) {
-            pointer_x = screen_width == 0U ? 0 : (int64_t)(screen_width - 1U);
+        if (event->mouse_absolute_x_valid && screen_width != 0U) {
+            /* Absolute USB HID pointers (touch displays, pen devices, air
+             * mice) carry a coordinate, not a relative movement delta. */
+            pointer_x = (int64_t)(((uint64_t)(screen_width - 1U) *
+                event->mouse_absolute_x + 32767U) / 65535U);
             pointer_remainder_x = 0;
         } else {
-            pointer_x = next_x;
+            const int64_t scaled_dx =
+                (int64_t)event->mouse_dx * sensitivity + pointer_remainder_x;
+            const int64_t move_x = scaled_dx / 100;
+            pointer_remainder_x = scaled_dx % 100;
+            const int64_t next_x = pointer_x + move_x;
+            if (next_x < 0) {
+                pointer_x = 0;
+                pointer_remainder_x = 0;
+            } else if ((uint64_t)next_x >= screen_width) {
+                pointer_x = (int64_t)(screen_width - 1U);
+                pointer_remainder_x = 0;
+            } else {
+                pointer_x = next_x;
+            }
         }
-        if (next_y < 0) {
-            pointer_y = 0;
-            pointer_remainder_y = 0;
-        } else if (screen_height == 0U ||
-                   (uint64_t)next_y >= screen_height) {
-            pointer_y = screen_height == 0U ? 0 : (int64_t)(screen_height - 1U);
+        if (event->mouse_absolute_y_valid && screen_height != 0U) {
+            pointer_y = (int64_t)(((uint64_t)(screen_height - 1U) *
+                event->mouse_absolute_y + 32767U) / 65535U);
             pointer_remainder_y = 0;
         } else {
-            pointer_y = next_y;
+            const int64_t scaled_dy =
+                (int64_t)event->mouse_dy * sensitivity + pointer_remainder_y;
+            const int64_t move_y = scaled_dy / 100;
+            pointer_remainder_y = scaled_dy % 100;
+            const int64_t next_y = pointer_y + move_y;
+            if (next_y < 0) {
+                pointer_y = 0;
+                pointer_remainder_y = 0;
+            } else if ((uint64_t)next_y >= screen_height) {
+                pointer_y = (int64_t)(screen_height - 1U);
+                pointer_remainder_y = 0;
+            } else {
+                pointer_y = next_y;
+            }
         }
         const uint8_t primary_button =
             desktop_settings.left_handed_mouse ? 2U : 1U;
@@ -8819,6 +8830,10 @@ void desktop_handle_input(const struct nexus_input_event *event) {
             };
             for (uint32_t i = 0U; i < steps; ++i)
                 desktop_handle_input(&horizontal_wheel_key);
+            /* The nested key events may update content, but the pointer is
+             * still repainted for this horizontal-scroll input report. */
+            draw_shell();
+            draw_pointer();
             return;
         }
         draw_shell();

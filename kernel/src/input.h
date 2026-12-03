@@ -38,6 +38,9 @@ bool input_pop_event(struct nexus_input_event *event);
 uint32_t input_dropped_event_count(void);
 void input_usb_keyboard_report_state(struct nexus_usb_keyboard_state *state,
                                      const uint8_t report[8]);
+void input_usb_keyboard_bitmap_report_state(
+    struct nexus_usb_keyboard_state *state, uint8_t modifiers,
+    const uint8_t usage_bitmap[32]);
 void input_usb_keyboard_report(const uint8_t report[8]);
 void input_usb_mouse_event(const struct nexus_usb_mouse_event *event);
 void input_usb_mouse_report_sized(const uint8_t *report, size_t report_length);

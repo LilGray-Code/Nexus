@@ -2506,6 +2506,83 @@ static void draw_shell(void) {
             graphics_draw_text(text_x, text_y + 370U,
                                "Your existing disks are not changed during this preview.",
                                1U, 170U, 191U, 211U);
+            if (installer_card_height >= 420U) {
+                const struct nexus_firmware_info *firmware =
+                    nexus_firmware_get_info();
+                char firmware_line[96] = {0};
+                size_t firmware_length = 0U;
+                hardware_append_text(firmware_line, sizeof(firmware_line),
+                                     &firmware_length, "BIOS: ");
+                if (firmware->bios_vendor[0] != '\0') {
+                    hardware_append_text(firmware_line, sizeof(firmware_line),
+                                         &firmware_length,
+                                         firmware->bios_vendor);
+                    hardware_append_text(firmware_line, sizeof(firmware_line),
+                                         &firmware_length, " ");
+                    hardware_append_text(firmware_line, sizeof(firmware_line),
+                                         &firmware_length,
+                                         firmware->bios_version);
+                } else {
+                    hardware_append_text(firmware_line, sizeof(firmware_line),
+                                         &firmware_length,
+                                         nexus_firmware_type_label());
+                }
+                graphics_draw_text(text_x, text_y + 390U, firmware_line, 1U,
+                                   170U, 225U, 190U);
+
+                const struct nexus_acpi_topology *installer_acpi =
+                    acpi_get_topology();
+                const struct nexus_acpi_table_inventory *tables =
+                    installer_acpi != NULL ? &installer_acpi->tables : NULL;
+                char platform_line[112] = {0};
+                size_t platform_length = 0U;
+                hardware_append_text(platform_line, sizeof(platform_line),
+                                     &platform_length, "PLATFORM: ");
+                if (tables != NULL) {
+                    hardware_append_text(platform_line, sizeof(platform_line),
+                                         &platform_length,
+                                         tables->xsdt_present ? "XSDT " : "RSDT ");
+                    hardware_append_flag(platform_line, sizeof(platform_line),
+                                         &platform_length,
+                                         tables->fadt_present, "FADT");
+                    hardware_append_flag(platform_line, sizeof(platform_line),
+                                         &platform_length,
+                                         tables->dsdt_present, "DSDT");
+                    hardware_append_flag(platform_line, sizeof(platform_line),
+                                         &platform_length,
+                                         tables->dmar_present, "DMAR");
+                    hardware_append_flag(platform_line, sizeof(platform_line),
+                                         &platform_length,
+                                         tables->ivrs_present, "IVRS");
+                    hardware_append_flag(platform_line, sizeof(platform_line),
+                                         &platform_length,
+                                         tables->tpm2_present, "TPM2");
+                } else {
+                    hardware_append_text(platform_line, sizeof(platform_line),
+                                         &platform_length, "ACPI INVENTORY UNAVAILABLE");
+                }
+                if (firmware->memory_installed_capacity_bytes != 0U) {
+                    char amount[21], slots[21], populated[21];
+                    format_u64(firmware->memory_installed_capacity_bytes /
+                        (1024ULL * 1024ULL * 1024ULL), amount);
+                    format_u64(firmware->memory_device_slots, slots);
+                    format_u64(firmware->memory_devices_present, populated);
+                    hardware_append_text(platform_line, sizeof(platform_line),
+                                         &platform_length, " | RAM ");
+                    hardware_append_text(platform_line, sizeof(platform_line),
+                                         &platform_length, amount);
+                    hardware_append_text(platform_line, sizeof(platform_line),
+                                         &platform_length, " GiB DIMMs ");
+                    hardware_append_text(platform_line, sizeof(platform_line),
+                                         &platform_length, populated);
+                    hardware_append_text(platform_line, sizeof(platform_line),
+                                         &platform_length, "/");
+                    hardware_append_text(platform_line, sizeof(platform_line),
+                                         &platform_length, slots);
+                }
+                graphics_draw_text(text_x, text_y + 406U, platform_line, 1U,
+                                   170U, 191U, 211U);
+            }
         } else {
             const struct nexus_block_device *device =
                 blockdev_at(installer_selected_device);

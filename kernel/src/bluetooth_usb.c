@@ -238,16 +238,14 @@ bool nexus_bluetooth_usb_find_interface_for_speed(
                 candidate.interrupt_in_bytes_per_interval = bytes_per_interval;
             } else if (attributes == 2U && (address & 0x80U) != 0U) {
                 if (candidate.bulk_in != 0U || interval != 0U ||
-                    (companion_attributes & 0xE0U) != 0U ||
-                    (companion_attributes & 0x1FU) > 16U ||
+                    companion_attributes != 0U ||
                     bytes_per_interval != 0U) return false;
                 candidate.bulk_in = address;
                 candidate.bulk_in_max_packet = packet;
                 candidate.bulk_in_max_burst_size = max_burst;
             } else if (attributes == 2U && (address & 0x80U) == 0U) {
                 if (candidate.bulk_out != 0U || interval != 0U ||
-                    (companion_attributes & 0xE0U) != 0U ||
-                    (companion_attributes & 0x1FU) > 16U ||
+                    companion_attributes != 0U ||
                     bytes_per_interval != 0U) return false;
                 candidate.bulk_out = address;
                 candidate.bulk_out_max_packet = packet;

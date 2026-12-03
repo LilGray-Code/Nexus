@@ -71,7 +71,12 @@ static void test_rejects_invalid_superspeed_hci_companions(void) {
         config, sizeof(config), true, &interface));
 
     memcpy(config, bluetooth_superspeed_config, sizeof(config));
-    config[42U] = 1U;
+    config[41U] = 1U; /* Bulk MaxStreams are not implemented by Nexus. */
+    assert(!nexus_bluetooth_usb_find_interface_for_speed(
+        config, sizeof(config), true, &interface));
+
+    memcpy(config, bluetooth_superspeed_config, sizeof(config));
+    config[42U] = 1U; /* Bulk wBytesPerInterval must be zero. */
     assert(!nexus_bluetooth_usb_find_interface_for_speed(
         config, sizeof(config), true, &interface));
 }

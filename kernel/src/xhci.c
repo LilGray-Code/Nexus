@@ -1146,7 +1146,7 @@ static bool xhci_find_boot_hid(const uint8_t *configuration,
             }
         }
     }
-    if (selected == NULL || selected->report_descriptor_length > 512U)
+    if (selected == NULL || selected->report_descriptor_length > 2048U)
         return false;
 
     *interface_number = selected->number;
@@ -1168,7 +1168,7 @@ static bool xhci_load_generic_hid_report_protocol(
     uint16_t max_packet, enum xhci_hid_kind expected_kind,
     bool select_report_protocol) {
     if (xhci == NULL || device == NULL || device->report_buffer == NULL ||
-        descriptor_length == 0U || descriptor_length > 512U ||
+        descriptor_length == 0U || descriptor_length > 2048U ||
         (expected_kind != XHCI_HID_KEYBOARD &&
          expected_kind != XHCI_HID_MOUSE) ||
         max_packet == 0U) return false;
@@ -3666,7 +3666,7 @@ static bool xhci_configure_extra_hid_interface(
     if (xhci == NULL || device == NULL || selected == NULL ||
         extra == NULL || !device->active || selected->endpoint_in == 0U ||
         selected->max_packet == 0U ||
-        selected->report_descriptor_length > 512U) return false;
+        selected->report_descriptor_length > 2048U) return false;
 
     *extra = (struct xhci_hid_extra_endpoint){0};
     struct xhci_hid_device endpoint = *device;

@@ -274,14 +274,12 @@ def select_usb_mouse(qmp: QMP) -> dict:
             + json.dumps(mice, sort_keys=True)
         )
 
-    # Keep an already-selected USB pointer stable. Repeated mouse_set
-    # commands can reset QEMU's relative-pointer path after a button sequence.
-    current = next((item for item in usb_mice
-                    if item.get("current") is True), None)
-    selected = current if current is not None else usb_mice[0]
-    if current is None:
-        qmp.hmp(f"mouse_set {int(selected['index'])}")
-        time.sleep(0.05)
+    # Re-select at interaction boundaries, never between relative reports.
+    # QEMU can switch the active pointer backend after monitor-injected clicks,
+    # while repeatedly switching during movement can reset relative motion.
+    selected = usb_mice[0]
+    qmp.hmp(f"mouse_set {int(selected['index'])}")
+    time.sleep(0.05)
     selected_after = qmp.command("query-mice")
     if not isinstance(selected_after, list) or not any(
         isinstance(item, dict) and item.get("current") is True and

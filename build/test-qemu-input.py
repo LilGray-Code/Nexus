@@ -305,37 +305,51 @@ def exercise_installer_mouse_controls(
         "cursor movement to the installer drive selector",
     )
 
-    # The target list is initially expanded. Close and reopen it, then
-    # select the first real NVMe target by clicking its visible row.
+    # The earlier, deliberate click outside the dropdown closed the
+    # installer list. Verify that known state, then require fresh serial
+    # markers for each subsequent click rather than accepting stale markers.
+    close_marker = "NEXUS INSTALLER DROPDOWN CLOSED BY MOUSE"
+    open_marker = "NEXUS INSTALLER DROPDOWN OPEN BY MOUSE"
+    initial_log = serial_log.read_text(encoding="utf-8", errors="replace")
+    close_count = initial_log.count(close_marker)
+    if close_count == 0:
+        raise RuntimeError(
+            "installer dropdown was not observed closing after the initial "
+            "outside click"
+        )
+
+    open_count = initial_log.count(open_marker)
     click_left_mouse(qmp)
     wait_for_predicate(
         serial_log,
-        lambda log: "NEXUS INSTALLER DROPDOWN CLOSED BY MOUSE" in log,
-        "installer drive selector closed by left-click",
-    )
-    click_left_mouse(qmp)
-    wait_for_predicate(
-        serial_log,
-        lambda log: "NEXUS INSTALLER DROPDOWN OPEN BY MOUSE" in log,
-        "installer drive selector reopened by left-click",
+        lambda log: log.count(open_marker) > open_count,
+        "installer drive selector opened by a fresh left-click",
     )
 
-    # Keep both axes moving: this also exercises diagonal pointer updates.
-    first_drive_x = 8 + 32 + 110
+    # Move far enough across both axes to make each HID report observable,
+    # then click the first target row in the open dropdown.
+    first_drive_x = 8 + 32 + 310
     first_drive_y = 8 + 48 + 96
     move_cursor_to(
         qmp, serial_log, first_drive_x, first_drive_y,
         "cursor movement to the first installer target-drive row",
     )
+    selected_marker = "NEXUS INSTALLER DRIVE SELECTED BY MOUSE index="
+    before_select_count = serial_log.read_text(
+        encoding="utf-8", errors="replace"
+    ).count(selected_marker)
+    close_count = serial_log.read_text(
+        encoding="utf-8", errors="replace"
+    ).count(close_marker)
     click_left_mouse(qmp)
     wait_for_predicate(
         serial_log,
-        lambda log: "NEXUS INSTALLER DRIVE SELECTED BY MOUSE index=" in log,
-        "installer target drive selected by left-click",
+        lambda log: log.count(selected_marker) > before_select_count,
+        "installer target drive selected by a fresh left-click",
     )
     wait_for_predicate(
         serial_log,
-        lambda log: log.count("NEXUS INSTALLER DROPDOWN CLOSED BY MOUSE") >= 2,
+        lambda log: log.count(close_marker) > close_count,
         "installer drive selector closed after choosing a target",
     )
 

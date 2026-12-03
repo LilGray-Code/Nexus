@@ -95,6 +95,8 @@ struct nexus_bt_hogp_input_report {
     bool mouse_valid;
     bool gamepad_valid;
     uint8_t keyboard_report[8];
+    uint8_t keyboard_modifiers;
+    uint8_t keyboard_usage_bitmap[32];
     struct nexus_usb_mouse_event mouse_event;
     struct nexus_usb_gamepad_event gamepad_event;
 };

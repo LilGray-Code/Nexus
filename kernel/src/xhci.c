@@ -4370,21 +4370,26 @@ static bool xhci_enumerate_hid_port(struct xhci_controller *xhci,
                 (void *)(uintptr_t)device->report_buffer,
                 report_descriptor_length)) goto failed;
 
-        if (usb_hid_generic_parse_descriptor_multi(
-                (const uint8_t *)(uintptr_t)device->report_buffer,
-                report_descriptor_length, &device->generic_multi_layout)) {
+        const uint8_t *hid_descriptor =
+            (const uint8_t *)(uintptr_t)device->report_buffer;
+        if (usb_hid_generic_parse_descriptor_multi_for_kind(
+                hid_descriptor, report_descriptor_length,
+                NEXUS_USB_HID_GENERIC_KEYBOARD,
+                &device->generic_multi_layout)) {
+            kind = XHCI_HID_KEYBOARD;
             device->generic_report_protocol = true;
-            kind = device->generic_multi_layout.reports[0].kind ==
-                    NEXUS_USB_HID_GENERIC_KEYBOARD
-                ? XHCI_HID_KEYBOARD : XHCI_HID_MOUSE;
-            if (device->generic_multi_layout.max_report_bytes > max_packet)
-                goto failed;
+        } else if (usb_hid_generic_parse_descriptor_multi_for_kind(
+                hid_descriptor, report_descriptor_length,
+                NEXUS_USB_HID_GENERIC_MOUSE,
+                &device->generic_multi_layout)) {
+            kind = XHCI_HID_MOUSE;
+            device->generic_report_protocol = true;
         } else if (!usb_hid_gamepad_parse_descriptor_multi(
-                (const uint8_t *)(uintptr_t)device->report_buffer,
-                report_descriptor_length, &device->gamepad_multi_layout) ||
-            device->gamepad_multi_layout.max_report_bytes > max_packet) {
+                hid_descriptor, report_descriptor_length,
+                &device->gamepad_multi_layout)) {
             goto failed;
         } else {
+            kind = XHCI_HID_GAMEPAD;
             device->gamepad_state = (struct nexus_usb_gamepad_event){0};
             device->gamepad_state.device_id = device->slot_id;
             device->gamepad_state.vendor_id = device->vendor_id;
@@ -4393,6 +4398,10 @@ static bool xhci_enumerate_hid_port(struct xhci_controller *xhci,
                 device->gamepad_multi_layout.axis_count;
             device->gamepad_state.hat = 0xFFU;
         }
+        const uint8_t report_bytes = device->generic_report_protocol
+            ? device->generic_multi_layout.max_report_bytes
+            : device->gamepad_multi_layout.max_report_bytes;
+        if (report_bytes > max_packet) goto failed;
     } else if (kind == XHCI_HID_MOUSE) {
         /* Prefer the mouse's Report protocol so wheel, side buttons, and
          * higher-resolution axes are not lost to the 3-byte Boot format. */

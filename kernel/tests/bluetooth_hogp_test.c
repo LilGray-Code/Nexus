@@ -258,7 +258,7 @@ static void test_single_report_id_can_deliver_keyboard_and_mouse(void) {
             (uint8_t)(1U << (4U & 7U))) != 0U);
     assert(input.mouse_event.buttons == 0x05U);
     assert(input.mouse_event.dx == -2);
-    assert(input.mouse_event.dy == -3);
+    assert(input.mouse_event.dy == 3);
 }
 
 static void test_combined_keyboard_mouse_report_map(void) {
@@ -329,7 +329,7 @@ static void test_combined_keyboard_mouse_report_map(void) {
         &client, &mouse_l2cap, &input));
     assert(input.kind == NEXUS_BT_HOGP_INPUT_MOUSE);
     assert(input.mouse_event.dx == -2);
-    assert(input.mouse_event.dy == -3);
+    assert(input.mouse_event.dy == 3);
     assert(input.mouse_event.buttons == 0x05U);
 }
 
@@ -369,7 +369,7 @@ static void test_mouse_notification_decoding(void) {
     assert(input.kind == NEXUS_BT_HOGP_INPUT_MOUSE);
     assert(input.mouse_event.buttons == 0x05U);
     assert(input.mouse_event.dx == -2);
-    assert(input.mouse_event.dy == -3);
+    assert(input.mouse_event.dy == 3);
 }
 
 

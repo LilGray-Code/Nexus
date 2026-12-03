@@ -3838,47 +3838,6 @@ static bool xhci_configure_extra_hid_interface(
     return true;
 }
 
-static void xhci_drop_extra_hid_endpoint(
-    struct xhci_hid_device *device,
-    struct xhci_hid_extra_endpoint *extra) {
-    if (device == NULL || extra == NULL || !extra->active) return;
-    if (extra->kind == XHCI_HID_KEYBOARD) {
-        input_usb_keyboard_release_state(&extra->keyboard_state);
-    } else if (extra->kind == XHCI_HID_MOUSE) {
-        const struct nexus_usb_mouse_event release = {0};
-        input_usb_mouse_event(&release);
-    }
-    if (extra->interrupt_ring.physical != 0U)
-        (void)memory_free_page(extra->interrupt_ring.physical);
-    if (extra->report_buffer_physical != 0U)
-        (void)memory_free_page(extra->report_buffer_physical);
-    *extra = (struct xhci_hid_extra_endpoint){0};
-}
-
-static void xhci_drop_secondary_hid_endpoint(
-    struct xhci_hid_device *device) {
-    if (device == NULL || !device->secondary_active) return;
-    if (device->secondary_kind == XHCI_HID_KEYBOARD) {
-        input_usb_keyboard_release_state(&device->secondary_keyboard_state);
-    } else if (device->secondary_kind == XHCI_HID_MOUSE) {
-        const struct nexus_usb_mouse_event release = {0};
-        input_usb_mouse_event(&release);
-    }
-    if (device->secondary_interrupt_ring.physical != 0U)
-        (void)memory_free_page(device->secondary_interrupt_ring.physical);
-    if (device->secondary_report_buffer_physical != 0U)
-        (void)memory_free_page(device->secondary_report_buffer_physical);
-    device->secondary_active = false;
-    device->secondary_endpoint_id = 0U;
-    device->secondary_max_packet = 0U;
-    device->secondary_interrupt_ring = (struct xhci_ring){0};
-    device->secondary_report_buffer_physical = 0U;
-    device->secondary_report_buffer = NULL;
-    device->secondary_generic_multi_layout =
-        (struct nexus_usb_hid_generic_multi_layout){0};
-    device->secondary_generic_report_protocol = false;
-}
-
 static void xhci_free_hid_device_dma(struct xhci_controller *xhci,
                                        struct xhci_hid_device *device) {
     if (xhci == NULL || device == NULL) return;

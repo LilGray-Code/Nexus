@@ -274,12 +274,14 @@ def select_usb_mouse(qmp: QMP) -> dict:
             + json.dumps(mice, sort_keys=True)
         )
 
-    # Reassert the USB device even when QEMU still reports it as current.
-    # Some monitor-injected button sequences switch the active pointer backend
-    # without clearing the stale current flag on every QEMU version.
-    selected = usb_mice[0]
-    qmp.hmp(f"mouse_set {int(selected['index'])}")
-    time.sleep(0.05)
+    # Keep an already-selected USB pointer stable. Repeated mouse_set
+    # commands can reset QEMU's relative-pointer path after a button sequence.
+    current = next((item for item in usb_mice
+                    if item.get("current") is True), None)
+    selected = current if current is not None else usb_mice[0]
+    if current is None:
+        qmp.hmp(f"mouse_set {int(selected['index'])}")
+        time.sleep(0.05)
     selected_after = qmp.command("query-mice")
     if not isinstance(selected_after, list) or not any(
         isinstance(item, dict) and item.get("current") is True and
@@ -308,9 +310,8 @@ def move_cursor_to(qmp: QMP, serial_log: Path, target_x: int,
     current = positions[-1]
 
     for _ in range(64):
-        # Re-select before every report so button and motion injections use
-        # the same USB HID device rather than QEMU's PS/2 fallback.
-        select_usb_mouse(qmp)
+        # The USB pointer was selected once above; keep it stable for the
+        # complete relative-motion sequence instead of switching per report.
         dx = target_x - current[0]
         dy = target_y - current[1]
         if abs(dx) <= 7 and abs(dy) <= 7:

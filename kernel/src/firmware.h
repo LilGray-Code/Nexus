@@ -42,6 +42,14 @@ struct nexus_firmware_info {
     char chassis_manufacturer[NEXUS_FIRMWARE_TEXT_MAX];
     uint8_t chassis_type;
     char chassis_version[NEXUS_FIRMWARE_TEXT_MAX];
+
+    uint64_t memory_array_max_capacity_bytes;
+    uint64_t memory_installed_capacity_bytes;
+    uint16_t memory_array_count;
+    uint16_t memory_device_slots;
+    uint16_t memory_devices_present;
+    uint16_t memory_speed_mhz;
+    uint16_t memory_configured_speed_mhz;
 };
 
 bool nexus_firmware_init(uint64_t firmware_type,

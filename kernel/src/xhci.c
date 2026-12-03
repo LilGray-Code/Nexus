@@ -3717,7 +3717,6 @@ static bool xhci_configure_extra_hid_interface(
                 xhci_control_transfer(xhci, &endpoint, 0x21U, 0x0BU,
                     0U, selected->number, NULL, 0U);
     } else {
-    } else {
         /* Non-boot HID interfaces are classified from their report descriptor.
          * Gamepads and unsupported/vendor-specific layouts are rejected here. */
         if (xhci_load_generic_hid_report_protocol(

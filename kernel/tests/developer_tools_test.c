@@ -48,7 +48,14 @@ static struct nexus_acpi_topology mock_acpi = {
         .mcfg_present = true,
         .srat_present = true,
         .dmar_present = true,
-        .tpm2_present = true
+        .tpm2_present = true,
+        .bert_present = true,
+        .hest_present = true,
+        .hmat_present = true,
+        .nfit_present = true,
+        .pcct_present = true,
+        .spcr_present = true,
+        .iort_present = true
     }
 };
 const struct nexus_firmware_info *nexus_firmware_get_info(void) {
@@ -246,6 +253,14 @@ int main(void) {
     assert(has(output, "FADT/DSDT yes/yes") && has(output, "IOMMU Intel"));
     assert(nexus_diagnostics_command("platform", output, sizeof(output)));
     assert(has(output, "Nexus Test Workstation"));
+
+    assert(nexus_diagnostics_command("acpi", output, sizeof(output)));
+    assert(has(output, "XSDT 9/10") && has(output, "FADT DSDT MADT MCFG"));
+    assert(has(output, "DMAR") && has(output, "TPM2"));
+    assert(has(output, "BERT") && has(output, "HEST"));
+    assert(has(output, "HMAT") && has(output, "NFIT"));
+    assert(has(output, "PCCT") && has(output, "SPCR") && has(output, "IORT"));
+    assert(has(output, "discovery only"));
 
     assert(nexus_diagnostics_command("logs", output, sizeof(output)));
     assert(has(output, "BOOT OK"));

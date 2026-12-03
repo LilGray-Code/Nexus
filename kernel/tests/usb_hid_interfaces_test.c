@@ -121,10 +121,77 @@ static void test_malformed_descriptors(void) {
         sizeof(malformed), &set));
 }
 
+
+static const uint8_t superspeed_keyboard_config[] = {
+    9U,2U,40U,0U,1U,1U,0U,0x80U,50U,
+    9U,4U,0U,0U,1U,3U,1U,1U,0U,
+    9U,0x21U,0x11U,0x01U,0U,1U,0x22U,63U,0U,
+    7U,5U,0x81U,3U,32U,0U,4U,
+    6U,0x30U,1U,0U,64U,0U
+};
+
+static void test_superspeed_hid_endpoint_companion(void) {
+    struct nexus_usb_hid_interface_set set = {0};
+    assert(nexus_usb_hid_collect_interfaces(
+        superspeed_keyboard_config, sizeof(superspeed_keyboard_config), &set));
+    assert(set.interface_count == 1U);
+    const struct nexus_usb_hid_interface *interface = &set.interfaces[0];
+    assert(interface->endpoint_in == 0x81U);
+    assert(interface->max_packet == 32U);
+    assert(interface->interval == 4U);
+    assert(interface->has_superspeed_companion);
+    assert(interface->max_burst_size == 1U);
+    assert(interface->bytes_per_interval == 64U);
+
+    uint8_t malformed[sizeof(superspeed_keyboard_config)];
+    for (size_t i = 0U; i < sizeof(malformed); ++i)
+        malformed[i] = superspeed_keyboard_config[i];
+    malformed[35U] = 0x31U; /* A companion must have descriptor type 0x30. */
+    assert(!nexus_usb_hid_collect_interfaces(
+        malformed, sizeof(malformed), &set));
+
+    for (size_t i = 0U; i < sizeof(malformed); ++i)
+        malformed[i] = superspeed_keyboard_config[i];
+    malformed[36U] = 16U; /* bMaxBurst is four bits. */
+    assert(!nexus_usb_hid_collect_interfaces(
+        malformed, sizeof(malformed), &set));
+
+    for (size_t i = 0U; i < sizeof(malformed); ++i)
+        malformed[i] = superspeed_keyboard_config[i];
+    malformed[37U] = 1U; /* Interrupt companion bmAttributes must be zero. */
+    assert(!nexus_usb_hid_collect_interfaces(
+        malformed, sizeof(malformed), &set));
+
+    for (size_t i = 0U; i < sizeof(malformed); ++i)
+        malformed[i] = superspeed_keyboard_config[i];
+    malformed[38U] = 65U; /* Payload cannot exceed two 32-byte bursts. */
+    malformed[39U] = 0U;
+    assert(!nexus_usb_hid_collect_interfaces(
+        malformed, sizeof(malformed), &set));
+
+    assert(!nexus_usb_hid_collect_interfaces(
+        superspeed_keyboard_config,
+        sizeof(superspeed_keyboard_config) - 1U, &set));
+}
+
+static void test_super_speed_without_companion_is_discovered_but_not_marked(void) {
+    uint8_t configuration[sizeof(superspeed_keyboard_config) - 6U];
+    for (size_t i = 0U; i < 34U; ++i)
+        configuration[i] = superspeed_keyboard_config[i];
+    configuration[2] = 34U;
+    struct nexus_usb_hid_interface_set set = {0};
+    assert(nexus_usb_hid_collect_interfaces(
+        configuration, sizeof(configuration), &set));
+    assert(set.interface_count == 1U);
+    assert(!set.interfaces[0].has_superspeed_companion);
+}
+
 int main(void) {
     test_composite_collection();
     test_large_composite_hid_collection();
     test_malformed_descriptors();
+    test_superspeed_hid_endpoint_companion();
+    test_super_speed_without_companion_is_discovered_but_not_marked();
     puts("NEXUS COMPOSITE USB HID INTERFACE DISCOVERY TESTS PASSED");
     return 0;
 }

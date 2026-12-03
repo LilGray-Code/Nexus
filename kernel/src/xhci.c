@@ -1374,6 +1374,25 @@ static bool xhci_configure_interrupt_endpoint(struct xhci_controller *xhci,
         endpoint_address, max_packet, interval, speed, 0U, 0U);
 }
 
+
+static bool xhci_configure_hid_interrupt_endpoint(
+    struct xhci_controller *xhci, struct xhci_hid_device *device,
+    const struct nexus_usb_hid_interface *interface, uint8_t speed) {
+    if (xhci == NULL || device == NULL || interface == NULL ||
+        interface->endpoint_in == 0U || interface->max_packet == 0U)
+        return false;
+    if (speed >= 4U) {
+        if (!interface->has_superspeed_companion) return false;
+        return xhci_configure_interrupt_endpoint_ex(
+            xhci, device, interface->endpoint_in, interface->max_packet,
+            interface->interval, speed, interface->max_burst_size,
+            interface->bytes_per_interval);
+    }
+    return xhci_configure_interrupt_endpoint(
+        xhci, device, interface->endpoint_in, interface->max_packet,
+        interface->interval, speed);
+}
+
 static bool xhci_schedule_endpoint_transfer(
     struct xhci_controller *xhci, uint8_t slot_id, uint8_t endpoint_id,
     struct xhci_ring *ring, uint64_t buffer_physical,
@@ -3714,9 +3733,8 @@ static bool xhci_configure_secondary_hid_interface(
         report_protocol_ready)
         serial_write("xHCI: secondary mouse using HID report protocol (wheel/buttons enabled)\r\n");
 
-    if (!xhci_configure_interrupt_endpoint(xhci, &endpoint,
-            selected->endpoint_in, selected->max_packet,
-            selected->interval, speed) ||
+    if (!xhci_configure_hid_interrupt_endpoint(
+            xhci, &endpoint, selected, speed) ||
         !xhci_schedule_interrupt_read(xhci, &endpoint)) {
         if (endpoint.interrupt_ring.physical != 0U)
             (void)memory_free_page(endpoint.interrupt_ring.physical);
@@ -3838,9 +3856,8 @@ static bool xhci_configure_extra_hid_interface(
         (void)memory_free_page(endpoint.report_buffer_physical);
         return false;
     }
-    if (!xhci_configure_interrupt_endpoint(xhci, &endpoint,
-            selected->endpoint_in, selected->max_packet,
-            selected->interval, speed) ||
+    if (!xhci_configure_hid_interrupt_endpoint(
+            xhci, &endpoint, selected, speed) ||
         !xhci_schedule_interrupt_endpoint(xhci, endpoint.slot_id,
             endpoint.endpoint_id, &endpoint.interrupt_ring,
             endpoint.report_buffer_physical, endpoint.max_packet)) {
@@ -4545,8 +4562,16 @@ static bool xhci_enumerate_hid_port(struct xhci_controller *xhci,
             serial_write("xHCI: keyboard using boot protocol fallback\r\n");
         }
     }
-    if (!xhci_configure_interrupt_endpoint(xhci, device, endpoint_address,
-                                           max_packet, interval, speed))
+    const struct nexus_usb_hid_interface *primary_hid_interface = NULL;
+    for (uint8_t i = 0U; i < hid_interfaces.interface_count; ++i) {
+        if (hid_interfaces.interfaces[i].number == interface_number) {
+            primary_hid_interface = &hid_interfaces.interfaces[i];
+            break;
+        }
+    }
+    if (primary_hid_interface == NULL ||
+        !xhci_configure_hid_interrupt_endpoint(
+            xhci, device, primary_hid_interface, speed))
         goto failed;
     device->kind = kind;
     device->port_number = path->root_port;

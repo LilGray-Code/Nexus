@@ -15,6 +15,9 @@ struct nexus_usb_hid_interface {
     uint8_t endpoint_in;
     uint16_t max_packet;
     uint8_t interval;
+    uint8_t max_burst_size;
+    uint16_t bytes_per_interval;
+    bool has_superspeed_companion;
     uint16_t report_descriptor_length;
 };
 

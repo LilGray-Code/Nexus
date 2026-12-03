@@ -76,15 +76,50 @@ bool nexus_usb_hid_collect_interfaces(
                    current.is_hid) {
             if (descriptor_length < 7U) return false;
             const uint8_t address = configuration[offset + 2U];
-            const uint8_t attributes = configuration[offset + 3U] & 0x03U;
-            const uint16_t packet = (uint16_t)(
+            const uint8_t raw_attributes = configuration[offset + 3U];
+            const uint8_t attributes = raw_attributes & 0x03U;
+            const uint16_t raw_packet = (uint16_t)(
                 configuration[offset + 4U] |
-                ((uint16_t)(configuration[offset + 5U] & 0x07U) << 8));
-            if ((address & 0x80U) != 0U && attributes == 3U &&
-                packet != 0U && packet <= 1024U) {
+                ((uint16_t)configuration[offset + 5U] << 8));
+            const uint16_t packet = raw_packet & 0x07FFU;
+            const uint8_t interval = configuration[offset + 6U];
+            if ((raw_packet & 0xF800U) != 0U ||
+                (raw_attributes & 0xFCU) != 0U) return false;
+            if ((address & 0x80U) != 0U && attributes == 3U) {
+                if (packet == 0U || packet > 1024U || interval == 0U ||
+                    current.item.endpoint_in != 0U) return false;
+
                 current.item.endpoint_in = address;
                 current.item.max_packet = packet;
-                current.item.interval = configuration[offset + 6U];
+                current.item.interval = interval;
+
+                /* USB 3 endpoint companions are adjacent to the endpoint
+                 * descriptor. If present, validate them here; xHCI later
+                 * requires one for SuperSpeed interfaces and applies its
+                 * burst/Max ESIT payload to the endpoint context. */
+                const size_t companion = offset + descriptor_length;
+                if (companion <= total_length &&
+                    total_length - companion >= 2U &&
+                    configuration[companion + 1U] == 0x30U) {
+                    if (total_length - companion < 6U ||
+                        configuration[companion] != 6U) return false;
+                    const uint8_t max_burst =
+                        configuration[companion + 2U];
+                    const uint8_t companion_attributes =
+                        configuration[companion + 3U];
+                    const uint16_t bytes_per_interval = (uint16_t)(
+                        configuration[companion + 4U] |
+                        ((uint16_t)configuration[companion + 5U] << 8));
+                    const uint32_t maximum_interval =
+                        (uint32_t)packet * ((uint32_t)max_burst + 1U);
+                    if (max_burst > 15U || companion_attributes != 0U ||
+                        bytes_per_interval < packet ||
+                        bytes_per_interval > maximum_interval) return false;
+                    current.item.max_burst_size = max_burst;
+                    current.item.bytes_per_interval = bytes_per_interval;
+                    current.item.has_superspeed_companion = true;
+                    offset += 6U;
+                }
             }
         }
         offset += descriptor_length;

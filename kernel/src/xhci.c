@@ -1461,6 +1461,11 @@ static void xhci_bluetooth_release_link_input(
         const uint8_t released[8] = {0U};
         input_usb_keyboard_report_state(&link->keyboard_state, released);
     }
+    if (link->keyboard_state.have_previous_bitmap) {
+        const uint8_t released[32] = {0U};
+        input_usb_keyboard_bitmap_report_state(
+            &link->keyboard_state, 0U, released);
+    }
     if (link->mouse_buttons != 0U) {
         const struct nexus_usb_mouse_event released = {0};
         input_usb_mouse_event(&released);
@@ -1776,8 +1781,9 @@ static void xhci_bluetooth_process_l2cap(
         if (nexus_bt_hogp_client_decode_notification(
                 &link->hogp, &l2cap, &decoded)) {
             if (decoded.keyboard_valid) {
-                input_usb_keyboard_report_state(
-                    &link->keyboard_state, decoded.keyboard_report);
+                input_usb_keyboard_bitmap_report_state(
+                    &link->keyboard_state, decoded.keyboard_modifiers,
+                    decoded.keyboard_usage_bitmap);
             }
             if (decoded.mouse_valid) {
                 input_usb_mouse_event(&decoded.mouse_event);

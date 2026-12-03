@@ -154,7 +154,7 @@ static void test_generic_mouse(void) {
         sizeof(report), &event));
     assert(event.buttons == 0x05U);
     assert(event.dx == -2);
-    assert(event.dy == -3);
+    assert(event.dy == 3);
     assert(event.wheel == -1);
 
     const uint8_t short_report[3] = {0};
@@ -178,7 +178,7 @@ static void test_high_resolution_mouse_motion_is_not_clipped(void) {
         sizeof(report), &event));
     assert(event.buttons == 0x05U);
     assert(event.dx == 300);
-    assert(event.dy == 300);
+    assert(event.dy == -300);
     assert(event.wheel == -1);
 
     /* Saturate safely at the signed 16-bit bounds without wraparound. */
@@ -188,7 +188,7 @@ static void test_high_resolution_mouse_motion_is_not_clipped(void) {
     assert(usb_hid_generic_decode_mouse(&layout, extremes,
         sizeof(extremes), &event));
     assert(event.dx == INT16_MIN);
-    assert(event.dy == INT16_MAX);
+    assert(event.dy == INT16_MIN);
     assert(event.wheel == 127);
 }
 

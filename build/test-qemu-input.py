@@ -532,7 +532,7 @@ def exercise_ps2_inputs(qmp: QMP, serial_log: Path, mode: str) -> None:
         ),
         "PS/2 mouse movement and left-button events in the common input dispatcher",
     )
-    exercise_context_menu(qmp, serial_log, args.mode)
+    exercise_context_menu(qmp, serial_log, mode)
     print(f"PS/2 mouse selected: {selected.get('name')} (index {index})")
     print("PS/2 keyboard A make/break reached Nexus input dispatcher")
     print("PS/2 mouse motion/click reached Nexus input dispatcher")

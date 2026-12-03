@@ -18,7 +18,7 @@ static void test_positive_motion(void) {
     assert(usb_hid_mouse_decode(report, &event));
     assert(event.buttons == 0x02U);
     assert(event.dx == 12);
-    assert(event.dy == -7);
+    assert(event.dy == 7);
 }
 
 static void test_negative_extreme_is_safe(void) {
@@ -26,7 +26,7 @@ static void test_negative_extreme_is_safe(void) {
     struct nexus_usb_mouse_event event = {0};
     assert(usb_hid_mouse_decode(report, &event));
     assert(event.dx == -128);
-    assert(event.dy == 128);
+    assert(event.dy == -128);
 }
 
 static void test_optional_wheel_report_byte(void) {

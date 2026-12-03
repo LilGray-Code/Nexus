@@ -1,5 +1,6 @@
 #include "desktop.h"
 
+#include "acpi.h"
 #include "blockdev.h"
 #include "storage.h"
 #include "gpt.h"
@@ -746,12 +747,13 @@ static bool files_run_output_available;
 static bool files_run_output_truncated;
 static char terminal_input[64];
 static size_t terminal_input_length;
-static enum nexus_firmware_mode installer_firmware = NEXUS_FIRMWARE_UEFI;
+static enum nexus_firmware_mode installer_firmware = nexus_firmware_is_legacy_bios()
+        ? NEXUS_FIRMWARE_LEGACY_BIOS : NEXUS_FIRMWARE_UEFI;
 static size_t installer_selected_device;
 static bool installer_drive_dropdown_open;
 static struct nexus_partition_plan installer_plan;
 static bool installer_plan_valid;
-static char terminal_output[160];
+static char terminal_output[256];
 
 enum installer_ui_state {
     INSTALLER_UI_SELECT = 0,
@@ -1478,6 +1480,80 @@ static void desktop_draw_hardware_overview(uint64_t x, uint64_t y) {
     graphics_draw_text(x, row, line, 1U, 170U, 191U, 211U);
     format_labeled_u64("PCI FUNCTIONS: ", pci_device_count(), line);
     graphics_draw_text(x + 180U, row, line, 1U, 170U, 191U, 211U);
+    row += 18U;
+
+    /* SMBIOS-derived identity is useful for support and driver matching.
+       Serial numbers and UUIDs are intentionally not shown. */
+    size_t detail_length = 0U;
+    line[0] = '\\0';
+    hardware_append_text(line, sizeof(line), &detail_length, "SYSTEM: ");
+    hardware_append_text(line, sizeof(line), &detail_length,
+        firmware->system_manufacturer[0] != '\\0'
+            ? firmware->system_manufacturer : "NOT REPORTED");
+    hardware_append_text(line, sizeof(line), &detail_length, " ");
+    hardware_append_text(line, sizeof(line), &detail_length,
+        firmware->system_product_name);
+    graphics_draw_text(x, row, line, 1U, 233U, 243U, 252U);
+    row += 16U;
+
+    detail_length = 0U;
+    line[0] = '\\0';
+    hardware_append_text(line, sizeof(line), &detail_length, "BOARD: ");
+    hardware_append_text(line, sizeof(line), &detail_length,
+        firmware->board_manufacturer[0] != '\\0'
+            ? firmware->board_manufacturer : "NOT REPORTED");
+    hardware_append_text(line, sizeof(line), &detail_length, " ");
+    hardware_append_text(line, sizeof(line), &detail_length,
+        firmware->board_product_name);
+    graphics_draw_text(x, row, line, 1U, 170U, 191U, 211U);
+    row += 16U;
+
+    detail_length = 0U;
+    line[0] = '\\0';
+    hardware_append_text(line, sizeof(line), &detail_length, "BIOS: ");
+    hardware_append_text(line, sizeof(line), &detail_length,
+        firmware->bios_vendor[0] != '\\0'
+            ? firmware->bios_vendor : "VERSION NOT REPORTED");
+    hardware_append_text(line, sizeof(line), &detail_length, " ");
+    hardware_append_text(line, sizeof(line), &detail_length,
+        firmware->bios_version);
+    if (firmware->bios_release_date[0] != '\\0') {
+        hardware_append_text(line, sizeof(line), &detail_length, " ");
+        hardware_append_text(line, sizeof(line), &detail_length,
+                             firmware->bios_release_date);
+    }
+    graphics_draw_text(x, row, line, 1U, 170U, 225U, 190U);
+    row += 16U;
+
+    const struct nexus_acpi_topology *acpi = acpi_get_topology();
+    const struct nexus_acpi_table_inventory *tables =
+        acpi != NULL ? &acpi->tables : NULL;
+    detail_length = 0U;
+    line[0] = '\\0';
+    hardware_append_text(line, sizeof(line), &detail_length, "ACPI: ");
+    if (tables != NULL) {
+        hardware_append_text(line, sizeof(line), &detail_length,
+            tables->xsdt_present ? "XSDT " : "RSDT ");
+        hardware_append_flag(line, sizeof(line), &detail_length,
+                             tables->fadt_present, "FADT");
+        hardware_append_flag(line, sizeof(line), &detail_length,
+                             tables->dsdt_present, "DSDT");
+        hardware_append_flag(line, sizeof(line), &detail_length,
+                             tables->srat_present, "SRAT");
+        hardware_append_flag(line, sizeof(line), &detail_length,
+                             tables->dmar_present, "DMAR");
+        hardware_append_flag(line, sizeof(line), &detail_length,
+                             tables->ivrs_present, "IVRS");
+        hardware_append_flag(line, sizeof(line), &detail_length,
+                             tables->tpm2_present, "TPM2");
+        hardware_append_text(line, sizeof(line), &detail_length, " SSDT ");
+        format_u64(tables->ssdt_count, number);
+        hardware_append_text(line, sizeof(line), &detail_length, number);
+    } else {
+        hardware_append_text(line, sizeof(line), &detail_length,
+                             "TABLE INVENTORY UNAVAILABLE");
+    }
+    graphics_draw_text(x, row, line, 1U, 170U, 191U, 211U);
     row += 18U;
 
     size_t bound_devices = 0U;
@@ -2336,6 +2412,9 @@ static void draw_shell(void) {
                                            ? 229U : 119U);
                     graphics_draw_text(text_x, text_y + 144U,
                                        "INSTALL FOR:", 1U, 233U, 243U, 252U);
+                    graphics_draw_text(text_x + 330U, text_y + 144U,
+                                       nexus_firmware_type_label(),
+                                       1U, 170U, 225U, 190U);
                     installer_draw_button(text_x, text_y + 158U, 104U, 24U,
                         "UEFI", installer_firmware == NEXUS_FIRMWARE_UEFI, false);
                     installer_draw_button(text_x + 112U, text_y + 158U, 104U, 24U,
@@ -6728,7 +6807,7 @@ static void terminal_execute(void) {
     if (terminal_input[0] == 'h' && terminal_input[1] == 'e' &&
         terminal_input[2] == 'l' && terminal_input[3] == 'p' &&
         terminal_input[4] == '\0') {
-        const char *s = "help about diag cpu pci drivers driverlist drivererrors driverrescan driverload NAME driverunload NAME netdiag storage logs trace debug sdk mem uptime net dns HOST http HOST ls cat FILE run FILE ps touch write save rm clear";
+        const char *s = "help about diag firmware cpu pci drivers driverlist drivererrors driverrescan driverload NAME driverunload NAME netdiag storage logs trace debug sdk mem uptime net dns HOST http HOST ls cat FILE run FILE ps touch write save rm clear";
         size_t i = 0; while (s[i] != '\0' && i < sizeof(terminal_output)-1U) { terminal_output[i]=s[i]; ++i; }
         terminal_output[i]='\0';
     } else if (terminal_input[0]=='a' && terminal_input[1]=='b' &&

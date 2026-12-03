@@ -320,7 +320,8 @@ def exercise_installer_mouse_controls(
         "installer drive selector reopened by left-click",
     )
 
-    first_drive_x = 8 + 32 + 70
+    # Keep both axes moving: this also exercises diagonal pointer updates.
+    first_drive_x = 8 + 32 + 180
     first_drive_y = 8 + 48 + 96
     move_cursor_to(
         qmp, serial_log, first_drive_x, first_drive_y,

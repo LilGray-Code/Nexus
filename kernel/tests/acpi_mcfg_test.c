@@ -12,6 +12,8 @@
 #define TEST_MADT 0x300U
 #define TEST_MCFG 0x400U
 #define TEST_HPET 0x500U
+#define TEST_FADT 0x600U
+#define TEST_DSDT 0x700U
 #define TEST_ARENA_SIZE 0x1000U
 
 static uint8_t arena[TEST_ARENA_SIZE];
@@ -62,10 +64,12 @@ static void build_tables(const uint16_t *segments, const uint8_t *starts,
     finish_checksum(rsdp, 20U, 8U);
     finish_checksum(rsdp, 36U, 32U);
 
-    const uint32_t xsdt_length = 36U + 3U * 8U;
+    const uint32_t xsdt_length = 36U + 4U * 8U;
     uint8_t *xsdt = &arena[TEST_XSDT];
     make_sdt(xsdt, "XSDT", xsdt_length);
-    const uint64_t table_addresses[3] = {TEST_MADT, TEST_MCFG, TEST_HPET};
+    const uint64_t table_addresses[4] = {
+        TEST_MADT, TEST_MCFG, TEST_HPET, TEST_FADT
+    };
     memcpy(xsdt + 36U, table_addresses, sizeof(table_addresses));
     finish_checksum(xsdt, xsdt_length, 9U);
 
@@ -98,6 +102,17 @@ static void build_tables(const uint16_t *segments, const uint8_t *starts,
     memcpy(hpet + 53U, &minimum_tick, sizeof(minimum_tick));
     hpet[55] = 0U;
     finish_checksum(hpet, 56U, 9U);
+
+    /* FADT -> DSDT link is catalogued but AML is never executed. */
+    uint8_t *fadt = &arena[TEST_FADT];
+    make_sdt(fadt, "FACP", 148U);
+    const uint32_t dsdt_address = TEST_DSDT;
+    memcpy(fadt + 40U, &dsdt_address, sizeof(dsdt_address));
+    finish_checksum(fadt, 148U, 9U);
+
+    uint8_t *dsdt = &arena[TEST_DSDT];
+    make_sdt(dsdt, "DSDT", 36U);
+    finish_checksum(dsdt, 36U, 9U);
 }
 
 static void test_multiple_segments_and_bus_bounds(void) {
@@ -110,6 +125,13 @@ static void test_multiple_segments_and_bus_bounds(void) {
     assert(acpi_init(&arena[TEST_RSDP]));
     const struct nexus_acpi_topology *topology = acpi_get_topology();
     assert(topology != NULL && topology->mcfg_region_count == 2U);
+    assert(topology->tables.xsdt_present);
+    assert(topology->tables.root_entry_count == 4U);
+    assert(topology->tables.validated_root_table_count == 4U);
+    assert(topology->tables.madt_present);
+    assert(topology->tables.mcfg_present);
+    assert(topology->tables.fadt_present && topology->tables.dsdt_present);
+    assert(!topology->tables.srat_present && !topology->tables.dmar_present);
     assert(topology->hpet_present);
     assert(topology->hpet_physical_address == 0xFED00000ULL);
     assert(topology->hpet_minimum_tick == 0x0080U);

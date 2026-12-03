@@ -27,6 +27,9 @@ struct nexus_usb_hid_generic_layout {
     uint8_t key_array_count;
     uint8_t key_usage_minimum;
     uint8_t key_usage_maximum;
+    uint16_t key_bitmap_bit_offset;
+    uint16_t key_bitmap_count;
+    uint8_t key_bitmap_usage_minimum;
 
     uint16_t button_bit_offset[32];
     uint8_t button_count;
@@ -77,6 +80,14 @@ bool usb_hid_generic_parse_descriptor_for_kind(
 bool usb_hid_generic_decode_keyboard_multi(
     const struct nexus_usb_hid_generic_multi_layout *layout,
     const uint8_t *report, size_t report_length, uint8_t boot_report[8]);
+bool usb_hid_generic_decode_keyboard_full(
+    const struct nexus_usb_hid_generic_layout *layout,
+    const uint8_t *report, size_t report_length,
+    uint8_t *modifiers, uint8_t usage_bitmap[32]);
+bool usb_hid_generic_decode_keyboard_full_multi(
+    const struct nexus_usb_hid_generic_multi_layout *layout,
+    const uint8_t *report, size_t report_length,
+    uint8_t *modifiers, uint8_t usage_bitmap[32]);
 
 bool usb_hid_generic_decode_mouse_multi(
     const struct nexus_usb_hid_generic_multi_layout *layout,

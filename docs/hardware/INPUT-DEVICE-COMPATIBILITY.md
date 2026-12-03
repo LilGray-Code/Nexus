@@ -13,10 +13,13 @@ same host controller. Internal motherboard USB headers, rear I/O ports and
 external hub ports use the same USB enumeration and HID input path.
 
 The distributable ISO workflow now includes a dedicated QEMU case-panel
-topology that places the keyboard on xHCI root port 1 and the mouse on root port
-3, then checks actual key make/break, pointer movement, click, wheel and
-hot-plug recovery in both the live installer and installed desktop. This
-simulates separate motherboard/case-connected root ports; it does not certify
+topology that connects the keyboard and mouse through separate QEMU USB
+connector paths (1 and 3), then reads the actual xHCI root-port IDs reported by
+the kernel and verifies that they are distinct. It checks actual key make/break,
+pointer movement, click, wheel and hot-plug recovery in both the live installer
+and installed desktop. QEMU's USB 2 companion routing may map those connector
+paths to different xHCI root-port numbers (the current runner reports 5 and 7).
+This simulates separate motherboard/case-connected root ports; it does not certify
 a real front-panel cable, USB-C mux, motherboard header, or SuperSpeed
 connector. Those require physical motherboard and case testing.
 

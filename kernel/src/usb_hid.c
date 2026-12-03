@@ -134,7 +134,8 @@ bool usb_hid_mouse_decode_report(const uint8_t *report,
     if (report == NULL || event == NULL || report_length < 3U) return false;
     event->buttons = (uint32_t)(report[0] & 0x07U);
     event->dx = (int16_t)(int8_t)report[1];
-    event->dy = (int16_t)-(int16_t)(int8_t)report[2];
+    /* HID Y increases from far to near (screen-down); keep its sign. */
+    event->dy = (int16_t)(int8_t)report[2];
     event->wheel = report_length >= 4U ? (int16_t)(int8_t)report[3] : 0;
     event->horizontal_wheel = 0;
     return true;

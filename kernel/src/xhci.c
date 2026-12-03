@@ -385,6 +385,7 @@ struct xhci_controller {
     /* Last observed CCS state prevents periodic polling from repeatedly
      * resetting unrelated connected devices after failed HID probing. */
     bool root_port_connected[NEXUS_XHCI_MAX_ROOT_PORTS + 1U];
+    uint8_t root_port_reset_attempts[NEXUS_XHCI_MAX_ROOT_PORTS + 1U];
     uint64_t erst_physical;
     struct xhci_mmio_mapping mappings[XHCI_MAX_MMIO_PAGES];
     size_t mapping_count;
@@ -4610,7 +4611,14 @@ static bool xhci_try_controller(const struct nexus_pci_device *pci_device) {
             nexus_xhci_port_connected(port_status);
         if (!xhci->root_port_connected[port_number]) continue;
         uint8_t speed = 0U;
-        if (!xhci_port_reset(xhci, port_number, &speed)) continue;
+        if (!xhci_port_reset(xhci, port_number, &speed)) {
+            (void)nexus_xhci_port_reset_failed(
+                &xhci->root_port_reset_attempts[port_number],
+                &xhci->root_port_connected[port_number]);
+            continue;
+        }
+        nexus_xhci_port_reset_succeeded(
+            &xhci->root_port_reset_attempts[port_number]);
         serial_write("xHCI: connected root port ");
         serial_write_hex(port_number);
         serial_write(" speed=");
@@ -5008,12 +5016,20 @@ static void xhci_rescan_root_ports_internal(struct xhci_controller *xhci) {
             nexus_xhci_port_connected(port_status);
 
         if (!xhci->root_port_connected[port_number]) {
+            xhci->root_port_reset_attempts[port_number] = 0U;
             xhci_detach_port(xhci, port_number);
             continue;
         }
 
         uint8_t speed = 0U;
-        if (!xhci_port_reset(xhci, port_number, &speed)) continue;
+        if (!xhci_port_reset(xhci, port_number, &speed)) {
+            (void)nexus_xhci_port_reset_failed(
+                &xhci->root_port_reset_attempts[port_number],
+                &xhci->root_port_connected[port_number]);
+            continue;
+        }
+        nexus_xhci_port_reset_succeeded(
+            &xhci->root_port_reset_attempts[port_number]);
         struct nexus_usb_path path = {0};
         if (!nexus_usb_path_root(port_number, &path)) continue;
         struct xhci_hid_device device = {0};
@@ -5041,14 +5057,21 @@ static void xhci_handle_port_status_change(struct xhci_controller *xhci,
     xhci->root_port_connected[port_number] =
         nexus_xhci_port_connected(port_status);
     if (!xhci->root_port_connected[port_number]) {
+        xhci->root_port_reset_attempts[port_number] = 0U;
         xhci_detach_port(xhci, port_number);
         return;
     }
     if (was_connected || xhci_device_on_port(xhci, port_number)) return;
 
-    /* A new keyboard or receiver may be plugged in after the desktop boots. */
     uint8_t speed = 0U;
-    if (!xhci_port_reset(xhci, port_number, &speed)) return;
+    if (!xhci_port_reset(xhci, port_number, &speed)) {
+        (void)nexus_xhci_port_reset_failed(
+            &xhci->root_port_reset_attempts[port_number],
+            &xhci->root_port_connected[port_number]);
+        return;
+    }
+    nexus_xhci_port_reset_succeeded(
+        &xhci->root_port_reset_attempts[port_number]);
 
     struct nexus_usb_path path = {0};
     if (!nexus_usb_path_root(port_number, &path)) return;

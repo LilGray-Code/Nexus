@@ -483,6 +483,19 @@ void input_usb_keyboard_bitmap_report_state(
     }
 }
 
+void input_usb_keyboard_release_state(struct nexus_usb_keyboard_state *state) {
+    if (state == NULL) return;
+    if (state->have_previous_report) {
+        const uint8_t released[8] = {0U};
+        input_usb_keyboard_report_state(state, released);
+    }
+    if (state->have_previous_bitmap) {
+        const uint8_t released[32] = {0U};
+        input_usb_keyboard_bitmap_report_state(state, 0U, released);
+    }
+    usb_hid_keyboard_state_reset(state);
+}
+
 void input_usb_keyboard_report(const uint8_t report[8]) {
     input_usb_keyboard_report_state(&default_input_keyboard_state, report);
 }

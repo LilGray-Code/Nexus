@@ -1550,14 +1550,14 @@ static void desktop_draw_hardware_overview(uint64_t x, uint64_t y) {
         hardware_append_text(line, sizeof(line), &detail_length,
                              "CAPACITY NOT REPORTED");
     }
-    const uint16_t memory_speed = firmware->memory_configured_speed_mhz != 0U
-        ? firmware->memory_configured_speed_mhz
-        : firmware->memory_speed_mhz;
+    const uint32_t memory_speed = firmware->memory_configured_speed_mt_s != 0U
+        ? firmware->memory_configured_speed_mt_s
+        : firmware->memory_speed_mt_s;
     if (memory_speed != 0U) {
         hardware_append_text(line, sizeof(line), &detail_length, " @ ");
         format_u64(memory_speed, number);
         hardware_append_text(line, sizeof(line), &detail_length, number);
-        hardware_append_text(line, sizeof(line), &detail_length, " MHz");
+        hardware_append_text(line, sizeof(line), &detail_length, " MT/s");
     }
     graphics_draw_text(x, row, line, 1U, 170U, 191U, 211U);
     row += 16U;
@@ -2603,10 +2603,10 @@ static void draw_shell(void) {
                                          &platform_length, "/");
                     hardware_append_text(platform_line, sizeof(platform_line),
                                          &platform_length, slots);
-                    const uint16_t configured_speed =
-                        firmware->memory_configured_speed_mhz != 0U
-                            ? firmware->memory_configured_speed_mhz
-                            : firmware->memory_speed_mhz;
+                    const uint32_t configured_speed =
+                        firmware->memory_configured_speed_mt_s != 0U
+                            ? firmware->memory_configured_speed_mt_s
+                            : firmware->memory_speed_mt_s;
                     if (configured_speed != 0U) {
                         char speed[21];
                         format_u64(configured_speed, speed);
@@ -2615,7 +2615,7 @@ static void draw_shell(void) {
                         hardware_append_text(platform_line, sizeof(platform_line),
                                              &platform_length, speed);
                         hardware_append_text(platform_line, sizeof(platform_line),
-                                             &platform_length, " MHz");
+                                             &platform_length, " MT/s");
                     }
                 }
                 graphics_draw_text(text_x, text_y + 406U, platform_line, 1U,

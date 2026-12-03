@@ -44,9 +44,9 @@ jobs:
         uses: actions/checkout@v4
       - name: Test physical allocator reservation and SMP exhaustion recovery
         run: |
-          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -pthread \\
-            -DNEXUS_MEMORY_HOST_TEST -Ikernel/src -Ikernel/include \\
-            kernel/src/memory.c kernel/tests/memory_smp_test.c \\
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -pthread \
+            -DNEXUS_MEMORY_HOST_TEST -Ikernel/src -Ikernel/include \
+            kernel/src/memory.c kernel/tests/memory_smp_test.c \
             -o /tmp/nexus-memory-smp-test
           /tmp/nexus-memory-smp-test
       - name: Test modular driver registry

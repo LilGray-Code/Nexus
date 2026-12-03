@@ -54,7 +54,7 @@ static bool process_kernel_mapping_probe(const char *stage,
     serial_write_hex(virtual_address);
     serial_write(" cr3=");
     serial_write_hex(cr3);
-    serial_write("\\r\\n");
+    serial_write("\r\n");
 
     for (unsigned int level = levels; level > 0U; --level) {
         volatile uint64_t *table = (volatile uint64_t *)
@@ -62,7 +62,7 @@ static bool process_kernel_mapping_probe(const char *stage,
         if (table == NULL) {
             serial_write("PROCESS MAP PROBE HHDM TABLE UNAVAILABLE level=");
             serial_write_hex(level);
-            serial_write("\\r\\n");
+            serial_write("\r\n");
             return false;
         }
         const unsigned int shift = 12U + 9U * (level - 1U);
@@ -75,15 +75,15 @@ static bool process_kernel_mapping_probe(const char *stage,
         serial_write_hex(index);
         serial_write("/");
         serial_write_hex(entry);
-        serial_write("\\r\\n");
+        serial_write("\r\n");
         if ((entry & PROCESS_PTE_PRESENT) == 0U) {
-            serial_write("PROCESS MAP PROBE MISSING PAGE-TABLE ENTRY\\r\\n");
+            serial_write("PROCESS MAP PROBE MISSING PAGE-TABLE ENTRY\r\n");
             return false;
         }
         if (level == 1U ||
             ((entry & PROCESS_PTE_LARGE) != 0U &&
              (level == 2U || level == 3U))) {
-            serial_write("PROCESS MAP PROBE PRESENT\\r\\n");
+            serial_write("PROCESS MAP PROBE PRESENT\r\n");
             return true;
         }
         table_physical = entry & PROCESS_PAGE_MASK;
@@ -179,7 +179,7 @@ static bool copy_process_name(char destination[NEXUS_PROCESS_NAME_MAX],
 void process_init(void) {
     for (size_t i = 0; i < NEXUS_PROCESS_MAX; ++i) {
         if (!process_kernel_mapping_probe("init", &processes[i].exit_status)) {
-            serial_write("PROCESS: process table mapping failed during init\\r\\n");
+            serial_write("PROCESS: process table mapping failed during init\r\n");
             return;
         }
         clear_slot(&processes[i]);
@@ -249,13 +249,13 @@ bool process_run(uint32_t pid, uint64_t *exit_status) {
                          kernel_stack_top, &status);
     if (!process_kernel_mapping_probe("after user return",
                                       &process->exit_status)) {
-        serial_write("PROCESS: kernel mapping lost during user execution\\r\\n");
+        serial_write("PROCESS: kernel mapping lost during user execution\r\n");
         return false;
     }
     const bool reclaimed = paging_destroy_user_address_space(process_root);
     if (!process_kernel_mapping_probe("after address-space reclaim",
                                       &process->exit_status)) {
-        serial_write("PROCESS: kernel mapping lost during address-space reclaim\\r\\n");
+        serial_write("PROCESS: kernel mapping lost during address-space reclaim\r\n");
         return false;
     }
     process->address_space = 0U;
@@ -389,7 +389,7 @@ bool process_reap(uint32_t pid) {
         return false;
     }
     if (!process_kernel_mapping_probe("before reap", &process->exit_status)) {
-        serial_write("PROCESS: refusing to clear a process record with no kernel mapping\\r\\n");
+        serial_write("PROCESS: refusing to clear a process record with no kernel mapping\r\n");
         return false;
     }
     clear_slot(process);

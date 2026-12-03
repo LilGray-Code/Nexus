@@ -424,8 +424,7 @@ static void xhci_schedule_input_retry(struct xhci_controller *xhci,
 
 static void xhci_clear_input_retry(struct xhci_controller *xhci,
                                    uint8_t root_port) {
-    if (xhci == NULL || root_port == 0U ||
-        root_port > NEXUS_XHCI_MAX_ROOT_PORTS) return;
+    if (xhci == NULL || root_port == 0U) return;
     nexus_xhci_input_retry_clear(&xhci->input_retry[root_port]);
 }
 

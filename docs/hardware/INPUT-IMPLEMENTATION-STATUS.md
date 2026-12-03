@@ -10,8 +10,8 @@ This is an implementation ledger, not a hardware compatibility claim. A parser u
 
 The following is the current status snapshot; older chronological sections below are retained as history.
 
-- **Distributable ISO and QEMU input matrix:** workflow [47048567321](https://github.com/LilGray-Code/Nexus/actions/runs/47048567321) completed successfully on commit `81498cb821eae19e86bf242b599e5ca7b8a830bb`. It built and independently verified the installer-only BIOS/UEFI ISO, exercised deployment to a disposable target, and passed keyboard/mouse interaction in the installer and installed desktop. The matrix covered direct xHCI, distinct xHCI root ports modelling rear/front-panel paths, one-tier and two-tier USB 2 hubs, and PS/2. It also passed installed-target and ISO UEFI/legacy-BIOS boot checks. These are QEMU results, not physical-hardware certification.
-- **SuperSpeed hub endpoint:** the USB 3 endpoint-companion parser validates the interrupt endpoint's companion descriptor, burst value, attributes and bytes-per-interval. The validated MaxBurst/Max ESIT values are carried into the xHCI endpoint context. Host tests cover valid and malformed descriptors. The distributable workflow's hub end-to-end tests are USB 2; a physical SuperSpeed hub test has not been performed.
+- **Distributable ISO and QEMU input matrix:** workflow [47048567321](https://github.com/LilGray-Code/Nexus/actions/runs/47048567321) completed successfully on commit `81498cb821eae19e86bf242b599e5ca7b8a830bb`. It built and independently verified the installer-only BIOS/UEFI ISO, exercised deployment to a disposable target, and passed keyboard/mouse interaction in the installer and installed desktop. The matrix covered direct xHCI, distinct xHCI root ports modelling rear/front-panel paths, one-tier and two-tier QEMU USB 1.1 low/full-speed hubs, and PS/2. It also passed installed-target and ISO UEFI/legacy-BIOS boot checks. These are QEMU results, not physical-hardware certification.
+- **SuperSpeed hub endpoint:** the USB 3 endpoint-companion parser validates the interrupt endpoint's companion descriptor, burst value, attributes and bytes-per-interval. The validated MaxBurst/Max ESIT values are carried into the xHCI endpoint context. Host tests cover valid and malformed descriptors. The QEMU end-to-end hub tests use QEMU's USB 1.1 low/full-speed hub model; they do not validate high-speed USB 2 hubs. Physical high-speed USB 2 and SuperSpeed hub tests have not been performed.
 - **SuperSpeed HID and Bluetooth HCI:** standard HID and USB Bluetooth HCI endpoint descriptors now parse USB 3 companion metadata and feed the applicable burst/bandwidth values into xHCI. The code rejects unsupported/missing companion settings rather than treating them as configured. Host parser/context tests pass in the release and kernel CI runs; there is no physical SuperSpeed HID or Bluetooth radio certification.
 - **Composite receivers:** a bounded set of up to 16 discovered HID interfaces can be attached to one xHCI USB slot, including standard keyboard, mouse and gamepad interfaces. Extra interfaces have independent report buffers, endpoint rings, state and dispatch; gamepad snapshots use separate device identifiers and receive disconnect notifications. Primary keyboard, mouse or gamepad selection can coexist with supported sibling interfaces. Host descriptor/protocol tests pass. No physical multi-function receiver has been tested, and arbitrary vendor-specific HID remains unsupported.
 - **Bluetooth security and persistence:** USB HCI and UART HCI foundations, BLE HOGP, Classic HIDP and compatible Numeric Comparison pairing paths remain available as documented. Session keys remain volatile. Passkey/OOB, persistent bonds and LTK/IRK storage, RPA resolution, and automatic platform UART-radio discovery are not implemented. Persistent key storage remains disabled until Nexus has a protected key store and a safe user-unlock/recovery model; ordinary user-file storage is not an acceptable substitute.
@@ -27,7 +27,7 @@ in this file; those notes are retained as the implementation history.
 
 - **Direct USB/PS/2 input:** xHCI and PS/2 events use the common input queue.
   The distributable-ISO workflow run 46998240563 has passed direct USB keyboard
-  and mouse integration, USB 2 hub keyboard and mouse integration, and PS/2
+  and mouse integration, QEMU USB 1.1 low/full-speed hub keyboard and mouse integration, and PS/2
   keyboard and mouse integration in both the installer and installed desktop.
   USB tests include hot-unplug/reconnect. This is QEMU evidence, not physical
   motherboard or peripheral certification.
@@ -41,9 +41,10 @@ in this file; those notes are retained as the implementation history.
   arbitrary vendor-specific HID protocols now work.
 - **Hubs:** xHCI recursively enumerates USB 2 and SuperSpeed hubs, schedules
   hub interrupt-IN notifications where available, and retains bounded
-  GET_STATUS polling as a fallback. A single-tier USB 2 hub input scenario has
-  passed in the installer and installed desktop under QEMU. Multi-tier hub,
-  SuperSpeed companion/topology, and physical hub tests remain required.
+  GET_STATUS polling as a fallback. Single-tier and two-tier QEMU USB 1.1
+  low/full-speed hub input scenarios passed in the installer and installed
+  desktop. High-speed USB 2 and SuperSpeed hub topologies and physical hub
+  tests remain required.
 - **Composite HID:** multiple standard keyboard/mouse interfaces can be
   configured on one xHCI slot, bounded to 16 discovered interfaces with
   per-endpoint state. This does not provide arbitrary USB composite-class or
@@ -75,9 +76,9 @@ in this file; those notes are retained as the implementation history.
 - **Older host controllers:** EHCI controller reset/handoff and high-speed
   endpoint-zero control transfer foundations exist, but EHCI does not yet
   enumerate devices or deliver HID reports. OHCI/UHCI are identification-only.
-- **Release evidence:** host protocol tests and QEMU direct USB, USB 2 hub, and
-  PS/2 input scenarios have passed in workflow run 46998240563 for both the
-  installer and installed desktop. The overall ISO workflow is still running
+- **Release evidence:** host protocol tests and QEMU direct USB, USB 1.1
+  low/full-speed hub, and PS/2 input scenarios have passed in workflow run
+  46998240563 for both the installer and installed desktop. The overall ISO workflow is still running
   its installed-disk and firmware boot checks; those checks must pass before
   the workflow is a completed release. No physical motherboard, USB receiver,
   hub, Bluetooth adapter, or radio validation is recorded in this branch.
@@ -113,13 +114,13 @@ boundaries above.
 | Priority | Work | Current implementation | Remaining gate |
 |---|---|---|---|
 | 1 | xHCI root-port discovery | Scans the full HCSPARAMS1 MaxPorts count (1–255), uses a 16-bit loop counter, and bounds-checks PORTSC register offsets. Host-side tests cover offsets and port status. | Physical testing across multiple xHCI vendors. |
-| 1 | USB hub downstream ports | xHCI recursively enumerates USB 2 and SuperSpeed hubs, handles hub change notifications with bounded GET_STATUS polling fallback, and maintains route/TT metadata. The USB 3 hub interrupt endpoint companion is validated and its MaxBurst/Max ESIT values are passed to xHCI. The distributable ISO run 47048567321 passed one-tier and two-tier USB 2 hub input in the installer and desktop. | End-to-end SuperSpeed hub topology, transient recovery on physical hubs, powered/unpowered hub combinations and real multi-tier USB 3 hardware testing remain. |
+| 1 | USB hub downstream ports | xHCI recursively enumerates USB 2 and SuperSpeed hubs, handles hub change notifications with bounded GET_STATUS polling fallback, and maintains route/TT metadata. The USB 3 hub interrupt endpoint companion is validated and its MaxBurst/Max ESIT values are passed to xHCI. The distributable ISO run 47048567321 passed one-tier and two-tier QEMU USB 1.1 low/full-speed hub input in the installer and desktop; high-speed USB 2 hub input remains unverified. | End-to-end SuperSpeed hub topology, transient recovery on physical hubs, powered/unpowered hub combinations and real multi-tier USB 3 hardware testing remain. |
 | 2 | Composite USB HID | xHCI supports bounded primary, companion and additional standard keyboard, mouse and gamepad interfaces on one USB slot, with independent rings, DMA report buffers, report layouts, per-interface state and gamepad disconnect dispatch. Discovery is bounded to 16 HID interfaces. | Physical keyboard/mouse/gamepad combo receiver validation, many-interface stress and vendor-specific HID reports remain unsupported/unverified. |
 | 3 | HID report protocol | Generic keyboard/mouse report parsing supports up to eight report IDs per interface. Generic relative mouse X/Y deltas, vertical wheel, and Consumer AC Pan horizontal scroll retain signed 16-bit values; up to 32 standard button usages are retained. xHCI prefers valid HID Report protocol for boot-class mice, with Boot protocol fallback. | Expand report collections, Resolution Multiplier feature handling, output/LED reports, broader descriptor corpus, fuzzing, and hardware validation. Proprietary vendor protocols remain out of scope. |
 | 4 | Bluetooth | USB xHCI HCI transport now parses standard SuperSpeed endpoint companions and forwards interrupt/bulk burst settings; BLE HOGP and Classic BR/EDR HIDP input, Secure Connections, and compatible Numeric Comparison approval remain as described above. USB 2 and SuperSpeed protocol/descriptor host tests pass. | Passkey/OOB, persistent bonding/IRK storage, RPA resolution, automatic UART-radio discovery, physical adapter/radio validation and all legacy-controller input drivers remain incomplete. Session keys remain volatile; non-MITM Just Works is unauthenticated. |
 | 5 | Older USB host controllers | PCI identification for UHCI/OHCI/EHCI/xHCI; xHCI remains the only advertised input driver. EHCI now performs BIOS ownership handoff, halt/reset, DMA32 async schedule startup, polled root-port connection monitoring and bounded high-speed EP0 SETUP/DATA/STATUS qTD transfers with IAA-safe unlink. | EHCI root-port reset/address/configuration enumeration, hub/companion TT routing, periodic interrupt scheduling, and HID keyboard/mouse delivery are still absent; UHCI/OHCI remain PCI recognition only. EHCI must not be treated as a working mouse/keyboard driver yet. |
 | 6 | Hot-plug/recovery/resume | xHCI root ports and hub-child ports are monitored; child trees detach recursively. The xHCI poll watchdog checks RUN/HALTED/CNR after wake and invokes a full halt/cleanup/DMA-ring+DCBAA+scratchpad rebuild/restart/root-port rescan when controller state is lost. It retains DMA memory if halt cannot be proven. | Wire recovery into real ACPI S3/platform wake notifications; restore firmware ownership and reinitialize after D3/cold power transitions; rebuild and re-enumerate nested hubs; test actual suspend/resume and cold power transitions on physical hardware. |
-| 7 | Installer and desktop validation | Workflow 47048567321 passed direct USB, distinct root-port, single-tier and two-tier USB 2 hub, and PS/2 keyboard/mouse interaction in the installer and installed desktop; installed target and distributable ISO boot checks passed in UEFI and legacy BIOS. | Physical motherboard/front-panel/USB-C/receiver testing and physical SuperSpeed/Bluetooth coverage remain. The separate VirtIO-heavy UEFI stress workflow 47048567332 still fails with the documented kernel PTE fault. |
+| 7 | Installer and desktop validation | Workflow 47048567321 passed direct USB, distinct root-port, single-tier and two-tier QEMU USB 1.1 low/full-speed hub, and PS/2 keyboard/mouse interaction in the installer and installed desktop; installed target and distributable ISO boot checks passed in UEFI and legacy BIOS. | Physical motherboard/front-panel/USB-C/receiver testing and physical SuperSpeed/Bluetooth coverage remain. The separate VirtIO-heavy UEFI stress workflow 47048567332 still fails with the documented kernel PTE fault. |
 
 ## Important implementation details
 
@@ -146,7 +147,7 @@ The workflow compiles host-side tests for:
 - PCI host-controller classification;
 - existing boot-protocol and generic HID keyboard/mouse decoders.
 
-The QEMU end-to-end workflow has passed direct-attached USB keyboard/mouse input, the same devices behind a single-tier USB 2 hub, and PS/2 keyboard/mouse input in both the live installer and installed desktop (workflow run 46998240563). USB scenarios include disconnect/reconnect. Multi-tier/SuperSpeed hub topology still needs separate coverage. Composite runtime currently has descriptor/companion-selection host tests; it has not yet been exercised with a real composite receiver or a faithful QEMU composite device. A successful CI result is still not a substitute for physical testing on different motherboard chipsets, rear and front-panel ports, USB-C ports, powered/unpowered hubs, 2.4 GHz receivers, Bluetooth adapters, and legacy ports.
+The QEMU end-to-end workflow has passed direct-attached USB keyboard/mouse input, the same devices behind a single-tier QEMU USB 1.1 low/full-speed hub, and PS/2 keyboard/mouse input in both the live installer and installed desktop (workflow run 46998240563). USB scenarios include disconnect/reconnect. Multi-tier/SuperSpeed hub topology still needs separate coverage. Composite runtime currently has descriptor/companion-selection host tests; it has not yet been exercised with a real composite receiver or a faithful QEMU composite device. A successful CI result is still not a substitute for physical testing on different motherboard chipsets, rear and front-panel ports, USB-C ports, powered/unpowered hubs, 2.4 GHz receivers, Bluetooth adapters, and legacy ports.
 
 ## Physical validation
 

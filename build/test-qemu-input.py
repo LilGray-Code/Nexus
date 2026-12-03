@@ -128,9 +128,9 @@ def build_command(args: argparse.Namespace, qmp_socket: Path,
             "-device", "usb-mouse,id=nexus-usb-mouse,bus=xhci.0,port=1.2",
         ]
     elif args.topology == "multi-hub":
-        # Place a second USB 2 hub downstream of the first hub. The devices
-        # therefore traverse two independently enumerated hub slots and have
-        # the physical QEMU paths 1.1.1 and 1.1.2.
+        # QEMU's usb-hub emulates USB 1.1 low/full-speed downstream ports.
+        # The devices traverse two independently enumerated hub slots and
+        # have physical QEMU paths 1.1.1 and 1.1.2.
         command += [
             "-device", "usb-hub,id=nexus-usb-hub-primary,bus=xhci.0,port=1",
             "-device", "usb-hub,id=nexus-usb-hub-secondary,bus=xhci.0,port=1.1",
@@ -926,7 +926,7 @@ def main() -> None:
                     "keyboard and mouse behind two independently enumerated USB hubs",
                     timeout=args.timeout,
                 )
-                print("Two-tier USB hub route verified for keyboard and mouse")
+                print("Two-tier QEMU low/full-speed hub route verified for keyboard and mouse")
             if args.topology == "ps2":
                 exercise_ps2_inputs(qmp, serial_log, args.mode)
             else:

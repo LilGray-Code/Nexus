@@ -497,7 +497,7 @@ void kmain(void) {
     if (kernel_address == NULL ||
         kernel_virtual_end <= kernel_virtual_start ||
         kernel_virtual_start < kernel_address->virtual_base) {
-        serial_write("ERROR: Limine executable-address response or kernel bounds invalid\\r\\n");
+        serial_write("ERROR: Limine executable-address response or kernel bounds invalid\r\n");
         halt_forever();
     }
     const uint64_t kernel_physical_offset =
@@ -509,20 +509,20 @@ void kmain(void) {
         !memory_reserve_range(
             kernel_address->physical_base + kernel_physical_offset,
             kernel_image_bytes)) {
-        serial_write("ERROR: unable to reserve the loaded kernel image range\\r\\n");
+        serial_write("ERROR: unable to reserve the loaded kernel image range\r\n");
         halt_forever();
     }
     serial_write("NEXUS KERNEL IMAGE RESERVED physical/bytes=");
     serial_write_hex(kernel_address->physical_base + kernel_physical_offset);
     serial_write("/");
     serial_write_hex(kernel_image_bytes);
-    serial_write("\\r\\n");
+    serial_write("\r\n");
 
     if (!paging_reserve_boot_page_tables()) {
-        serial_write("ERROR: active boot page-table frames could not be reserved\\r\\n");
+        serial_write("ERROR: active boot page-table frames could not be reserved\r\n");
         halt_forever();
     }
-    serial_write("NEXUS BOOT PAGE TABLES PINNED\\r\\n");
+    serial_write("NEXUS BOOT PAGE TABLES PINNED\r\n");
 
     if (paging_enable_nx()) {
         serial_write("NEXUS NX PAGE PROTECTION READY\r\n");

@@ -66,12 +66,12 @@ bool paging_reserve_boot_page_tables(void) {
     const unsigned int levels = (cr4 & CR4_LA57) != 0U ? 5U : 4U;
     const uint64_t root = cr3 & PAGE_ADDRESS_MASK;
     if (!paging_reserve_table_tree(root, levels)) {
-        serial_write("PAGING: failed to pin active boot page-table frames\\r\\n");
+        serial_write("PAGING: failed to pin active boot page-table frames\r\n");
         return false;
     }
     serial_write("PAGING: active boot page-table frames pinned count=");
     serial_write_hex(boot_page_table_frame_count);
-    serial_write("\\r\\n");
+    serial_write("\r\n");
     return true;
 }
 

@@ -176,13 +176,13 @@ int main(void) {
         memory_reserve_range(TEST_MEMORY_BASE, 0U) ||
         memory_reserve_range(UINT64_MAX - 3U, 8U) ||
         memory_page_is_allocated(reserved_test_page)) {
-        fputs("allocator failed to reserve a boot-owned memory range\\n", stderr);
+        fputs("allocator failed to reserve a boot-owned memory range\n", stderr);
         return EXIT_FAILURE;
     }
     for (uint64_t page = 20U; page <= 22U; ++page) {
         if (memory_page_is_allocated(
                 TEST_MEMORY_BASE + page * NEXUS_PAGE_SIZE)) {
-            fputs("allocator returned a page covered by a reserved range\\n",
+            fputs("allocator returned a page covered by a reserved range\n",
                   stderr);
             return EXIT_FAILURE;
         }
@@ -215,7 +215,7 @@ int main(void) {
     }
 
     if (!test_exhaustion_and_recovery()) {
-        fputs("allocator failed to recover exact free-page accounting after exhaustion\\n",
+        fputs("allocator failed to recover exact free-page accounting after exhaustion\n",
               stderr);
         return EXIT_FAILURE;
     }

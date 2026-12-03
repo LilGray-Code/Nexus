@@ -272,7 +272,7 @@ jobs:
             --firmware-code /usr/share/OVMF/OVMF_CODE_4M.fd \
             --firmware-vars /usr/share/OVMF/OVMF_VARS_4M.fd
 
-      - name: Verify USB keyboard and mouse behind a USB 2 hub in installer and installed desktop
+      - name: Verify USB keyboard and mouse behind a QEMU USB 1.1 hub in installer and installed desktop
         shell: bash
         run: |
           set -euo pipefail
@@ -291,7 +291,7 @@ jobs:
             --firmware-code /usr/share/OVMF/OVMF_CODE_4M.fd \
             --firmware-vars /usr/share/OVMF/OVMF_VARS_4M.fd
 
-      - name: Verify USB keyboard and mouse behind a two-tier USB 2 hub chain in installer and desktop
+      - name: Verify USB keyboard and mouse behind a two-tier QEMU USB 1.1 hub chain in installer and desktop
         shell: bash
         run: |
           set -euo pipefail

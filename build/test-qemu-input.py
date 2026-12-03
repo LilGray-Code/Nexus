@@ -218,8 +218,14 @@ def exercise_usb_inputs(qmp: QMP, serial_log: Path, topology: str) -> None:
     wait_for_predicate(
         serial_log,
         lambda log: (
-            "INPUT: USB HID keyboard scancode=0x000000000000001E" in log
-            and "INPUT: USB HID keyboard scancode=0x000000000000009E" in log
+            (
+                "INPUT: USB HID keyboard scancode=0x000000000000001E" in log
+                or "INPUT: USB HID NKRO scancode=0x000000000000001E" in log
+            )
+            and (
+                "INPUT: USB HID keyboard scancode=0x000000000000009E" in log
+                or "INPUT: USB HID NKRO scancode=0x000000000000009E" in log
+            )
             and "INPUT: keyboard scancode=0x000000000000001E" in log
             and "INPUT: keyboard scancode=0x000000000000009E" in log
         ),

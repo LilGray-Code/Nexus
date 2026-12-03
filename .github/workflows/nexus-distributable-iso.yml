@@ -92,6 +92,11 @@ jobs:
             -o /tmp/nexus-usb-hid-multi-report-test
           /tmp/nexus-usb-hid-multi-report-test
           cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Ikernel/src \
+            kernel/src/usb_hid_generic.c kernel/src/usb_hid.c \
+            kernel/tests/usb_hid_generic_test.c \
+            -o /tmp/nexus-usb-hid-generic-test
+          /tmp/nexus-usb-hid-generic-test
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Ikernel/src \
             kernel/src/usb_host_controller.c kernel/tests/usb_host_controller_test.c \
             -o /tmp/nexus-usb-host-controller-test
           /tmp/nexus-usb-host-controller-test

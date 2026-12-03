@@ -5,6 +5,7 @@
 #include "scheduler.h"
 #include "gdt.h"
 #include "smp.h"
+#include "memory.h"
 
 #include "serial.h"
 #include "timer.h"
@@ -139,6 +140,66 @@ static void syscall_frame_trace(const char *phase,
 #else
 #define syscall_frame_trace(phase, frame) ((void)0)
 #endif
+
+#define PAGE_WALK_PRESENT 0x001ULL
+#define PAGE_WALK_LARGE   0x080ULL
+#define PAGE_WALK_ADDRESS 0x000FFFFFFFFFF000ULL
+#define PAGE_WALK_LA57    (1ULL << 12)
+
+static void exception_dump_page_walk(uint64_t virtual_address) {
+    uint64_t cr3 = 0U, cr4 = 0U;
+    __asm__ volatile ("mov %%cr3, %0" : "=r"(cr3));
+    __asm__ volatile ("mov %%cr4, %0" : "=r"(cr4));
+    serial_write("PAGE WALK: CR3=");
+    serial_write_hex(cr3);
+    serial_write(" CR4=");
+    serial_write_hex(cr4);
+    serial_write("\r\n");
+
+    const unsigned int levels = (cr4 & PAGE_WALK_LA57) != 0U ? 5U : 4U;
+    volatile const uint64_t *table =
+        (volatile const uint64_t *)memory_phys_to_virt(cr3 & PAGE_WALK_ADDRESS);
+    if (table == NULL) {
+        serial_write("PAGE WALK: root is not HHDM mapped\r\n");
+        return;
+    }
+
+    for (unsigned int level = levels; level != 0U; --level) {
+        const unsigned int shift = 12U + 9U * (level - 1U);
+        const size_t index = (size_t)((virtual_address >> shift) & 0x1FFU);
+        const uint64_t entry = table[index];
+        serial_write("PAGE WALK: level=");
+        serial_write_hex(level);
+        serial_write(" index=");
+        serial_write_hex(index);
+        serial_write(" entry=");
+        serial_write_hex(entry);
+        serial_write("\r\n");
+        if ((entry & PAGE_WALK_PRESENT) == 0U) {
+            serial_write("PAGE WALK: first non-present level=");
+            serial_write_hex(level);
+            serial_write("\r\n");
+            return;
+        }
+        if (level == 1U) return;
+        if ((entry & PAGE_WALK_LARGE) != 0U &&
+            (level == 3U || level == 2U)) {
+            serial_write("PAGE WALK: large-page leaf at level=");
+            serial_write_hex(level);
+            serial_write("\r\n");
+            return;
+        }
+        table = (volatile const uint64_t *)memory_phys_to_virt(
+            entry & PAGE_WALK_ADDRESS);
+        if (table == NULL) {
+            serial_write("PAGE WALK: next table is not HHDM mapped at level=");
+            serial_write_hex(level - 1U);
+            serial_write("\r\n");
+            return;
+        }
+    }
+}
+
 __attribute__((noreturn))
 void exception_dispatch(const struct interrupt_frame *frame) {
     uint16_t current_cs = 0U;
@@ -155,6 +216,7 @@ void exception_dispatch(const struct interrupt_frame *frame) {
         serial_write(" access flags: ");
         serial_write_hex(frame->error_code);
         serial_write("\r\n");
+        exception_dump_page_walk(fault_address);
     }
     serial_write("Saved user stack pointer: ");
     serial_write_hex(frame->user_stack_pointer);

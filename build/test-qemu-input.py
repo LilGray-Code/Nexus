@@ -232,6 +232,47 @@ def wait_for_cursor_motion(
     return x, y, width, height
 
 
+def exercise_context_menu(qmp: QMP, serial_log: Path, mode: str) -> None:
+    """Verify right-click, keyboard navigation and Escape in both UI modes."""
+    expected_kind = "INSTALLER" if mode == "installer" else "DESKTOP"
+    qmp.input([
+        {"type": "btn", "data": {"button": "right", "down": True}},
+        {"type": "btn", "data": {"button": "right", "down": False}},
+    ])
+    wait_for_predicate(
+        serial_log,
+        lambda log: f"NEXUS CONTEXT MENU OPEN kind={expected_kind}" in log,
+        f"{expected_kind.lower()} context menu opened by right-click",
+    )
+    qmp.input([
+        {"type": "key", "data": {
+            "down": True, "key": {"type": "qcode", "data": "down"}
+        }},
+        {"type": "key", "data": {
+            "down": False, "key": {"type": "qcode", "data": "down"}
+        }},
+    ])
+    wait_for_predicate(
+        serial_log,
+        lambda log: "NEXUS CONTEXT MENU KEYNAV index=" in log,
+        "context menu keyboard navigation",
+    )
+    qmp.input([
+        {"type": "key", "data": {
+            "down": True, "key": {"type": "qcode", "data": "esc"}
+        }},
+        {"type": "key", "data": {
+            "down": False, "key": {"type": "qcode", "data": "esc"}
+        }},
+    ])
+    wait_for_predicate(
+        serial_log,
+        lambda log: "NEXUS CONTEXT MENU CLOSED" in log,
+        "context menu closed with Escape",
+    )
+    print(f"{expected_kind} right-click menu, keyboard navigation and Escape passed")
+
+
 def exercise_usb_inputs(qmp: QMP, serial_log: Path, topology: str) -> None:
     mice = qmp.command("query-mice")
     if not isinstance(mice, list):
@@ -330,6 +371,7 @@ def exercise_usb_inputs(qmp: QMP, serial_log: Path, topology: str) -> None:
         ),
         "USB mouse motion and left-button events in the desktop event dispatcher",
     )
+    exercise_context_menu(qmp, serial_log, args.mode)
 
     # QMP models a wheel notch as a wheel-up button press and release.
     qmp.input([
@@ -477,6 +519,7 @@ def exercise_ps2_inputs(qmp: QMP, serial_log: Path) -> None:
         ),
         "PS/2 mouse movement and left-button events in the common input dispatcher",
     )
+    exercise_context_menu(qmp, serial_log, args.mode)
     print(f"PS/2 mouse selected: {selected.get('name')} (index {index})")
     print("PS/2 keyboard A make/break reached Nexus input dispatcher")
     print("PS/2 mouse motion/click reached Nexus input dispatcher")

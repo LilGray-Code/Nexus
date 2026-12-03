@@ -317,7 +317,7 @@ static bool command_acpi(char *out, size_t cap, size_t *len) {
     append_acpi_flag(out, cap, len, tables->dsdt_present, "DSDT");
     append_acpi_flag(out, cap, len, tables->madt_present, "MADT");
     append_acpi_flag(out, cap, len, tables->mcfg_present, "MCFG");
-    append_acpi_flag(out, cap, len, tables->hpet_present || acpi->hpet_present,
+    append_acpi_flag(out, cap, len, acpi->hpet_present,
                      "HPET");
     if (tables->ssdt_count != 0U) {
         append_text(out, cap, len, " SSDT=");

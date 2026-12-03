@@ -457,6 +457,32 @@ void input_usb_keyboard_report_state(struct nexus_usb_keyboard_state *state,
     }
 }
 
+void input_usb_keyboard_bitmap_report_state(
+    struct nexus_usb_keyboard_state *state, uint8_t modifiers,
+    const uint8_t usage_bitmap[32]) {
+    if (state == NULL || usage_bitmap == NULL) return;
+    uint16_t scancodes[256];
+    const size_t count = usb_hid_keyboard_decode_bitmap_state(
+        state, modifiers, usage_bitmap, scancodes, 256U);
+    const uint64_t interrupt_flags = input_interrupt_save();
+    for (size_t i = 0U; i < count; ++i) {
+        struct nexus_input_event event = {
+            .type = NEXUS_INPUT_KEYBOARD,
+            .scancode = scancodes[i],
+            .mouse_buttons = 0U,
+            .mouse_dx = 0,
+            .mouse_dy = 0
+        };
+        queue_event(&event);
+    }
+    input_interrupt_restore(interrupt_flags);
+    for (size_t i = 0U; i < count; ++i) {
+        serial_write("INPUT: USB HID NKRO scancode=");
+        serial_write_hex(scancodes[i]);
+        serial_write("\r\n");
+    }
+}
+
 void input_usb_keyboard_report(const uint8_t report[8]) {
     input_usb_keyboard_report_state(&default_input_keyboard_state, report);
 }

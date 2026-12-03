@@ -143,7 +143,7 @@ static void test_high_resolution_mouse_report_id(void) {
         &multi, report, sizeof(report), &event));
     assert(event.buttons == 0x80000005U);
     assert(event.dx == 300);
-    assert(event.dy == 300);
+    assert(event.dy == -300);
     assert(event.wheel == 512);
     assert(event.horizontal_wheel == -256);
 

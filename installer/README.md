@@ -91,8 +91,9 @@ not claim that the kernel can currently address or allocate all of that memory.
 
 The ACPI inventory records whether the firmware supplied an XSDT or RSDT and
 catalogues validated root-table entries, including FADT/DSDT, MADT, MCFG,
-HPET, SSDT, SRAT, SLIT, Intel DMAR, AMD IVRS, PPTT, TPM2, BGRT and WSMT where
-present. DSDT discovery follows the FADT pointer and validates its ACPI table
+HPET, SSDT, SRAT, SLIT, Intel DMAR, AMD IVRS, PPTT, TPM2, BGRT, WSMT, BERT,
+HEST, EINJ, ERST, HMAT, NFIT, PCCT, SPCR, WAET, ECDT, WDAT, LPIT, MSCT, MPST,
+SBST, DBG2 and IORT where present. DSDT discovery follows the FADT pointer and validates its ACPI table
 checksum. This is description-table discovery only: Nexus does not execute
 AML or claim that a detected table means its related hardware feature is
 implemented. The Terminal `firmware` command and the hardware overview expose

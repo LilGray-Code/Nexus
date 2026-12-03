@@ -130,17 +130,26 @@ static size_t make_machine_smbios_table(uint8_t *table) {
 
     static const char *const dimm_b_strings[] = {"DIMM_B1", "BANK_B"};
     record = table + offset;
-    memset(record, 0, 34U);
+    memset(record, 0, 92U);
     record[0] = 17U;
-    record[1] = 34U;
+    record[1] = 92U;
     memcpy(record + 12U, &dimm_size_mib, sizeof(dimm_size_mib));
     record[14] = 9U;
     record[16] = 1U;
     record[17] = 2U;
     record[18] = 26U;
-    memcpy(record + 21U, &dimm_speed_mhz, sizeof(dimm_speed_mhz));
-    memcpy(record + 32U, &dimm_speed_mhz, sizeof(dimm_speed_mhz));
-    offset += 34U;
+    const uint16_t extended_speed_marker = UINT16_MAX;
+    const uint32_t extended_speed_mt_s = 7200U;
+    const uint32_t extended_configured_speed_mt_s = 6800U;
+    memcpy(record + 21U, &extended_speed_marker,
+           sizeof(extended_speed_marker));
+    memcpy(record + 32U, &extended_speed_marker,
+           sizeof(extended_speed_marker));
+    memcpy(record + 84U, &extended_speed_mt_s,
+           sizeof(extended_speed_mt_s));
+    memcpy(record + 88U, &extended_configured_speed_mt_s,
+           sizeof(extended_configured_speed_mt_s));
+    offset += 92U;
     offset = append_string_set(table, offset, dimm_b_strings, 2U);
 
     static const char *const board_strings[] = {
@@ -228,8 +237,8 @@ static void test_smbios3_machine_identity_inventory(void) {
            16ULL * 1024ULL * 1024ULL * 1024ULL);
     assert(info->memory_array_max_capacity_bytes ==
            64ULL * 1024ULL * 1024ULL * 1024ULL);
-    assert(info->memory_speed_mhz == 3200U);
-    assert(info->memory_configured_speed_mhz == 3200U);
+    assert(info->memory_speed_mt_s == 7200U);
+    assert(info->memory_configured_speed_mt_s == 6800U);
     assert(strcmp(nexus_firmware_type_label(), "UEFI 64-BIT") == 0);
     assert(nexus_firmware_is_uefi());
     assert(!nexus_firmware_is_legacy_bios());

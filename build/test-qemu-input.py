@@ -237,8 +237,21 @@ def exercise_context_menu(qmp: QMP, serial_log: Path, mode: str) -> None:
     expected_kind = "INSTALLER" if mode == "installer" else "DESKTOP"
     qmp.input([
         {"type": "btn", "data": {"button": "right", "down": True}},
+    ])
+    wait_for_predicate(
+        serial_log,
+        lambda log: any(
+            line.startswith("INPUT: mouse dx=")
+            and "buttons=0x0000000000000002" in line
+            for line in log.splitlines()
+        ),
+        "USB/PS2 right-button press in the shared mouse event dispatcher",
+    )
+    time.sleep(0.12)
+    qmp.input([
         {"type": "btn", "data": {"button": "right", "down": False}},
     ])
+    time.sleep(0.12)
     wait_for_predicate(
         serial_log,
         lambda log: f"NEXUS CONTEXT MENU OPEN kind={expected_kind}" in log,

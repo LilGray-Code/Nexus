@@ -6274,12 +6274,11 @@ void xhci_poll(void) {
                 : "xHCI: USB gamepad endpoint transfer failed; code=");
             serial_write_hex(code);
             serial_write("\r\n");
-            if (extra_endpoint != NULL)
-                xhci_drop_extra_hid_endpoint(device, extra_endpoint);
-            else if (secondary)
-                xhci_drop_secondary_hid_endpoint(device);
-            else
-                xhci_drop_hid_device(xhci, device);
+            /* A broken endpoint on a composite receiver can strand one
+             * half of the keyboard/mouse pair. Tear down the entire slot and
+             * re-enumerate the known input device instead of leaving a
+             * permanently half-working receiver attached. */
+            xhci_drop_hid_device(xhci, device);
             continue;
         }
 
@@ -6300,12 +6299,11 @@ void xhci_poll(void) {
             serial_write(secondary
                 ? "xHCI: unable to re-arm secondary composite HID endpoint\r\n"
                 : "xHCI: unable to re-arm USB HID endpoint\r\n");
-            if (extra_endpoint != NULL)
-                xhci_drop_extra_hid_endpoint(device, extra_endpoint);
-            else if (secondary)
-                xhci_drop_secondary_hid_endpoint(device);
-            else
-                xhci_drop_hid_device(xhci, device);
+            /* A broken endpoint on a composite receiver can strand one
+             * half of the keyboard/mouse pair. Tear down the entire slot and
+             * re-enumerate the known input device instead of leaving a
+             * permanently half-working receiver attached. */
+            xhci_drop_hid_device(xhci, device);
         }
     }
     for (size_t i = 0U; i < XHCI_MAX_BLUETOOTH; ++i) {

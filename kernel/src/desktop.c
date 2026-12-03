@@ -7604,7 +7604,7 @@ static bool desktop_context_menu_hit(size_t *row) {
 static void desktop_context_menu_close(void) {
     desktop_context_menu_kind = DESKTOP_CONTEXT_NONE;
     desktop_context_menu_selected = 0U;
-    serial_write("NEXUS CONTEXT MENU CLOSED\\r\\n");
+    serial_write("NEXUS CONTEXT MENU CLOSED\r\n");
 }
 
 static void desktop_context_menu_open(
@@ -7625,7 +7625,7 @@ static void desktop_context_menu_open(
     serial_write("NEXUS CONTEXT MENU OPEN kind=");
     serial_write(kind == DESKTOP_CONTEXT_FILES ? "FILES" :
         (kind == DESKTOP_CONTEXT_INSTALLER ? "INSTALLER" : "DESKTOP"));
-    serial_write("\\r\\n");
+    serial_write("\r\n");
 }
 
 static void desktop_context_menu_activate(size_t row) {
@@ -7680,8 +7680,8 @@ static void desktop_context_menu_activate(size_t row) {
         } else if (row == 1U) {
             installer_ui_state = INSTALLER_UI_SELECT;
             installer_input_length = 0U;
-            installer_input[0] = '\\0';
-            installer_confirmed_id[0] = '\\0';
+            installer_input[0] = '\0';
+            installer_confirmed_id[0] = '\0';
             installer_set_status("Select a supported target disk");
             installer_refresh_plan();
         }

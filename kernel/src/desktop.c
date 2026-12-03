@@ -747,8 +747,7 @@ static bool files_run_output_available;
 static bool files_run_output_truncated;
 static char terminal_input[64];
 static size_t terminal_input_length;
-static enum nexus_firmware_mode installer_firmware = nexus_firmware_is_legacy_bios()
-        ? NEXUS_FIRMWARE_LEGACY_BIOS : NEXUS_FIRMWARE_UEFI;
+static enum nexus_firmware_mode installer_firmware = NEXUS_FIRMWARE_UEFI;
 static size_t installer_selected_device;
 static bool installer_drive_dropdown_open;
 static struct nexus_partition_plan installer_plan;

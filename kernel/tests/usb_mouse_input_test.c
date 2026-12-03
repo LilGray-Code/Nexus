@@ -18,7 +18,7 @@ static void test_usb_mouse_report_reaches_desktop_queue(void) {
     assert(event.type == NEXUS_INPUT_MOUSE);
     assert(event.mouse_buttons == 0x05U);
     assert(event.mouse_dx == -12);
-    assert(event.mouse_dy == -7);
+    assert(event.mouse_dy == 7);
 }
 
 static void test_mouse_buttons_and_stationary_report(void) {

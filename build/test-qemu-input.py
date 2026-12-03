@@ -387,7 +387,9 @@ def exercise_installer_mouse_controls(
         lambda log: log.count(open_marker) > open_count,
         "installer drive selector opened by a fresh left-click",
     )
-    select_usb_mouse(qmp)
+
+    # move_cursor_to() reselects the USB HID pointer once for this new
+    # interaction; do not issue a second mouse_set immediately before it.
 
     # Move far enough across both axes to make each HID report observable,
     # then click the first target row in the open dropdown.

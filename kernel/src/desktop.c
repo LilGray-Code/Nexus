@@ -2279,12 +2279,14 @@ static void draw_shell(void) {
                     blockdev_at(installer_selected_device);
                 graphics_fill_rect(text_x, text_y + 48U, 520U, 28U,
                                     16U, 31U, 49U);
+                const bool drive_hovered = desktop_pointer_inside(
+                    text_x, text_y + 48U, 520U, 28U);
                 graphics_draw_rect(text_x, text_y + 48U, 520U, 28U,
-                                   installer_drive_dropdown_open
+                                   (installer_drive_dropdown_open || drive_hovered)
                                        ? 119U : 67U,
-                                   installer_drive_dropdown_open
+                                   (installer_drive_dropdown_open || drive_hovered)
                                        ? 229U : 105U,
-                                   installer_drive_dropdown_open
+                                   (installer_drive_dropdown_open || drive_hovered)
                                        ? 211U : 139U);
                 graphics_draw_text(text_x + 10U, text_y + 58U,
                                    device != NULL ? device->name : "NO DRIVE",
@@ -2616,10 +2618,12 @@ static void draw_shell(void) {
                 const uint64_t row_y = popup_y + 1U +
                                        (uint64_t)i * row_height;
                 const bool selected = i == installer_selected_device;
+                const bool hovered = desktop_pointer_inside(
+                    text_x + 1U, row_y, 518U, 27U);
                 graphics_fill_rect(text_x + 1U, row_y, 518U, 27U,
-                    selected ? 34U : (i & 1U ? 21U : 16U),
-                    selected ? 83U : (i & 1U ? 39U : 31U),
-                    selected ? 101U : (i & 1U ? 56U : 49U));
+                    selected ? 34U : (hovered ? 27U : (i & 1U ? 21U : 16U)),
+                    selected ? 83U : (hovered ? 66U : (i & 1U ? 39U : 31U)),
+                    selected ? 101U : (hovered ? 86U : (i & 1U ? 56U : 49U)));
                 char short_model[24];
                 size_t model_length = 0U;
                 while (candidate->model[model_length] != '\0' &&
@@ -2838,8 +2842,12 @@ static void draw_shell(void) {
             };
             for (size_t action = 0U; action < 6U; ++action) {
                 const uint64_t action_x = text_x + (uint64_t)action * 76U;
+                const bool action_hovered = desktop_pointer_inside(
+                    action_x, text_y + 270U, 72U, 25U);
                 graphics_fill_rect(action_x, text_y + 270U, 72U, 25U,
-                                   29U, 47U, 69U);
+                                   action_hovered ? 43U : 29U,
+                                   action_hovered ? 78U : 47U,
+                                   action_hovered ? 105U : 69U);
                 graphics_draw_rect(action_x, text_y + 270U, 72U, 25U,
                                    action_colors[action][0],
                                    action_colors[action][1],
@@ -3769,14 +3777,18 @@ static void draw_shell(void) {
                 nexus_store_application_at(i);
             if (app == NULL) continue;
             const uint64_t row_y = list_y + (uint64_t)row * 40U;
+            const bool row_selected = i == store_selected_index;
+            const bool row_hovered = desktop_pointer_inside(
+                list_x, row_y, 310U, 34U);
+            const bool row_emphasized = row_selected || row_hovered;
             graphics_blend_round_rect(list_x, row_y, 310U, 34U, 7U,
-                i == store_selected_index
+                row_emphasized
                     ? desktop_accent_palette[desktop_settings.accent][0]
                     : (desktop_theme_is_light() ? 232U : 24U),
-                i == store_selected_index
+                row_emphasized
                     ? desktop_accent_palette[desktop_settings.accent][1]
                     : (desktop_theme_is_light() ? 239U : 41U),
-                i == store_selected_index
+                row_emphasized
                     ? desktop_accent_palette[desktop_settings.accent][2]
                     : (desktop_theme_is_light() ? 246U : 65U), 245U);
             graphics_round_rect(list_x, row_y, 310U, 34U, 7U,

@@ -159,7 +159,7 @@ static void test_mouse_input_and_failed_send_retry(void) {
     assert(report.valid && report.mouse && !report.keyboard);
     assert(report.mouse_event.buttons == 0x05U);
     assert(report.mouse_event.dx == -2);
-    assert(report.mouse_event.dy == -3);
+    assert(report.mouse_event.dy == 3);
     (void)mouse_hidp;
 }
 

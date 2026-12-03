@@ -7533,6 +7533,142 @@ static void desktop_store_open_selected(void) {
     browser_navigate(true);
 }
 
+static size_t desktop_context_menu_row_count(void) {
+    if (desktop_context_menu_kind == DESKTOP_CONTEXT_FILES) return 6U;
+    if (desktop_context_menu_kind == DESKTOP_CONTEXT_INSTALLER) return 3U;
+    return desktop_context_menu_kind == DESKTOP_CONTEXT_DESKTOP ? 4U : 0U;
+}
+
+static void desktop_context_menu_bounds(
+    uint64_t *x, uint64_t *y, uint64_t *width, uint64_t *height) {
+    const uint64_t menu_width = 212U;
+    const uint64_t menu_height =
+        34U + (uint64_t)desktop_context_menu_row_count() * 28U + 8U;
+    uint64_t left = desktop_context_menu_x < 0
+        ? 0U : (uint64_t)desktop_context_menu_x;
+    uint64_t top = desktop_context_menu_y < 0
+        ? 0U : (uint64_t)desktop_context_menu_y;
+    if (left + menu_width > screen_width)
+        left = screen_width > menu_width ? screen_width - menu_width : 0U;
+    const uint64_t bottom_limit = desktop_context_menu_kind ==
+        DESKTOP_CONTEXT_INSTALLER ? screen_height :
+        (screen_height > clamp_min(screen_height / 11U, 48U)
+            ? screen_height - clamp_min(screen_height / 11U, 48U)
+            : screen_height);
+    if (top + menu_height > bottom_limit)
+        top = bottom_limit > menu_height ? bottom_limit - menu_height : 0U;
+    if (x != NULL) *x = left;
+    if (y != NULL) *y = top;
+    if (width != NULL) *width = menu_width;
+    if (height != NULL) *height = menu_height;
+}
+
+static bool desktop_context_menu_hit(size_t *row) {
+    if (desktop_context_menu_kind == DESKTOP_CONTEXT_NONE ||
+        pointer_x < 0 || pointer_y < 0) return false;
+    uint64_t x, y, width, height;
+    desktop_context_menu_bounds(&x, &y, &width, &height);
+    if (!desktop_pointer_inside(x, y, width, height)) return false;
+    if ((uint64_t)pointer_y < y + 30U) return false;
+    const uint64_t relative_y = (uint64_t)pointer_y - (y + 30U);
+    const size_t selected = (size_t)(relative_y / 28U);
+    if (selected >= desktop_context_menu_row_count() ||
+        (uint64_t)pointer_x < x + 6U ||
+        (uint64_t)pointer_x >= x + width - 6U ||
+        relative_y % 28U >= 26U) return false;
+    if (row != NULL) *row = selected;
+    return true;
+}
+
+static void desktop_context_menu_close(void) {
+    desktop_context_menu_kind = DESKTOP_CONTEXT_NONE;
+    desktop_context_menu_selected = 0U;
+    serial_write("NEXUS CONTEXT MENU CLOSED\\r\\n");
+}
+
+static void desktop_context_menu_open(
+    enum desktop_context_menu_kind kind) {
+    if (kind == DESKTOP_CONTEXT_NONE ||
+        (kind == DESKTOP_CONTEXT_INSTALLER &&
+         installer_ui_state == INSTALLER_UI_RUNNING)) return;
+    desktop_context_menu_kind = kind;
+    desktop_context_menu_x = pointer_x;
+    desktop_context_menu_y = pointer_y;
+    desktop_context_menu_selected = 0U;
+    uint64_t x, y, width, height;
+    desktop_context_menu_bounds(&x, &y, &width, &height);
+    desktop_context_menu_x = (int64_t)x;
+    desktop_context_menu_y = (int64_t)y;
+    (void)width;
+    (void)height;
+    serial_write("NEXUS CONTEXT MENU OPEN kind=");
+    serial_write(kind == DESKTOP_CONTEXT_FILES ? "FILES" :
+        (kind == DESKTOP_CONTEXT_INSTALLER ? "INSTALLER" : "DESKTOP"));
+    serial_write("\\r\\n");
+}
+
+static void desktop_context_menu_activate(size_t row) {
+    const enum desktop_context_menu_kind kind = desktop_context_menu_kind;
+    if (row >= desktop_context_menu_row_count()) {
+        desktop_context_menu_close();
+        return;
+    }
+    desktop_context_menu_close();
+    if (kind == DESKTOP_CONTEXT_DESKTOP) {
+        if (row == 0U) {
+            /* A full shell redraw refreshes the desktop surface. */
+        } else if (row == 1U) {
+            desktop_open_app(2U);
+            desktop_settings_select_page(SETTINGS_PERSONAL);
+        } else if (row == 2U) {
+            desktop_open_app(2U);
+            desktop_settings_select_page(SETTINGS_DISPLAY);
+        } else if (row == 3U) {
+            desktop_open_app(2U);
+            desktop_settings_select_page(SETTINGS_SYSTEM);
+        }
+    } else if (kind == DESKTOP_CONTEXT_FILES) {
+        files_selected_index = desktop_context_menu_file_index;
+        files_listing_ensure_selection_visible();
+        if (row == 0U) {
+            files_open_selected();
+        } else if (row == 1U) {
+            files_run_selected();
+        } else if (row == 2U) {
+            files_editor_begin_operation(FILES_EDITOR_RENAME);
+        } else if (row == 3U) {
+            files_editor_begin_operation(FILES_EDITOR_COPY);
+        } else if (row == 4U) {
+            struct nexus_vfs_dirent selected;
+            if (files_selected_index < files_filtered_count &&
+                files_listing_get_entry(files_selected_index, &selected)) {
+                const bool removed = selected.type == NEXUS_VFS_DIRECTORY
+                    ? vfs_remove_directory(selected.name)
+                    : vfs_remove_file(selected.name);
+                files_set_app_status(removed
+                    ? "ITEM DELETED" : "DELETE REFUSED - ITEM MAY BE READ ONLY");
+                refresh_files_listing();
+            }
+        } else if (row == 5U) {
+            refresh_files_listing();
+        }
+    } else if (kind == DESKTOP_CONTEXT_INSTALLER) {
+        if (row == 0U) {
+            installer_refresh_plan();
+            installer_set_status("Drive information refreshed");
+        } else if (row == 1U) {
+            installer_ui_state = INSTALLER_UI_SELECT;
+            installer_input_length = 0U;
+            installer_input[0] = '\\0';
+            installer_confirmed_id[0] = '\\0';
+            installer_set_status("Select a supported target disk");
+            installer_refresh_plan();
+        }
+    }
+    draw_shell();
+    draw_pointer();
+}
+
 void desktop_handle_input(const struct nexus_input_event *event) {
     if (!desktop_ready || event == NULL) return;
     struct nexus_input_event normalized_event;

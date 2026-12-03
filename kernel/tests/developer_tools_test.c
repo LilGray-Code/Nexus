@@ -238,12 +238,12 @@ int main(void) {
 
     assert(nexus_diagnostics_command("firmware", output, sizeof(output)));
     assert(has(output, "UEFI 64-BIT") && has(output, "ACPI revision 6"));
-    assert(has(output, "SMBIOS 3.6 table-valid records 12"));
+    assert(has(output, "SMB 3.6 valid/12"));
     assert(has(output, "Example Systems Nexus Test Workstation"));
     assert(has(output, "Example Board Co. NX Board"));
     assert(has(output, "Nexus Firmware Labs Nexus UEFI 4.2"));
-    assert(has(output, "XSDT 9/10 valid"));
-    assert(has(output, "FADT/DSDT yes/yes") && has(output, "DMAR"));
+    assert(has(output, "XSDT 9/10"));
+    assert(has(output, "FADT/DSDT yes/yes") && has(output, "IOMMU Intel"));
     assert(nexus_diagnostics_command("platform", output, sizeof(output)));
     assert(has(output, "Nexus Test Workstation"));
 

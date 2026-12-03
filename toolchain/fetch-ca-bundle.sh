@@ -24,6 +24,10 @@ curl --fail --location --retry 3 --retry-all-errors https://curl.se/ca/cacert.pe
 actual_sha256=$(sha256sum "$TMP_DIR/cacert.pem" | awk '{print $1}')
 if [ "$actual_sha256" != "$EXPECTED_SHA256" ]; then
     printf 'Mozilla CA bundle SHA-256 mismatch.\nExpected: %s\nActual:   %s\n' "$EXPECTED_SHA256" "$actual_sha256" >&2
+    printf 'Downloaded bundle provenance header:\\n'
+    sed -n '1,8p' "$TMP_DIR/cacert.pem"
+    printf 'Downloaded bundle byte count: '
+    wc -c < "$TMP_DIR/cacert.pem"
     exit 1
 fi
 size=$(wc -c < "$TMP_DIR/cacert.pem" | tr -d ' ')

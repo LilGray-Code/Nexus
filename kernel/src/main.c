@@ -1016,7 +1016,11 @@ void kmain(void) {
     serial_write("NEXUS SYSCALL ABI READY\r\n");
     serial_write("NEXUS K0 BOOT COMPLETE\r\n");
 
-    /* Timer and input IRQs wake the kernel while the event queue is drained. */
+    /* Timer and input IRQs wake the kernel while the event queue is drained.
+     * Avoid saturating the 115200-baud diagnostic UART with every relative
+     * mouse delta; emit the first report, button transitions and wheel input. */
+    static bool mouse_diagnostic_initialized;
+    static uint32_t mouse_diagnostic_buttons;
     __asm__ volatile ("sti" : : : "memory");
     for (;;) {
         net_poll();
@@ -1031,15 +1035,24 @@ void kmain(void) {
                 serial_write_hex(event.scancode);
                 serial_write("\r\n");
             } else if (event.type == NEXUS_INPUT_MOUSE) {
-                serial_write("INPUT: mouse dx=");
-                serial_write_hex((uint16_t)event.mouse_dx);
-                serial_write(" dy=");
-                serial_write_hex((uint16_t)event.mouse_dy);
-                serial_write(" buttons=");
-                serial_write_hex(event.mouse_buttons);
-                serial_write(" wheel=");
-                serial_write_hex((uint8_t)event.mouse_wheel);
-                serial_write("\r\n");
+                const bool report_mouse_state =
+                    !mouse_diagnostic_initialized ||
+                    event.mouse_buttons != mouse_diagnostic_buttons ||
+                    event.mouse_wheel != 0 ||
+                    event.mouse_horizontal_wheel != 0;
+                if (report_mouse_state) {
+                    serial_write("INPUT: mouse dx=");
+                    serial_write_hex((uint16_t)event.mouse_dx);
+                    serial_write(" dy=");
+                    serial_write_hex((uint16_t)event.mouse_dy);
+                    serial_write(" buttons=");
+                    serial_write_hex(event.mouse_buttons);
+                    serial_write(" wheel=");
+                    serial_write_hex((uint8_t)event.mouse_wheel);
+                    serial_write("\r\n");
+                    mouse_diagnostic_initialized = true;
+                    mouse_diagnostic_buttons = event.mouse_buttons;
+                }
             }
         }
         __asm__ volatile ("sti; hlt" : : : "memory");

@@ -253,9 +253,53 @@ def wait_for_cursor_motion(
     return x, y, width, height
 
 
+
+def select_usb_mouse(qmp: QMP) -> dict:
+    """Keep the USB HID pointer active after QMP-injected UI button events."""
+    mice = qmp.command("query-mice")
+    if not isinstance(mice, list):
+        raise RuntimeError(f"QEMU query-mice returned unexpected data: {mice!r}")
+    usb_mice = [
+        item for item in mice
+        if isinstance(item, dict)
+        and "ps/2" not in str(item.get("name", "")).lower()
+        and (
+            "usb" in str(item.get("name", "")).lower()
+            or "hid" in str(item.get("name", "")).lower()
+        )
+    ]
+    if not usb_mice:
+        raise RuntimeError(
+            "QEMU did not register a USB mouse in its input device list: "
+            + json.dumps(mice, sort_keys=True)
+        )
+
+    current = next((item for item in usb_mice
+                    if item.get("current") is True), None)
+    selected = current if current is not None else usb_mice[0]
+    if current is None:
+        qmp.hmp(f"mouse_set {int(selected['index'])}")
+    selected_after = qmp.command("query-mice")
+    if not isinstance(selected_after, list) or not any(
+        isinstance(item, dict) and item.get("current") is True and
+        "ps/2" not in str(item.get("name", "")).lower() and
+        (
+            "usb" in str(item.get("name", "")).lower()
+            or "hid" in str(item.get("name", "")).lower()
+        )
+        for item in selected_after
+    ):
+        raise RuntimeError(
+            "QEMU did not keep the USB HID mouse selected: "
+            + json.dumps(selected_after, sort_keys=True)
+        )
+    return selected
+
+
 def move_cursor_to(qmp: QMP, serial_log: Path, target_x: int,
                     target_y: int, description: str) -> tuple[int, int, int, int]:
     """Move the pointer to a framebuffer target using bounded HID-sized steps."""
+    select_usb_mouse(qmp)
     log = serial_log.read_text(encoding="utf-8", errors="replace")
     positions = cursor_positions(log)
     if not positions:
@@ -339,6 +383,7 @@ def exercise_installer_mouse_controls(
         lambda log: log.count(open_marker) > open_count,
         "installer drive selector opened by a fresh left-click",
     )
+    select_usb_mouse(qmp)
 
     # Move far enough across both axes to make each HID report observable,
     # then click the first target row in the open dropdown.
@@ -488,43 +533,8 @@ def exercise_context_menu(qmp: QMP, serial_log: Path, mode: str) -> None:
 
 
 def exercise_usb_inputs(qmp: QMP, serial_log: Path, topology: str, mode: str) -> None:
-    mice = qmp.command("query-mice")
-    if not isinstance(mice, list):
-        raise RuntimeError(f"QEMU query-mice returned unexpected data: {mice!r}")
-    usb_mice = [
-        item for item in mice
-        if isinstance(item, dict)
-        and "ps/2" not in str(item.get("name", "")).lower()
-        and (
-            "usb" in str(item.get("name", "")).lower()
-            or "hid" in str(item.get("name", "")).lower()
-        )
-    ]
-    if not usb_mice:
-        raise RuntimeError(
-            "QEMU did not register a USB mouse in its input device list: "
-            + json.dumps(mice, sort_keys=True)
-        )
-    selected = usb_mice[0]
+    selected = select_usb_mouse(qmp)
     index = selected.get("index")
-    qmp.hmp(f"mouse_set {int(index)}")
-    selected_after = qmp.command("query-mice")
-    current = [
-        item for item in selected_after
-        if isinstance(item, dict) and item.get("current") is True
-    ]
-    if not any(
-        "ps/2" not in str(item.get("name", "")).lower()
-        and (
-            "usb" in str(item.get("name", "")).lower()
-            or "hid" in str(item.get("name", "")).lower()
-        )
-        for item in current
-    ):
-        raise RuntimeError(
-            "QEMU did not make the USB mouse the active pointer: "
-            + json.dumps(selected_after, sort_keys=True)
-        )
 
     # Send an actual USB keyboard usage-4 ("A") press and release.
     qmp.input([{
@@ -586,6 +596,7 @@ def exercise_usb_inputs(qmp: QMP, serial_log: Path, topology: str, mode: str) ->
         "USB mouse motion and left-button events in the desktop event dispatcher",
     )
     exercise_context_menu(qmp, serial_log, mode)
+    select_usb_mouse(qmp)
 
     # QMP models a wheel notch as a wheel-up button press and release.
     qmp.input([

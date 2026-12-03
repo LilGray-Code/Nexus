@@ -258,7 +258,14 @@ def move_cursor_to(qmp: QMP, serial_log: Path, target_x: int,
         step_x = max(-48, min(48, dx))
         step_y = max(-48, min(48, dy))
         previous_count = len(positions)
-        qmp.hmp(f"mouse_move {step_x} {step_y}")
+        # Use the QMP relative-axis API directly. HMP mouse_move can be
+        # routed through a different active pointer in some QEMU configurations
+        # after button/context-menu input; explicit rel events stay on the
+        # selected USB mouse and keep this assertion tied to HID motion.
+        qmp.input([
+            {"type": "rel", "data": {"axis": "x", "value": step_x}},
+            {"type": "rel", "data": {"axis": "y", "value": step_y}},
+        ])
         log = wait_for_predicate(
             serial_log,
             lambda text: len(cursor_positions(text)) > previous_count,

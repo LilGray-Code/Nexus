@@ -229,7 +229,7 @@ static bool command_firmware(char *out, size_t cap, size_t *len) {
     if (firmware != NULL && firmware->acpi_present) {
         append_text(out, cap, len, "revision ");
         append_u64(out, cap, len, firmware->acpi_revision);
-        if (firmware->acpi_oem_id[0] != '\\0') {
+        if (firmware->acpi_oem_id[0] != '\0') {
             append_text(out, cap, len, " OEM ");
             append_text(out, cap, len, firmware->acpi_oem_id);
         }
@@ -249,24 +249,24 @@ static bool command_firmware(char *out, size_t cap, size_t *len) {
         append_u64(out, cap, len, firmware->smbios_structure_count);
     }
 
-    if (firmware != NULL && firmware->system_manufacturer[0] != '\\0') {
+    if (firmware != NULL && firmware->system_manufacturer[0] != '\0') {
         append_text(out, cap, len, "; system ");
         append_text(out, cap, len, firmware->system_manufacturer);
         append_text(out, cap, len, " ");
         append_text(out, cap, len, firmware->system_product_name);
     }
-    if (firmware != NULL && firmware->board_manufacturer[0] != '\\0') {
+    if (firmware != NULL && firmware->board_manufacturer[0] != '\0') {
         append_text(out, cap, len, "; board ");
         append_text(out, cap, len, firmware->board_manufacturer);
         append_text(out, cap, len, " ");
         append_text(out, cap, len, firmware->board_product_name);
     }
-    if (firmware != NULL && firmware->bios_vendor[0] != '\\0') {
+    if (firmware != NULL && firmware->bios_vendor[0] != '\0') {
         append_text(out, cap, len, "; BIOS ");
         append_text(out, cap, len, firmware->bios_vendor);
         append_text(out, cap, len, " ");
         append_text(out, cap, len, firmware->bios_version);
-        if (firmware->bios_release_date[0] != '\\0') {
+        if (firmware->bios_release_date[0] != '\0') {
             append_text(out, cap, len, " ");
             append_text(out, cap, len, firmware->bios_release_date);
         }

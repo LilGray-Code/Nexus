@@ -5022,6 +5022,9 @@ static void xhci_process_hub_port_status(
         if (status->connected) {
             hub->hub_port_connected[port] =
                 xhci_hub_reset_and_enumerate_child(xhci, hub, port);
+            if (!hub->hub_port_connected[port] &&
+                hub->hub_input_retry[port].pending)
+                xhci_schedule_hub_input_retry(xhci, hub->slot_id, port);
         } else {
             xhci_clear_hub_input_retry(xhci, hub->slot_id, port);
             serial_write("USB: downstream hub port disconnected slot=");

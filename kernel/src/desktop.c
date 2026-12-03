@@ -623,6 +623,8 @@ static uint64_t resize_height_origin;
 static bool mouse_left_was_down;
 static bool mouse_right_was_down;
 static bool mouse_middle_was_down;
+static bool mouse_back_was_down;
+static bool mouse_forward_was_down;
 static bool files_last_click_valid;
 static size_t files_last_click_index;
 static int64_t files_last_click_x;
@@ -4305,6 +4307,8 @@ bool desktop_show(const struct limine_framebuffer *framebuffer) {
     mouse_left_was_down = false;
     mouse_right_was_down = false;
     mouse_middle_was_down = false;
+    mouse_back_was_down = false;
+    mouse_forward_was_down = false;
     files_last_click_valid = false;
     desktop_context_menu_kind = DESKTOP_CONTEXT_NONE;
     desktop_context_menu_selected = 0U;
@@ -7788,9 +7792,29 @@ void desktop_handle_input(const struct nexus_input_event *event) {
         const bool right_clicked = right_down && !mouse_right_was_down;
         const bool middle_down = (event->mouse_buttons & 4U) != 0U;
         const bool middle_clicked = middle_down && !mouse_middle_was_down;
+        /* HID button usages 4 and 5 are the common Back/Forward side buttons. */
+        const bool back_down = (event->mouse_buttons & 8U) != 0U;
+        const bool back_clicked = back_down && !mouse_back_was_down;
+        const bool forward_down = (event->mouse_buttons & 16U) != 0U;
+        const bool forward_clicked =
+            forward_down && !mouse_forward_was_down;
         mouse_left_was_down = left_down;
         mouse_right_was_down = right_down;
         mouse_middle_was_down = middle_down;
+        mouse_back_was_down = back_down;
+        mouse_forward_was_down = forward_down;
+
+        /* Match common Windows mouse side-button behavior in the browser. */
+        if (!installer_session_mode && active_view == DESKTOP_BROWSER &&
+            (back_clicked || forward_clicked)) {
+            browser_history_navigate(forward_clicked);
+            serial_write(back_clicked
+                ? "NEXUS BROWSER BACK BUTTON CLICKED\r\n"
+                : "NEXUS BROWSER FORWARD BUTTON CLICKED\r\n");
+            draw_shell();
+            draw_pointer();
+            return;
+        }
 
         if (right_clicked) {
             size_t file_index = 0U;

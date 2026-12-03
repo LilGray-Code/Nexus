@@ -642,7 +642,7 @@ void kmain(void) {
         serial_write_hex(acpi_inventory->tables.validated_root_table_count);
         serial_write("/");
         serial_write_hex(acpi_inventory->tables.root_entry_count);
-        serial_write(" valid entries; FADT/DSDT=");
+        serial_write(" checksum-valid entries; FADT/DSDT=");
         serial_write(acpi_inventory->tables.fadt_present ? "yes/" : "no/");
         serial_write(acpi_inventory->tables.dsdt_present ? "yes" : "no");
         serial_write("\r\n");

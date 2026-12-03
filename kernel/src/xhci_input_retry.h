@@ -2,6 +2,7 @@
 #define NEXUS_XHCI_INPUT_RETRY_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /* Retry only ports already identified as HID, Bluetooth, or USB hubs. */

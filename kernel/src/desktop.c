@@ -7764,8 +7764,10 @@ void desktop_handle_input(const struct nexus_input_event *event) {
             if (next_x < 0) {
                 pointer_x = 0;
                 pointer_remainder_x = 0;
-            } else if ((uint64_t)next_x >= screen_width) {
-                pointer_x = (int64_t)(screen_width - 1U);
+            } else if (screen_width == 0U ||
+                       (uint64_t)next_x >= screen_width) {
+                pointer_x = screen_width == 0U
+                    ? 0 : (int64_t)(screen_width - 1U);
                 pointer_remainder_x = 0;
             } else {
                 pointer_x = next_x;
@@ -7784,8 +7786,10 @@ void desktop_handle_input(const struct nexus_input_event *event) {
             if (next_y < 0) {
                 pointer_y = 0;
                 pointer_remainder_y = 0;
-            } else if ((uint64_t)next_y >= screen_height) {
-                pointer_y = (int64_t)(screen_height - 1U);
+            } else if (screen_height == 0U ||
+                       (uint64_t)next_y >= screen_height) {
+                pointer_y = screen_height == 0U
+                    ? 0 : (int64_t)(screen_height - 1U);
                 pointer_remainder_y = 0;
             } else {
                 pointer_y = next_y;

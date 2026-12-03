@@ -8653,19 +8653,34 @@ void desktop_handle_input(const struct nexus_input_event *event) {
                 draw_pointer();
                 return;
             }
-            const int64_t relative_list_y =
-                pointer_y - (int64_t)(ty + 321U);
-            if (relative_list_y >= 0 && relative_list_y < 60 &&
-                relative_x >= 0 && relative_x < 500) {
-                const size_t row = (size_t)relative_list_y / 24U;
-                const size_t column = (size_t)relative_x / 260U;
-                const size_t slot = row * 2U + column;
-                const size_t index = files_listing_first_index + slot;
-                if (column < 2U && slot < FILES_LISTING_VISIBLE &&
-                    index < files_filtered_count) {
-                    files_selected_index = index;
-                    files_listing_ensure_selection_visible();
+            size_t index = 0U;
+            if (desktop_files_row_at_pointer(&index)) {
+                files_selected_index = index;
+                files_listing_ensure_selection_visible();
+                const uint64_t now = timer_ticks();
+                const int64_t click_dx = pointer_x - files_last_click_x;
+                const int64_t click_dy = pointer_y - files_last_click_y;
+                const bool close_enough =
+                    (click_dx >= -8 && click_dx <= 8) &&
+                    (click_dy >= -8 && click_dy <= 8);
+                const bool double_click = files_last_click_valid &&
+                    files_last_click_index == index &&
+                    now >= files_last_click_ticks &&
+                    now - files_last_click_ticks <= 45U &&
+                    close_enough;
+                if (double_click) {
+                    files_last_click_valid = false;
+                    files_open_selected();
+                    serial_write("FILES: mouse double-click opened selection\\r\\n");
+                    draw_shell();
+                    draw_pointer();
+                    return;
                 }
+                files_last_click_valid = true;
+                files_last_click_index = index;
+                files_last_click_x = pointer_x;
+                files_last_click_y = pointer_y;
+                files_last_click_ticks = now;
             }
         }
         if (clicked && active_view == DESKTOP_BROWSER) {

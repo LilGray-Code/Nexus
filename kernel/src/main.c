@@ -621,6 +621,20 @@ void kmain(void) {
             ? " (end marker validated)\r\n"
             : " (incomplete or malformed)\r\n");
     }
+    if (firmware->memory_array_count != 0U ||
+        firmware->memory_devices_present != 0U) {
+        serial_write("FIRMWARE MEMORY: devices ");
+        serial_write_hex(firmware->memory_devices_present);
+        serial_write("/");
+        serial_write_hex(firmware->memory_device_slots);
+        serial_write("; installed bytes ");
+        serial_write_hex(firmware->memory_installed_capacity_bytes);
+        serial_write("; maximum bytes ");
+        serial_write_hex(firmware->memory_array_max_capacity_bytes);
+        serial_write("; configured speed MHz ");
+        serial_write_hex(firmware->memory_configured_speed_mhz);
+        serial_write("\r\n");
+    }
     const struct nexus_acpi_topology *acpi_inventory = acpi_get_topology();
     if (acpi_inventory != NULL) {
         serial_write("ACPI: root directory ");

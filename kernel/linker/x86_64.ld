@@ -8,6 +8,7 @@ PHDRS {
 }
 SECTIONS {
     . = 0xffffffff80000000;
+    __nexus_kernel_virtual_start = .;
     .limine_requests : {
         KEEP(*(.limine_requests_start))
         KEEP(*(.limine_requests))
@@ -21,5 +22,6 @@ SECTIONS {
     . = ALIGN(0x1000);
     .data : { *(.data .data.*) } :data
     .bss : { *(.bss .bss.*) *(COMMON) } :data
+    __nexus_kernel_virtual_end = .;
     /DISCARD/ : { *(.eh_frame*) *(.note .note.*) *(.comment) *(.got .got.*) }
 }

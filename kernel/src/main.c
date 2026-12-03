@@ -84,6 +84,10 @@ static volatile struct limine_executable_file_request executable_file_request = 
     .id = LIMINE_EXECUTABLE_FILE_REQUEST_ID, .revision = 0
 };
 __attribute__((used, section(".limine_requests")))
+static volatile struct limine_executable_address_request executable_address_request = {
+    .id = LIMINE_EXECUTABLE_ADDRESS_REQUEST_ID, .revision = 0
+};
+__attribute__((used, section(".limine_requests")))
 static volatile struct limine_executable_cmdline_request executable_cmdline_request = {
     .id = LIMINE_EXECUTABLE_CMDLINE_REQUEST_ID, .revision = 0
 };
@@ -93,6 +97,9 @@ static volatile struct limine_module_request module_request = {
 };
 __attribute__((used, section(".limine_requests_end")))
 static volatile uint64_t requests_end[] = LIMINE_REQUESTS_END_MARKER;
+
+extern char __nexus_kernel_virtual_start[];
+extern char __nexus_kernel_virtual_end[];
 
 static volatile uint32_t scheduler_count_a;
 static volatile uint32_t scheduler_count_b;
@@ -480,6 +487,36 @@ void kmain(void) {
         serial_write("ERROR: physical memory map initialization failed\r\n");
         halt_forever();
     }
+
+    const struct limine_executable_address_response *kernel_address =
+        executable_address_request.response;
+    const uint64_t kernel_virtual_start =
+        (uint64_t)(uintptr_t)__nexus_kernel_virtual_start;
+    const uint64_t kernel_virtual_end =
+        (uint64_t)(uintptr_t)__nexus_kernel_virtual_end;
+    if (kernel_address == NULL ||
+        kernel_virtual_end <= kernel_virtual_start ||
+        kernel_virtual_start < kernel_address->virtual_base) {
+        serial_write("ERROR: Limine executable-address response or kernel bounds invalid\\r\\n");
+        halt_forever();
+    }
+    const uint64_t kernel_physical_offset =
+        kernel_virtual_start - kernel_address->virtual_base;
+    const uint64_t kernel_image_bytes =
+        kernel_virtual_end - kernel_virtual_start;
+    if (kernel_address->physical_base >
+            UINT64_MAX - kernel_physical_offset ||
+        !memory_reserve_range(
+            kernel_address->physical_base + kernel_physical_offset,
+            kernel_image_bytes)) {
+        serial_write("ERROR: unable to reserve the loaded kernel image range\\r\\n");
+        halt_forever();
+    }
+    serial_write("NEXUS KERNEL IMAGE RESERVED physical/bytes=");
+    serial_write_hex(kernel_address->physical_base + kernel_physical_offset);
+    serial_write("/");
+    serial_write_hex(kernel_image_bytes);
+    serial_write("\\r\\n");
 
     if (!paging_reserve_boot_page_tables()) {
         serial_write("ERROR: active boot page-table frames could not be reserved\\r\\n");

@@ -792,6 +792,37 @@ bool memory_reserve_page(uint64_t physical_address) {
     return result;
 }
 
+bool memory_reserve_range(uint64_t physical_address, uint64_t length) {
+    if (length == 0U || physical_address > UINT64_MAX - length)
+        return false;
+
+    const uint64_t first_page =
+        physical_address & ~(NEXUS_PAGE_SIZE - 1U);
+    const uint64_t end_address = physical_address + length;
+    if (end_address > UINT64_MAX - (NEXUS_PAGE_SIZE - 1U))
+        return false;
+    const uint64_t end_page =
+        (end_address + NEXUS_PAGE_SIZE - 1U) &
+        ~(NEXUS_PAGE_SIZE - 1U);
+    if (end_page <= first_page) return false;
+
+    const bool restore = memory_lock_acquire();
+    bool result = true;
+    for (uint64_t page = first_page; page < end_page;
+         page += NEXUS_PAGE_SIZE) {
+        if (!memory_reserve_page_unlocked(page)) {
+            result = false;
+            break;
+        }
+        if (page > UINT64_MAX - NEXUS_PAGE_SIZE) {
+            result = false;
+            break;
+        }
+    }
+    memory_lock_release(restore);
+    return result;
+}
+
 bool memory_alloc_page(uint64_t *physical_address) {
     const bool restore = memory_lock_acquire();
     const bool result = memory_alloc_page_unlocked(physical_address);

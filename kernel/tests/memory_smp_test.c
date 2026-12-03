@@ -35,6 +35,10 @@ static uint64_t allocated_pages[TEST_PAGE_COUNT];
 static uint64_t exhaustion_pages[TEST_MAX_TRACKED_PAGES];
 static const uint64_t reserved_test_page =
     TEST_MEMORY_BASE + 10U * NEXUS_PAGE_SIZE;
+static const uint64_t reserved_test_range =
+    TEST_MEMORY_BASE + 20U * NEXUS_PAGE_SIZE + 0x80U;
+static const uint64_t reserved_test_range_bytes =
+    2U * NEXUS_PAGE_SIZE + 0x100U;
 
 struct worker_context {
     size_t first_page;
@@ -167,9 +171,21 @@ int main(void) {
     }
 
     if (!memory_reserve_page(reserved_test_page) ||
+        !memory_reserve_range(reserved_test_range,
+                              reserved_test_range_bytes) ||
+        memory_reserve_range(TEST_MEMORY_BASE, 0U) ||
+        memory_reserve_range(UINT64_MAX - 3U, 8U) ||
         memory_page_is_allocated(reserved_test_page)) {
-        fputs("allocator failed to reserve a boot page-table frame\\n", stderr);
+        fputs("allocator failed to reserve a boot-owned memory range\\n", stderr);
         return EXIT_FAILURE;
+    }
+    for (uint64_t page = 20U; page <= 22U; ++page) {
+        if (memory_page_is_allocated(
+                TEST_MEMORY_BASE + page * NEXUS_PAGE_SIZE)) {
+            fputs("allocator returned a page covered by a reserved range\\n",
+                  stderr);
+            return EXIT_FAILURE;
+        }
     }
 
     for (size_t round = 0U; round < 2U; ++round) {
@@ -190,8 +206,8 @@ int main(void) {
         stats.allocation_failures != 0U ||
         stats.free_failures != 0U ||
         stats.total_bytes != TEST_MEMORY_SIZE ||
-        stats.free_bytes != TEST_MEMORY_SIZE - NEXUS_PAGE_SIZE ||
-        stats.used_bytes != NEXUS_PAGE_SIZE ||
+        stats.free_bytes != TEST_MEMORY_SIZE - 4U * NEXUS_PAGE_SIZE ||
+        stats.used_bytes != 4U * NEXUS_PAGE_SIZE ||
         memory_page_is_allocated(reserved_test_page)) {
         fputs("allocator accounting did not recover after concurrent stress\n",
               stderr);
@@ -204,6 +220,6 @@ int main(void) {
         return EXIT_FAILURE;
     }
 
-    puts("PASS: SMP allocator stress, reserved page-table frame, and exhaustion recovery");
+    puts("PASS: SMP allocator stress, unaligned reserved kernel range, and exhaustion recovery");
     return EXIT_SUCCESS;
 }

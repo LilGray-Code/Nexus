@@ -65,6 +65,15 @@ No row below means universal keyboard, mouse, hub, Bluetooth, or motherboard
 compatibility. Support remains restricted to the tested feature and transport
 boundaries above.
 
+## December 3, 2026 — motherboard and case USB root-port test
+
+- Added a QEMU case-panel topology to exercise a keyboard on root port 1 and a
+  mouse on root port 3, with separate port-specific replug after hot-unplug.
+- Added the topology to the distributable ISO CI for both installer and
+  installed desktop. It models multiple controller root ports; physical case
+  front-panel cable/header and USB-C behavior remains a hardware validation
+  requirement.
+
 ## December 2, 2026 — modern HID keyboard update
 
 - Generic USB HID now accepts bounded 232-bit NKRO keyboard reports and

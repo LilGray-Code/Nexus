@@ -23,6 +23,10 @@ struct nexus_input_event {
     int16_t mouse_dy;
     int16_t mouse_wheel;
     int16_t mouse_horizontal_wheel;
+    uint16_t mouse_absolute_x;
+    uint16_t mouse_absolute_y;
+    bool mouse_absolute_x_valid;
+    bool mouse_absolute_y_valid;
 };
 
 bool input_init(void);

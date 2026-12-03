@@ -4348,91 +4348,30 @@ bool desktop_show(const struct limine_framebuffer *framebuffer) {
 }
 
 static void draw_pointer(void) {
-    /* A compact classic arrow with a crisp dark outline and a white face. */
-    static const uint16_t arrow_rows[24] = {
-        0x0001U, 0x0003U, 0x0007U, 0x001FU,
-        0x003FU, 0x007FU, 0x01FFU, 0x03FFU,
-        0x07FFU, 0x1FFFU, 0x3FFFU, 0x7FFFU,
-        0x01FFU, 0x03FFU, 0x03EFU, 0x07C7U,
-        0x07C3U, 0x0781U, 0x0F80U, 0x0F80U,
-        0x1F00U, 0x0F00U, 0x0200U, 0x0000U
-    };
+    /*
+     * The pointer hotspot remains pointer_x/pointer_y (the same coordinates
+     * used by every hover test and click handler). Render a small centered dot
+     * so the visible target and the UI hit-test point line up exactly.
+     *
+     * The shadow and dark rim keep the dot visible over light wallpapers;
+     * the bright center keeps it visible over dark surfaces. The existing
+     * accessibility size setting scales the dot without changing its hotspot.
+     */
+    if (screen_width == 0U || screen_height == 0U ||
+        pointer_x < 0 || pointer_y < 0) return;
+
     const uint64_t x = (uint64_t)pointer_x;
     const uint64_t y = (uint64_t)pointer_y;
     const uint64_t scale = desktop_settings.cursor_size == 0U
         ? 1U : desktop_settings.cursor_size;
-    /* Keep the outline dark in both themes so the white face stays distinct. */
-    const uint8_t edge = desktop_settings.high_contrast ? 0U : 5U;
+    const uint32_t radius = (uint32_t)(2U * scale);
+    const uint8_t rim = desktop_settings.high_contrast ? 0U : 8U;
 
-    for (uint32_t row = 0U; row < 23U; ++row) {
-        const uint16_t bits = arrow_rows[row];
-        uint16_t inner = 0U;
-        for (uint32_t column = 1U; column < 15U; ++column) {
-            const uint16_t bit = (uint16_t)(1U << column);
-            if ((bits & bit) == 0U) continue;
-            const uint16_t horizontal = (uint16_t)(bit >> 1U) |
-                                        (uint16_t)(bit << 1U);
-            const bool has_horizontal =
-                (bits & horizontal) == horizontal;
-            const bool has_vertical =
-                row > 0U && row + 1U < 24U &&
-                (arrow_rows[row - 1U] & bit) != 0U &&
-                (arrow_rows[row + 1U] & bit) != 0U;
-            if (has_horizontal && has_vertical) inner |= bit;
-        }
-
-        /* Drop shadow, then the full silhouette. Render contiguous spans to
-         * avoid hundreds of one-pixel framebuffer operations per mouse move. */
-        for (uint32_t column = 0U; column < 16U;) {
-            if ((bits & (uint16_t)(1U << column)) == 0U) {
-                ++column;
-                continue;
-            }
-            const uint32_t first = column;
-            while (column < 16U &&
-                   (bits & (uint16_t)(1U << column)) != 0U) ++column;
-            graphics_blend_rect(x + ((uint64_t)first + 1U) * scale,
-                y + ((uint64_t)row + 1U) * scale,
-                (uint64_t)(column - first) * scale, scale,
-                0U, 0U, 0U, 112U);
-            graphics_fill_rect(x + (uint64_t)first * scale,
-                y + (uint64_t)row * scale,
-                (uint64_t)(column - first) * scale, scale,
-                edge, edge, edge);
-        }
-
-        uint16_t white = (uint16_t)(inner & (uint16_t)~(
-            (row >= 17U && row <= 21U) ? 0x0780U : 0U));
-        for (uint32_t column = 0U; column < 16U;) {
-            if ((white & (uint16_t)(1U << column)) == 0U) {
-                ++column;
-                continue;
-            }
-            const uint32_t first = column;
-            while (column < 16U &&
-                   (white & (uint16_t)(1U << column)) != 0U) ++column;
-            graphics_fill_rect(x + (uint64_t)first * scale,
-                y + (uint64_t)row * scale,
-                (uint64_t)(column - first) * scale, scale,
-                249U, 251U, 255U);
-        }
-        if (row >= 17U && row <= 21U) {
-            const uint16_t accent = (uint16_t)(inner & 0x0780U);
-            for (uint32_t column = 0U; column < 16U;) {
-                if ((accent & (uint16_t)(1U << column)) == 0U) {
-                    ++column;
-                    continue;
-                }
-                const uint32_t first = column;
-                while (column < 16U &&
-                       (accent & (uint16_t)(1U << column)) != 0U) ++column;
-                graphics_fill_rect(x + (uint64_t)first * scale,
-                    y + (uint64_t)row * scale,
-                    (uint64_t)(column - first) * scale, scale,
-                    45U, 177U, 202U);
-            }
-        }
-    }
+    /* Soft offset shadow, one-pixel dark rim, and a solid high-contrast core. */
+    graphics_blend_circle(x + 1U, y + 1U, radius + 3U,
+                          0U, 0U, 0U, 112U);
+    graphics_fill_circle(x, y, radius + 1U, rim, rim, rim);
+    graphics_fill_circle(x, y, radius, 249U, 251U, 255U);
 
     struct nexus_graphics_damage damage;
     if (desktop_virtio_gpu_active &&
@@ -4461,9 +4400,7 @@ static void draw_pointer(void) {
         (void)graphics_init(&desktop_firmware_surface);
         serial_write("DESKTOP: VirtIO GPU failed; copied frame to firmware framebuffer fallback\r\n");
     }
-    /* Keep serial diagnostics out of the high-frequency pointer path.
-     * The cursor is still rasterized for every report; only report a new
-     * framebuffer coordinate after a meaningful (>= 8 px) displacement. */
+    /* Keep serial diagnostics out of the high-frequency pointer path. */
     const uint64_t trace_dx = !desktop_cursor_trace_valid ? 8U :
         (pointer_x >= desktop_cursor_trace_x
             ? (uint64_t)(pointer_x - desktop_cursor_trace_x)
@@ -4481,7 +4418,7 @@ static void draw_pointer(void) {
         serial_write_hex(screen_width);
         serial_write(" screen-height=");
         serial_write_hex(screen_height);
-        serial_write("\r\n");
+        serial_write(" shape=dot\r\n");
         desktop_cursor_trace_x = pointer_x;
         desktop_cursor_trace_y = pointer_y;
         desktop_cursor_trace_valid = true;

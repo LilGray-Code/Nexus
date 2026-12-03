@@ -11,6 +11,11 @@ struct nexus_usb_mouse_event {
     int16_t dy;
     int16_t wheel;
     int16_t horizontal_wheel;
+    /* Absolute HID pointer axes are normalized to the full 0..65535 range. */
+    uint16_t absolute_x;
+    uint16_t absolute_y;
+    bool absolute_x_valid;
+    bool absolute_y_valid;
 };
 
 struct nexus_usb_keyboard_state {

@@ -43,7 +43,9 @@ struct nexus_usb_hid_generic_layout {
     uint8_t wheel_size;
     uint8_t horizontal_wheel_size;
     int32_t x_logical_minimum;
+    int32_t x_logical_maximum;
     int32_t y_logical_minimum;
+    int32_t y_logical_maximum;
     int32_t wheel_logical_minimum;
     int32_t horizontal_wheel_logical_minimum;
     bool x_relative;

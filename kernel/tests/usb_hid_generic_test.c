@@ -60,6 +60,44 @@ static const uint8_t generic_mouse_16bit_descriptor[] = {
     0xC0, 0xC0
 };
 
+static const uint8_t absolute_mouse_descriptor[] = {
+    0x05,0x01, 0x09,0x02, 0xA1,0x01,
+    0x09,0x01, 0xA1,0x00,
+    0x05,0x09, 0x19,0x01, 0x29,0x03,
+    0x15,0x00, 0x25,0x01, 0x95,0x03, 0x75,0x01, 0x81,0x02,
+    0x95,0x01, 0x75,0x05, 0x81,0x01,
+    0x05,0x01, 0x09,0x30, 0x09,0x31,
+    0x16,0x00,0x00, 0x26,0xFF,0x7F,
+    0x75,0x10, 0x95,0x02, 0x81,0x02,
+    0xC0, 0xC0
+};
+
+static const uint8_t touchscreen_pointer_descriptor[] = {
+    0x05,0x0D, 0x09,0x04, 0xA1,0x01,
+    0x09,0x22, 0xA1,0x02,
+    0x09,0x42, 0x15,0x00, 0x25,0x01,
+    0x75,0x01, 0x95,0x01, 0x81,0x02,
+    0x95,0x07, 0x81,0x01,
+    0x05,0x01, 0x09,0x30, 0x09,0x31,
+    0x16,0x00,0x00, 0x26,0xFF,0x7F,
+    0x75,0x10, 0x95,0x02, 0x81,0x02,
+    0xC0, 0xC0
+};
+
+static const uint8_t large_report_mouse_descriptor[] = {
+    0x05,0x01, 0x09,0x02, 0xA1,0x01,
+    0x09,0x01, 0xA1,0x00,
+    0x05,0x09, 0x19,0x01, 0x29,0x03,
+    0x15,0x00, 0x25,0x01, 0x95,0x03, 0x75,0x01, 0x81,0x02,
+    0x95,0x01, 0x75,0x05, 0x81,0x01,
+    0x05,0x01, 0x09,0x30, 0x09,0x31,
+    0x15,0x81, 0x25,0x7F, 0x75,0x08, 0x95,0x02, 0x81,0x06,
+    /* A 100-byte constant vendor padding field makes the input report
+     * larger than the legacy 64-byte bound without changing mouse motion. */
+    0x75,0x08, 0x96,0x64,0x00, 0x81,0x01,
+    0xC0, 0xC0
+};
+
 static void test_generic_keyboard(void) {
     struct nexus_usb_hid_generic_layout layout = {0};
     assert(usb_hid_generic_parse_descriptor(generic_keyboard_descriptor,
@@ -228,6 +266,89 @@ static void test_extended_report_id_capacity(void) {
     assert(boot[0] == 0x02U && boot[2] == 0x04U);
 }
 
+static void test_absolute_mouse_axes_are_coordinates(void) {
+    struct nexus_usb_hid_generic_layout layout = {0};
+    assert(usb_hid_generic_parse_descriptor_for_kind(
+        absolute_mouse_descriptor, sizeof(absolute_mouse_descriptor),
+        NEXUS_USB_HID_GENERIC_MOUSE, &layout));
+    assert(layout.kind == NEXUS_USB_HID_GENERIC_MOUSE);
+    assert(!layout.x_relative && !layout.y_relative);
+    assert(layout.x_logical_minimum == 0 &&
+           layout.x_logical_maximum == 32767);
+    assert(layout.y_logical_minimum == 0 &&
+           layout.y_logical_maximum == 32767);
+
+    /* Buttons=left, X=8192/32767, Y=24576/32767. */
+    const uint8_t report[5] = {0x01U,0x00U,0x20U,0x00U,0x60U};
+    struct nexus_usb_mouse_event event = {0};
+    assert(usb_hid_generic_decode_mouse(
+        &layout, report, sizeof(report), &event));
+    assert(event.buttons == 1U);
+    assert(event.absolute_x_valid && event.absolute_y_valid);
+    assert(event.absolute_x > 16000U && event.absolute_x < 16800U);
+    assert(event.absolute_y > 48800U && event.absolute_y < 49500U);
+    assert(event.dx == 0 && event.dy == 0);
+}
+
+static void test_touchscreen_tip_switch_and_absolute_pointer(void) {
+    struct nexus_usb_hid_generic_layout layout = {0};
+    assert(usb_hid_generic_parse_descriptor_for_kind(
+        touchscreen_pointer_descriptor,
+        sizeof(touchscreen_pointer_descriptor),
+        NEXUS_USB_HID_GENERIC_MOUSE, &layout));
+    assert(layout.kind == NEXUS_USB_HID_GENERIC_MOUSE);
+    assert(layout.button_count == 1U);
+    assert(!layout.x_relative && !layout.y_relative);
+
+    /* Tip Switch down, X=16384, Y=8192. */
+    const uint8_t report[5] = {0x01U,0x00U,0x40U,0x00U,0x20U};
+    struct nexus_usb_mouse_event event = {0};
+    assert(usb_hid_generic_decode_mouse(
+        &layout, report, sizeof(report), &event));
+    assert((event.buttons & 1U) != 0U);
+    assert(event.absolute_x_valid && event.absolute_y_valid);
+    assert(event.absolute_x > 32000U && event.absolute_x < 33500U);
+    assert(event.absolute_y > 15000U && event.absolute_y < 17000U);
+}
+
+static void test_hid_mouse_report_above_64_bytes(void) {
+    struct nexus_usb_hid_generic_multi_layout layout = {0};
+    assert(usb_hid_generic_parse_descriptor_multi_for_kind(
+        large_report_mouse_descriptor,
+        sizeof(large_report_mouse_descriptor),
+        NEXUS_USB_HID_GENERIC_MOUSE, &layout));
+    assert(layout.report_count == 1U);
+    assert(layout.max_report_bytes == 103U);
+    assert(layout.reports[0].input_bytes == 103U);
+
+    uint8_t report[103] = {0U};
+    report[0] = 0x01U;
+    report[1] = 0xFEU; /* X=-2 */
+    report[2] = 0x03U; /* Y=3 */
+    struct nexus_usb_mouse_event event = {0};
+    assert(usb_hid_generic_decode_mouse_multi(
+        &layout, report, sizeof(report), &event));
+    assert(event.buttons == 1U);
+    assert(event.dx == -2 && event.dy == 3);
+}
+
+static void test_report_descriptor_larger_than_512_bytes(void) {
+    uint8_t descriptor[600U] = {0U};
+    size_t length = sizeof(generic_mouse_descriptor);
+    memcpy(descriptor, generic_mouse_descriptor, length);
+    while (length + 3U <= sizeof(descriptor)) {
+        descriptor[length++] = 0xFEU; /* Valid zero-length long item. */
+        descriptor[length++] = 0x00U;
+        descriptor[length++] = 0x00U;
+    }
+    assert(length > 512U);
+    struct nexus_usb_hid_generic_multi_layout layout = {0};
+    assert(usb_hid_generic_parse_descriptor_multi_for_kind(
+        descriptor, length, NEXUS_USB_HID_GENERIC_MOUSE, &layout));
+    assert(layout.report_count == 1U);
+    assert(layout.max_report_bytes == 4U);
+}
+
 static void test_descriptor_rejection_and_bounds(void) {
     struct nexus_usb_hid_generic_layout layout = {0};
     assert(!usb_hid_generic_parse_descriptor(NULL, 0U, &layout));
@@ -253,6 +374,10 @@ int main(void) {
     test_generic_keyboard_with_report_id();
     test_generic_mouse();
     test_high_resolution_mouse_motion_is_not_clipped();
+    test_absolute_mouse_axes_are_coordinates();
+    test_touchscreen_tip_switch_and_absolute_pointer();
+    test_hid_mouse_report_above_64_bytes();
+    test_report_descriptor_larger_than_512_bytes();
     test_descriptor_rejection_and_bounds();
     test_extended_report_id_capacity();
     puts("NEXUS GENERIC USB HID MULTI-REPORT KEYBOARD AND MOUSE TESTS PASSED");

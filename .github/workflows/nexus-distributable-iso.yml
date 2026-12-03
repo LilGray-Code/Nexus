@@ -229,9 +229,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          truncate -s 2G /tmp/nexus-direct-installer-target.img
           python3 build/test-qemu-input.py \
             --mode installer \
             --iso release/NexusOS-OriginalKernel-x86_64.iso \
+            --disk /tmp/nexus-direct-installer-target.img \
+            --disk-interface nvme \
             --firmware-code /usr/share/OVMF/OVMF_CODE_4M.fd \
             --firmware-vars /usr/share/OVMF/OVMF_VARS_4M.fd
           python3 build/test-qemu-input.py \
@@ -244,10 +247,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          truncate -s 2G /tmp/nexus-case-panel-installer-target.img
           python3 build/test-qemu-input.py \
             --mode installer \
             --topology case-panel \
             --iso release/NexusOS-OriginalKernel-x86_64.iso \
+            --disk /tmp/nexus-case-panel-installer-target.img \
+            --disk-interface nvme \
             --firmware-code /usr/share/OVMF/OVMF_CODE_4M.fd \
             --firmware-vars /usr/share/OVMF/OVMF_VARS_4M.fd
           python3 build/test-qemu-input.py \
@@ -261,10 +267,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          truncate -s 2G /tmp/nexus-hub-installer-target.img
           python3 build/test-qemu-input.py \
             --mode installer \
             --topology hub \
             --iso release/NexusOS-OriginalKernel-x86_64.iso \
+            --disk /tmp/nexus-hub-installer-target.img \
+            --disk-interface nvme \
             --firmware-code /usr/share/OVMF/OVMF_CODE_4M.fd \
             --firmware-vars /usr/share/OVMF/OVMF_VARS_4M.fd
           python3 build/test-qemu-input.py \
@@ -278,10 +287,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          truncate -s 2G /tmp/nexus-ps2-installer-target.img
           python3 build/test-qemu-input.py \
             --mode installer \
             --topology ps2 \
             --iso release/NexusOS-OriginalKernel-x86_64.iso \
+            --disk /tmp/nexus-ps2-installer-target.img \
+            --disk-interface nvme \
             --firmware-code /usr/share/OVMF/OVMF_CODE_4M.fd \
             --firmware-vars /usr/share/OVMF/OVMF_VARS_4M.fd
           python3 build/test-qemu-input.py \

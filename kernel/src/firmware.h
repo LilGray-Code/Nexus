@@ -48,8 +48,8 @@ struct nexus_firmware_info {
     uint16_t memory_array_count;
     uint16_t memory_device_slots;
     uint16_t memory_devices_present;
-    uint16_t memory_speed_mhz;
-    uint16_t memory_configured_speed_mhz;
+    uint32_t memory_speed_mt_s;
+    uint32_t memory_configured_speed_mt_s;
 };
 
 bool nexus_firmware_init(uint64_t firmware_type,

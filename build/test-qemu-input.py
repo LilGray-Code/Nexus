@@ -175,14 +175,18 @@ def usb_mouse_click_dispatched(log: str) -> bool:
 
 
 def cursor_positions(log: str) -> list[tuple[int, int, int, int]]:
-    """Return framebuffer cursor paints as (x, y, width, height)."""
+    """Return dot-cursor paints as (x, y, width, height)."""
     positions: list[tuple[int, int, int, int]] = []
     marker = "NEXUS CURSOR PAINTED "
     for line in log.splitlines():
         if marker not in line:
             continue
+        payload = line.split(marker, 1)[1].split()
+        # Do not mistake an older arrow-cursor diagnostic for the new dot.
+        if "shape=dot" not in payload:
+            continue
         fields: dict[str, int] = {}
-        for token in line.split(marker, 1)[1].split():
+        for token in payload:
             if "=" not in token:
                 continue
             key, value = token.split("=", 1)
@@ -207,7 +211,7 @@ def wait_for_cursor_motion(
 ) -> tuple[int, int, int, int]:
     """Require a painted cursor to move on both axes and stay on-screen."""
     if not baseline_positions:
-        raise RuntimeError("Nexus did not paint an initial framebuffer cursor")
+        raise RuntimeError("Nexus did not paint an initial framebuffer dot cursor")
     baseline = baseline_positions[-1]
     baseline_count = len(baseline_positions)
 
@@ -245,7 +249,7 @@ def move_cursor_to(qmp: QMP, serial_log: Path, target_x: int,
     log = serial_log.read_text(encoding="utf-8", errors="replace")
     positions = cursor_positions(log)
     if not positions:
-        raise RuntimeError("Nexus has not painted a cursor before UI hit testing")
+        raise RuntimeError("Nexus has not painted a dot cursor before UI hit testing")
     current = positions[-1]
 
     for _ in range(64):

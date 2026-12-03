@@ -562,6 +562,14 @@ void input_usb_mouse_event(const struct nexus_usb_mouse_event *decoded) {
         serial_write_hex((uint16_t)decoded->wheel);
         serial_write(" horizontal-wheel=");
         serial_write_hex((uint16_t)decoded->horizontal_wheel);
+        serial_write(" absolute-x-valid=");
+        serial_write_hex(decoded->absolute_x_valid ? 1U : 0U);
+        serial_write(" absolute-x=");
+        serial_write_hex(decoded->absolute_x);
+        serial_write(" absolute-y-valid=");
+        serial_write_hex(decoded->absolute_y_valid ? 1U : 0U);
+        serial_write(" absolute-y=");
+        serial_write_hex(decoded->absolute_y);
         serial_write("\r\n");
     }
 }

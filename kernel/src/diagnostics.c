@@ -294,6 +294,68 @@ static bool command_firmware(char *out, size_t cap, size_t *len) {
     return true;
 }
 
+static void append_acpi_flag(char *out, size_t cap, size_t *len,
+                               bool present, const char *name) {
+    if (!present) return;
+    append_text(out, cap, len, " ");
+    append_text(out, cap, len, name);
+}
+
+static bool command_acpi(char *out, size_t cap, size_t *len) {
+    const struct nexus_acpi_topology *acpi = acpi_get_topology();
+    if (acpi == NULL) {
+        append_text(out, cap, len, "ACPI topology unavailable");
+        return true;
+    }
+    const struct nexus_acpi_table_inventory *tables = &acpi->tables;
+    append_text(out, cap, len, tables->xsdt_present ? "XSDT " : "RSDT ");
+    append_u64(out, cap, len, tables->validated_root_table_count);
+    append_text(out, cap, len, "/");
+    append_u64(out, cap, len, tables->root_entry_count);
+    append_text(out, cap, len, " validated");
+    append_acpi_flag(out, cap, len, tables->fadt_present, "FADT");
+    append_acpi_flag(out, cap, len, tables->dsdt_present, "DSDT");
+    append_acpi_flag(out, cap, len, tables->madt_present, "MADT");
+    append_acpi_flag(out, cap, len, tables->mcfg_present, "MCFG");
+    append_acpi_flag(out, cap, len, tables->hpet_present || acpi->hpet_present,
+                     "HPET");
+    if (tables->ssdt_count != 0U) {
+        append_text(out, cap, len, " SSDT=");
+        append_u64(out, cap, len, tables->ssdt_count);
+    }
+    append_acpi_flag(out, cap, len, tables->srat_present, "SRAT");
+    append_acpi_flag(out, cap, len, tables->slit_present, "SLIT");
+    append_acpi_flag(out, cap, len, tables->dmar_present, "DMAR");
+    append_acpi_flag(out, cap, len, tables->ivrs_present, "IVRS");
+    append_acpi_flag(out, cap, len, tables->pptt_present, "PPTT");
+    append_acpi_flag(out, cap, len, tables->tpm2_present, "TPM2");
+    append_acpi_flag(out, cap, len, tables->bgrt_present, "BGRT");
+    append_acpi_flag(out, cap, len, tables->wsmt_present, "WSMT");
+    append_acpi_flag(out, cap, len, tables->bert_present, "BERT");
+    append_acpi_flag(out, cap, len, tables->hest_present, "HEST");
+    append_acpi_flag(out, cap, len, tables->einj_present, "EINJ");
+    append_acpi_flag(out, cap, len, tables->erst_present, "ERST");
+    append_acpi_flag(out, cap, len, tables->hmat_present, "HMAT");
+    append_acpi_flag(out, cap, len, tables->nfit_present, "NFIT");
+    append_acpi_flag(out, cap, len, tables->pcct_present, "PCCT");
+    append_acpi_flag(out, cap, len, tables->spcr_present, "SPCR");
+    append_acpi_flag(out, cap, len, tables->waet_present, "WAET");
+    append_acpi_flag(out, cap, len, tables->ecdt_present, "ECDT");
+    append_acpi_flag(out, cap, len, tables->wdat_present, "WDAT");
+    append_acpi_flag(out, cap, len, tables->lpit_present, "LPIT");
+    append_acpi_flag(out, cap, len, tables->msct_present, "MSCT");
+    append_acpi_flag(out, cap, len, tables->mpst_present, "MPST");
+    append_acpi_flag(out, cap, len, tables->sbst_present, "SBST");
+    append_acpi_flag(out, cap, len, tables->dbg2_present, "DBG2");
+    append_acpi_flag(out, cap, len, tables->iort_present, "IORT");
+    if (tables->unknown_table_count != 0U) {
+        append_text(out, cap, len, " unknown=");
+        append_u64(out, cap, len, tables->unknown_table_count);
+    }
+    append_text(out, cap, len, "; discovery only");
+    return true;
+}
+
 static bool command_sysinfo(char *out, size_t cap, size_t *len) {
     struct memory_allocator_stats stats;
     append_text(out, cap, len, "uptime ");
@@ -368,6 +430,8 @@ bool nexus_diagnostics_command(const char *command,
     if (text_equal(command, "firmware") ||
         text_equal(command, "platform"))
         return command_firmware(output, capacity, &length);
+    if (text_equal(command, "acpi"))
+        return command_acpi(output, capacity, &length);
     if (text_equal(command, "cpu")) return command_cpu(output, capacity, &length);
     if (text_equal(command, "pci"))
         return command_pci(output, capacity, &length);

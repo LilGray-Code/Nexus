@@ -83,7 +83,8 @@ validates the ACPI RSDP and SMBIOS entry point checksums. The bounded SMBIOS
 reader walks the advertised table length and extracts BIOS vendor/version/date,
 system manufacturer/product/version/SKU/family, baseboard identity, chassis
 type, memory-array maximum capacity, populated DIMM count, slot count, installed
-memory capacity, and reported/configured module speed. It does not display
+memory capacity, and reported/configured module data rate in MT/s (including
+extended high-rate fields). It does not display
 hardware serial numbers or system UUIDs. Malformed or truncated SMBIOS tables
 are reported as incomplete instead of being treated as a complete inventory.
 The installed-memory figure is firmware-reported physical capacity; it does

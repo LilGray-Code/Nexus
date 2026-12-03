@@ -16,15 +16,15 @@ trap cleanup EXIT HUP INT TERM
 
 # Pin one reviewed Mozilla-derived extract. Fetching its .sha256 sidecar in a
 # separate request can race a CDN/cache update and compare different versions.
-# This digest is for curl.se/ca/cacert.pem with Mozilla data dated 2026-11-05.
-EXPECTED_SHA256="427c064216761a1e72a8b30f0d954d08cb6e4435a82091fb865afd20c8497285"
-EXPECTED_MOZILLA_DATE="Thu Nov 5 04:12:01 2026 GMT"
+# This digest is for curl.se/ca/cacert.pem with Mozilla data dated 2026-12-03.
+EXPECTED_SHA256="e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12"
+EXPECTED_MOZILLA_DATE="Thu Dec 3 04:12:02 2026 GMT"
 curl --fail --location --retry 3 --retry-all-errors https://curl.se/ca/cacert.pem --output "$TMP_DIR/cacert.pem"
 
 actual_sha256=$(sha256sum "$TMP_DIR/cacert.pem" | awk '{print $1}')
 if [ "$actual_sha256" != "$EXPECTED_SHA256" ]; then
     printf 'Mozilla CA bundle SHA-256 mismatch.\nExpected: %s\nActual:   %s\n' "$EXPECTED_SHA256" "$actual_sha256" >&2
-    printf 'Downloaded bundle provenance header:\\n'
+    printf 'Downloaded bundle provenance header:\n'
     sed -n '1,8p' "$TMP_DIR/cacert.pem"
     printf 'Downloaded bundle byte count: '
     wc -c < "$TMP_DIR/cacert.pem"

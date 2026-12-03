@@ -227,7 +227,6 @@ static bool command_firmware(char *out, size_t cap, size_t *len) {
     append_text(out, cap, len, nexus_firmware_type_label());
     append_text(out, cap, len, "; ACPI rev ");
     if (firmware != NULL && firmware->acpi_present) {
-        append_text(out, cap, len, "revision ");
         append_u64(out, cap, len, firmware->acpi_revision);
     } else {
         append_text(out, cap, len, "unavailable");

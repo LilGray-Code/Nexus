@@ -3603,9 +3603,9 @@ static bool xhci_configure_secondary_hid_interface(
         (selected->protocol == 1U || selected->protocol == 2U);
     bool boot_protocol_ready = false;
     bool report_protocol_ready = false;
-    if (selected_boot_interface && wanted == XHCI_HID_MOUSE) {
-        /* Mouse report protocol retains wheels and extra buttons which the
-         * three-byte boot format cannot represent. Prefer it when valid. */
+    if (selected_boot_interface) {
+        /* Prefer the advertised report protocol for modern mice and NKRO
+         * keyboards. Keep boot protocol as the bounded compatibility path. */
         report_protocol_ready = xhci_load_generic_hid_report_protocol(
             xhci, &endpoint, selected->number,
             selected->report_descriptor_length, endpoint.max_packet,
@@ -3622,13 +3622,7 @@ static bool xhci_configure_secondary_hid_interface(
             xhci, &endpoint, selected->number,
             selected->report_descriptor_length, endpoint.max_packet,
             wanted, false);
-    } else if (!boot_protocol_ready && !report_protocol_ready) {
-        report_protocol_ready = xhci_load_generic_hid_report_protocol(
-            xhci, &endpoint, selected->number,
-            selected->report_descriptor_length, endpoint.max_packet,
-            wanted, true);
-    }
-    if (!boot_protocol_ready && !report_protocol_ready) {
+    }    if (!boot_protocol_ready && !report_protocol_ready) {
         (void)memory_free_page(endpoint.report_buffer_physical);
         return false;
     }
@@ -3710,15 +3704,16 @@ static bool xhci_configure_extra_hid_interface(
                 0U, selected->number, NULL, 0U);
     } else if (boot_keyboard) {
         endpoint.kind = XHCI_HID_KEYBOARD;
-        ready = selected->max_packet >= 8U &&
-            xhci_control_transfer(xhci, &endpoint, 0x21U, 0x0BU,
-                0U, selected->number, NULL, 0U);
+        ready = xhci_load_generic_hid_report_protocol(
+            xhci, &endpoint, selected->number,
+            selected->report_descriptor_length, selected->max_packet,
+            XHCI_HID_KEYBOARD, true);
         if (!ready)
-            ready = xhci_load_generic_hid_report_protocol(
-                xhci, &endpoint, selected->number,
-                selected->report_descriptor_length, selected->max_packet,
-                XHCI_HID_KEYBOARD, true);
+            ready = selected->max_packet >= 8U &&
+                xhci_control_transfer(xhci, &endpoint, 0x21U, 0x0BU,
+                    0U, selected->number, NULL, 0U);
     } else {
+        /* Non-boot HID interfaces are classified from their report descriptor.    } else {
         /* Non-boot HID interfaces are classified from their report descriptor.
          * Gamepads and unsupported/vendor-specific layouts are rejected here. */
         if (xhci_load_generic_hid_report_protocol(
@@ -4408,15 +4403,19 @@ static bool xhci_enumerate_hid_port(struct xhci_controller *xhci,
             serial_write("xHCI: mouse report protocol active (wheel/buttons enabled)\r\n");
         }
     } else {
-        /* Keyboard boot reports remain the most widely compatible path. */
-        if (!xhci_control_transfer(xhci, device, 0x21U, 0x0BU,
-                                   0U, interface_number, NULL, 0U)) {
-            if (!xhci_load_generic_hid_report_protocol(xhci, device,
-                    interface_number, report_descriptor_length,
-                    max_packet, kind, true)) goto failed;
-            serial_write("xHCI: keyboard boot protocol unavailable; using report protocol fallback\r\n");
+        /* Full report protocol gives modern keyboards their NKRO layout.
+         * Fall back to the standard boot report only when parsing/setup fails. */
+        if (xhci_load_generic_hid_report_protocol(xhci, device,
+                interface_number, report_descriptor_length,
+                max_packet, kind, true)) {
+            serial_write("xHCI: keyboard report protocol active (NKRO-capable)\r\n");
+        } else {
+            if (!xhci_control_transfer(xhci, device, 0x21U, 0x0BU,
+                    0U, interface_number, NULL, 0U)) goto failed;
+            serial_write("xHCI: keyboard using boot protocol fallback\r\n");
         }
     }
+    if (!xhci_configure_interrupt_endpoint(xhci, device, endpoint_address,    }
     if (!xhci_configure_interrupt_endpoint(xhci, device, endpoint_address,
                                            max_packet, interval, speed))
         goto failed;

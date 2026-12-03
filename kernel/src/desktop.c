@@ -8677,7 +8677,7 @@ void desktop_handle_input(const struct nexus_input_event *event) {
                 if (double_click) {
                     files_last_click_valid = false;
                     files_open_selected();
-                    serial_write("FILES: mouse double-click opened selection\\r\\n");
+                    serial_write("FILES: mouse double-click opened selection\r\n");
                     draw_shell();
                     draw_pointer();
                     return;

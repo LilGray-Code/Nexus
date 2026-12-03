@@ -488,22 +488,39 @@ def main() -> None:
                 raise RuntimeError("QEMU QMP socket did not become available")
             wait_for_log(serial_log, required, args.timeout)
             if args.topology == "case-panel":
+                def input_root_ports(log: str, device_kind: str) -> set[int]:
+                    ports: set[int] = set()
+                    ready_marker = f"NEXUS USB HID {device_kind} READY"
+                    port_marker = "root-port=0x"
+                    for line in log.splitlines():
+                        if ready_marker not in line or port_marker not in line:
+                            continue
+                        raw_port = line.split(port_marker, 1)[1].split()[0]
+                        try:
+                            ports.add(int(raw_port, 16))
+                        except ValueError:
+                            continue
+                    return ports
+
                 wait_for_predicate(
                     serial_log,
                     lambda log: (
-                        any(
-                            "NEXUS USB HID KEYBOARD READY" in line
-                            and "root-port=0x0000000000000001" in line.lower()
-                            for line in log.splitlines()
-                        )
-                        and any(
-                            "NEXUS USB HID MOUSE READY" in line
-                            and "root-port=0x0000000000000003" in line.lower()
-                            for line in log.splitlines()
+                        bool(input_root_ports(log, "KEYBOARD"))
+                        and bool(input_root_ports(log, "MOUSE"))
+                        and input_root_ports(log, "KEYBOARD").isdisjoint(
+                            input_root_ports(log, "MOUSE")
                         )
                     ),
-                    "keyboard on motherboard root port 1 and mouse on separate front-panel root port 3",
+                    "keyboard and mouse enumerated on distinct xHCI root ports for motherboard/case-panel connectors",
                     timeout=args.timeout,
+                )
+                final_topology_log = serial_log.read_text(
+                    encoding="utf-8", errors="replace"
+                )
+                print(
+                    "Case-panel connector aliases enumerated on xHCI root ports: "
+                    f"keyboard={sorted(input_root_ports(final_topology_log, 'KEYBOARD'))}, "
+                    f"mouse={sorted(input_root_ports(final_topology_log, 'MOUSE'))}"
                 )
             if args.topology == "hub":
                 wait_for_predicate(

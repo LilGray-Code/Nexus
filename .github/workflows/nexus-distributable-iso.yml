@@ -67,6 +67,7 @@ jobs:
             -o /tmp/nexus-xhci-input-retry-test
           /tmp/nexus-xhci-input-retry-test
           echo "NEXUS XHCI INPUT RECOVERY TESTS PASSED"
+          echo "NEXUS XHCI RETRY LIMIT: five bounded attempts per affected port"
 
       - name: Validate USB hub, composite HID, multi-report gamepads, and Bluetooth runtime protocols
         shell: bash

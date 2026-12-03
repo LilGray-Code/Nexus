@@ -1525,7 +1525,7 @@ static void desktop_draw_hardware_overview(uint64_t x, uint64_t y) {
     row += 16U;
 
     detail_length = 0U;
-    line[0] = '\\0';
+    line[0] = '\0';
     hardware_append_text(line, sizeof(line), &detail_length, "MEMORY: ");
     format_u64(firmware->memory_devices_present, number);
     hardware_append_text(line, sizeof(line), &detail_length, number);

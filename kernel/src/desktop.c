@@ -4313,6 +4313,18 @@ static void draw_pointer(void) {
         (void)graphics_init(&desktop_firmware_surface);
         serial_write("DESKTOP: VirtIO GPU failed; copied frame to firmware framebuffer fallback\r\n");
     }
+    /* Report the position only after the cursor has been rasterized and any
+     * VirtIO damage region has been presented. The QEMU integration test uses
+     * this marker to prove mouse deltas reach the visible framebuffer cursor. */
+    serial_write("NEXUS CURSOR PAINTED x=");
+    serial_write_hex((uint64_t)pointer_x);
+    serial_write(" y=");
+    serial_write_hex((uint64_t)pointer_y);
+    serial_write(" screen-width=");
+    serial_write_hex(screen_width);
+    serial_write(" screen-height=");
+    serial_write_hex(screen_height);
+    serial_write("\r\n");
 }
 
 static void refresh_files_listing(void) {

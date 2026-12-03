@@ -47,6 +47,12 @@ static size_t append_string_set(uint8_t *table, size_t offset,
     return offset;
 }
 
+static size_t append_empty_string_set(uint8_t *table, size_t offset) {
+    table[offset++] = 0U;
+    table[offset++] = 0U;
+    return offset;
+}
+
 static size_t make_end_marker(uint8_t *table) {
     memset(table, 0, 6U);
     table[0] = 127U;
@@ -87,6 +93,55 @@ static size_t make_machine_smbios_table(uint8_t *table) {
     record[26] = 5U;
     offset += 27U;
     offset = append_string_set(table, offset, system_strings, 5U);
+
+    /* One memory array with four DIMM slots and a 64 GiB limit. */
+    record = table + offset;
+    memset(record, 0, 23U);
+    record[0] = 16U;
+    record[1] = 23U;
+    record[4] = 3U;
+    record[5] = 3U;
+    const uint32_t extended_marker = 0x80000000U;
+    const uint16_t memory_slots = 4U;
+    const uint64_t maximum_memory = 64ULL * 1024ULL * 1024ULL * 1024ULL;
+    memcpy(record + 7U, &extended_marker, sizeof(extended_marker));
+    memcpy(record + 13U, &memory_slots, sizeof(memory_slots));
+    memcpy(record + 15U, &maximum_memory, sizeof(maximum_memory));
+    offset += 23U;
+    offset = append_empty_string_set(table, offset);
+
+    /* Two populated 8 GiB DDR4 DIMMs, each rated/configured at 3200 MHz. */
+    static const char *const dimm_a_strings[] = {"DIMM_A1", "BANK_A"};
+    record = table + offset;
+    memset(record, 0, 34U);
+    record[0] = 17U;
+    record[1] = 34U;
+    const uint16_t dimm_size_mib = 8192U;
+    const uint16_t dimm_speed_mhz = 3200U;
+    memcpy(record + 12U, &dimm_size_mib, sizeof(dimm_size_mib));
+    record[14] = 9U;
+    record[16] = 1U;
+    record[17] = 2U;
+    record[18] = 26U;
+    memcpy(record + 21U, &dimm_speed_mhz, sizeof(dimm_speed_mhz));
+    memcpy(record + 32U, &dimm_speed_mhz, sizeof(dimm_speed_mhz));
+    offset += 34U;
+    offset = append_string_set(table, offset, dimm_a_strings, 2U);
+
+    static const char *const dimm_b_strings[] = {"DIMM_B1", "BANK_B"};
+    record = table + offset;
+    memset(record, 0, 34U);
+    record[0] = 17U;
+    record[1] = 34U;
+    memcpy(record + 12U, &dimm_size_mib, sizeof(dimm_size_mib));
+    record[14] = 9U;
+    record[16] = 1U;
+    record[17] = 2U;
+    record[18] = 26U;
+    memcpy(record + 21U, &dimm_speed_mhz, sizeof(dimm_speed_mhz));
+    memcpy(record + 32U, &dimm_speed_mhz, sizeof(dimm_speed_mhz));
+    offset += 34U;
+    offset = append_string_set(table, offset, dimm_b_strings, 2U);
 
     static const char *const board_strings[] = {
         "Example Board Co.", "NX-Board 9000", "Board Rev 2"
@@ -150,7 +205,7 @@ static void test_smbios3_machine_identity_inventory(void) {
     assert(info->smbios_doc_revision == 1U);
     assert(info->smbios_table_present && info->smbios_table_valid);
     assert(info->smbios_table_size == table_size);
-    assert(info->smbios_structure_count == 4U);
+    assert(info->smbios_structure_count == 7U);
     assert(strcmp(info->bios_vendor, "Nexus Firmware Labs") == 0);
     assert(strcmp(info->bios_version, "Nexus UEFI 4.2") == 0);
     assert(strcmp(info->bios_release_date, "12/02/2026") == 0);
@@ -166,6 +221,15 @@ static void test_smbios3_machine_identity_inventory(void) {
     assert(strcmp(info->chassis_manufacturer, "Example Systems") == 0);
     assert(info->chassis_type == 7U);
     assert(strcmp(info->chassis_version, "Tower Chassis") == 0);
+    assert(info->memory_array_count == 1U);
+    assert(info->memory_device_slots == 4U);
+    assert(info->memory_devices_present == 2U);
+    assert(info->memory_installed_capacity_bytes ==
+           16ULL * 1024ULL * 1024ULL * 1024ULL);
+    assert(info->memory_array_max_capacity_bytes ==
+           64ULL * 1024ULL * 1024ULL * 1024ULL);
+    assert(info->memory_speed_mhz == 3200U);
+    assert(info->memory_configured_speed_mhz == 3200U);
     assert(strcmp(nexus_firmware_type_label(), "UEFI 64-BIT") == 0);
     assert(nexus_firmware_is_uefi());
     assert(!nexus_firmware_is_legacy_bios());

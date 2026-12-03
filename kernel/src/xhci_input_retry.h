@@ -16,8 +16,12 @@ struct nexus_xhci_input_retry_state {
 
 static inline bool nexus_xhci_input_retry_schedule(
     struct nexus_xhci_input_retry_state *state, uint64_t now) {
-    if (state == NULL || state->attempts >= NEXUS_XHCI_INPUT_RETRY_LIMIT)
+    if (state == NULL) return false;
+    if (state->attempts >= NEXUS_XHCI_INPUT_RETRY_LIMIT) {
+        state->pending = false;
+        state->next_tick = 0U;
         return false;
+    }
     ++state->attempts;
     state->pending = true;
     state->next_tick =

@@ -7711,9 +7711,15 @@ void desktop_handle_input(const struct nexus_input_event *event) {
         } else if (event->scancode == 0x48U) {
             if (desktop_context_menu_selected > 0U)
                 --desktop_context_menu_selected;
+            serial_write("NEXUS CONTEXT MENU KEYNAV index=");
+            serial_write_hex(desktop_context_menu_selected);
+            serial_write("\\r\\n");
         } else if (event->scancode == 0x50U) {
             if (desktop_context_menu_selected + 1U < count)
                 ++desktop_context_menu_selected;
+            serial_write("NEXUS CONTEXT MENU KEYNAV index=");
+            serial_write_hex(desktop_context_menu_selected);
+            serial_write("\\r\\n");
         } else if (event->scancode == 0x1CU) {
             desktop_context_menu_activate(desktop_context_menu_selected);
             return;

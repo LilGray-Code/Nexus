@@ -240,6 +240,23 @@ jobs:
             --firmware-code /usr/share/OVMF/OVMF_CODE_4M.fd \
             --firmware-vars /usr/share/OVMF/OVMF_VARS_4M.fd
 
+      - name: Verify separate motherboard and case front-panel USB root ports in installer and desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 build/test-qemu-input.py \
+            --mode installer \
+            --topology case-panel \
+            --iso release/NexusOS-OriginalKernel-x86_64.iso \
+            --firmware-code /usr/share/OVMF/OVMF_CODE_4M.fd \
+            --firmware-vars /usr/share/OVMF/OVMF_VARS_4M.fd
+          python3 build/test-qemu-input.py \
+            --mode desktop \
+            --topology case-panel \
+            --disk /tmp/nexus-installed-uefi.img \
+            --firmware-code /usr/share/OVMF/OVMF_CODE_4M.fd \
+            --firmware-vars /usr/share/OVMF/OVMF_VARS_4M.fd
+
       - name: Verify USB keyboard and mouse behind a USB 2 hub in installer and installed desktop
         shell: bash
         run: |

@@ -3,6 +3,23 @@
 **Scope:** keyboard and pointing-device support in the live environment, installer, login screen, and installed desktop.
 **Status:** architecture and acceptance plan; this document does not claim that unimplemented controller or Bluetooth drivers are operational.
 
+## Motherboard and case port coverage — December 3, 2026
+
+The xHCI input path scans the controller's reported root-port range rather than
+assuming that every keyboard or mouse is attached to one fixed port. A case
+front-panel USB-A/USB-C connector connected to a motherboard USB header is
+expected to appear as another root port (or its USB 2 companion path) on that
+same host controller. Internal motherboard USB headers, rear I/O ports and
+external hub ports use the same USB enumeration and HID input path.
+
+The distributable ISO workflow now includes a dedicated QEMU case-panel
+topology that places the keyboard on xHCI root port 1 and the mouse on root port
+3, then checks actual key make/break, pointer movement, click, wheel and
+hot-plug recovery in both the live installer and installed desktop. This
+simulates separate motherboard/case-connected root ports; it does not certify
+a real front-panel cable, USB-C mux, motherboard header, or SuperSpeed
+connector. Those require physical motherboard and case testing.
+
 ## Product requirement
 
 A keyboard and mouse must remain usable from the first interactive boot screen through installation, first boot, login, and the desktop. The installer and desktop must consume the same kernel input-device service and event ABI. A device that works in the live environment must not disappear merely because the installer or desktop starts.
@@ -90,6 +107,10 @@ Bluetooth must be a real transport and protocol stack, not a label applied to 2.
 ### Automated/QEMU
 
 1. Boot with USB keyboard and mouse attached; verify input before installer interaction.
+2. Attach the keyboard and mouse to different xHCI root ports to model separate
+   rear-I/O and case front-panel motherboard-header connections; verify both
+   device enumerations, make/break, mouse motion/click/wheel, and hot-plug in
+   both installer and installed desktop.
 2. Attach devices behind one- and multi-tier USB 2/3 hubs; verify enumeration and events.
 3. Test a composite 2.4 GHz receiver exposing keyboard and mouse interfaces simultaneously.
 4. Test boot protocol and report protocol HID devices, multiple report IDs, and multiple devices of the same class.

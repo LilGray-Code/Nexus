@@ -259,13 +259,15 @@ static void parse_smbios_record(const uint8_t *record, size_t record_size) {
                     maximum_capacity_bytes);
                 increment_u16_saturating(&firmware_info.memory_array_count);
                 const uint16_t device_slots = read_le16(record + 13U);
-                if (UINT16_MAX - firmware_info.memory_device_slots <
-                    device_slots)
-                    firmware_info.memory_device_slots = UINT16_MAX;
-                else
-                    firmware_info.memory_device_slots =
-                        (uint16_t)(firmware_info.memory_device_slots +
-                                   device_slots);
+                if (device_slots != UINT16_MAX) {
+                    if (UINT16_MAX - firmware_info.memory_device_slots <
+                        device_slots)
+                        firmware_info.memory_device_slots = UINT16_MAX;
+                    else
+                        firmware_info.memory_device_slots =
+                            (uint16_t)(firmware_info.memory_device_slots +
+                                       device_slots);
+                }
             }
             break;
 
@@ -282,20 +284,37 @@ static void parse_smbios_record(const uint8_t *record, size_t record_size) {
                 }
             }
             if (formatted_length >= 23U) {
-                const uint16_t speed_mhz = read_le16(record + 21U);
-                if (speed_mhz != 0U && speed_mhz != UINT16_MAX &&
-                    speed_mhz > firmware_info.memory_speed_mhz)
-                    firmware_info.memory_speed_mhz = speed_mhz;
+                const uint16_t base_speed = read_le16(record + 21U);
+                if (base_speed != 0U && base_speed != UINT16_MAX) {
+                    if (base_speed > firmware_info.memory_speed_mt_s)
+                        firmware_info.memory_speed_mt_s = base_speed;
+                } else if (base_speed == UINT16_MAX &&
+                           formatted_length >= 88U) {
+                    /* SMBIOS 3.3+ Extended Speed is a 31-bit MT/s value. */
+                    const uint32_t extended_speed =
+                        read_le32(record + 84U) & 0x7FFFFFFFU;
+                    if (extended_speed > firmware_info.memory_speed_mt_s)
+                        firmware_info.memory_speed_mt_s = extended_speed;
+                }
             }
             if (formatted_length >= 34U) {
-                const uint16_t configured_speed_mhz =
+                const uint16_t base_configured_speed =
                     read_le16(record + 32U);
-                if (configured_speed_mhz != 0U &&
-                    configured_speed_mhz != UINT16_MAX &&
-                    configured_speed_mhz >
-                        firmware_info.memory_configured_speed_mhz)
-                    firmware_info.memory_configured_speed_mhz =
-                        configured_speed_mhz;
+                if (base_configured_speed != 0U &&
+                    base_configured_speed != UINT16_MAX) {
+                    if (base_configured_speed >
+                        firmware_info.memory_configured_speed_mt_s)
+                        firmware_info.memory_configured_speed_mt_s =
+                            base_configured_speed;
+                } else if (base_configured_speed == UINT16_MAX &&
+                           formatted_length >= 92U) {
+                    const uint32_t extended_configured_speed =
+                        read_le32(record + 88U) & 0x7FFFFFFFU;
+                    if (extended_configured_speed >
+                        firmware_info.memory_configured_speed_mt_s)
+                        firmware_info.memory_configured_speed_mt_s =
+                            extended_configured_speed;
+                }
             }
             break;
 

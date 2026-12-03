@@ -148,6 +148,41 @@ static void copy_record_string(const uint8_t *record,
                        destination, capacity);
 }
 
+static void add_u64_saturating(uint64_t *total, uint64_t value) {
+    if (total == NULL) return;
+    if (UINT64_MAX - *total < value) *total = UINT64_MAX;
+    else *total += value;
+}
+
+static void increment_u16_saturating(uint16_t *value) {
+    if (value != NULL && *value != UINT16_MAX) ++*value;
+}
+
+/* SMBIOS Type 17 Size is KiB when bit 15 is set, otherwise MiB.
+   0 and 0xffff mean no module / unknown; 0x7fff selects Extended Size. */
+static uint64_t smbios_memory_device_capacity(const uint8_t *record,
+                                              uint8_t formatted_length) {
+    if (record == NULL || formatted_length < 14U) return 0U;
+    const uint16_t size = read_le16(record + 12U);
+    if (size == 0U || size == UINT16_MAX) return 0U;
+
+    uint64_t amount = 0U;
+    uint64_t multiplier = 0U;
+    if (size == 0x7FFFU) {
+        if (formatted_length < 32U) return 0U;
+        amount = read_le32(record + 28U) & 0x7FFFFFFFU;
+        multiplier = 1024ULL * 1024ULL;
+    } else if ((size & 0x8000U) != 0U) {
+        amount = size & 0x7FFFU;
+        multiplier = 1024ULL;
+    } else {
+        amount = size;
+        multiplier = 1024ULL * 1024ULL;
+    }
+    if (amount > UINT64_MAX / multiplier) return UINT64_MAX;
+    return amount * multiplier;
+}
+
 static void parse_smbios_record(const uint8_t *record, size_t record_size) {
     const uint8_t type = record[0];
     const uint8_t formatted_length = record[1];
@@ -206,6 +241,62 @@ static void parse_smbios_record(const uint8_t *record, size_t record_size) {
                 copy_record_string(record, record_size, 6U,
                     firmware_info.board_version,
                     sizeof(firmware_info.board_version));
+            break;
+
+        case 16U: /* Physical Memory Array */
+            if (formatted_length >= 15U) {
+                const uint32_t maximum_capacity_kib = read_le32(record + 7U);
+                uint64_t maximum_capacity_bytes = 0U;
+                if (maximum_capacity_kib == 0x80000000U) {
+                    if (formatted_length >= 23U)
+                        maximum_capacity_bytes = read_le64(record + 15U);
+                } else if (maximum_capacity_kib != 0U) {
+                    maximum_capacity_bytes =
+                        (uint64_t)maximum_capacity_kib * 1024ULL;
+                }
+                add_u64_saturating(
+                    &firmware_info.memory_array_max_capacity_bytes,
+                    maximum_capacity_bytes);
+                increment_u16_saturating(&firmware_info.memory_array_count);
+                const uint16_t device_slots = read_le16(record + 13U);
+                if (UINT16_MAX - firmware_info.memory_device_slots <
+                    device_slots)
+                    firmware_info.memory_device_slots = UINT16_MAX;
+                else
+                    firmware_info.memory_device_slots =
+                        (uint16_t)(firmware_info.memory_device_slots +
+                                   device_slots);
+            }
+            break;
+
+        case 17U: /* Memory Device */
+            if (formatted_length >= 14U) {
+                const uint64_t capacity =
+                    smbios_memory_device_capacity(record, formatted_length);
+                if (capacity != 0U) {
+                    add_u64_saturating(
+                        &firmware_info.memory_installed_capacity_bytes,
+                        capacity);
+                    increment_u16_saturating(
+                        &firmware_info.memory_devices_present);
+                }
+            }
+            if (formatted_length >= 23U) {
+                const uint16_t speed_mhz = read_le16(record + 21U);
+                if (speed_mhz != 0U && speed_mhz != UINT16_MAX &&
+                    speed_mhz > firmware_info.memory_speed_mhz)
+                    firmware_info.memory_speed_mhz = speed_mhz;
+            }
+            if (formatted_length >= 34U) {
+                const uint16_t configured_speed_mhz =
+                    read_le16(record + 32U);
+                if (configured_speed_mhz != 0U &&
+                    configured_speed_mhz != UINT16_MAX &&
+                    configured_speed_mhz >
+                        firmware_info.memory_configured_speed_mhz)
+                    firmware_info.memory_configured_speed_mhz =
+                        configured_speed_mhz;
+            }
             break;
 
         case 3U: /* System Enclosure / Chassis */

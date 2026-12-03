@@ -459,9 +459,9 @@ static bool usb_hid_generic_parse_descriptor_kind(
             layout->key_bitmap_count == 0U &&
             layout->modifier_mask == 0U) return false;
     } else if (layout->kind == NEXUS_USB_HID_GENERIC_MOUSE) {
+        /* Relative and absolute axes are both valid pointing devices. */
         if (layout->x_size == 0U || layout->y_size == 0U ||
-            layout->button_count == 0U ||
-            !layout->x_relative || !layout->y_relative) return false;
+            layout->button_count == 0U) return false;
     } else {
         return false;
     }
@@ -470,7 +470,7 @@ static bool usb_hid_generic_parse_descriptor_kind(
     layout->input_bytes = (uint8_t)((input_bit_offset + 7U) / 8U);
     if (layout->input_bytes == 0U ||
         (uint16_t)layout->input_bytes +
-            (layout->has_report_id ? 1U : 0U) > 64U) return false;
+            (layout->has_report_id ? 1U : 0U) > 255U) return false;
     return true;
 }
 

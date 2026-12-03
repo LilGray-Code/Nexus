@@ -240,7 +240,8 @@ def wait_for_cursor_motion(
 
 
 def move_cursor_to(qmp: QMP, serial_log: Path, target_x: int,
-                    target_y: int, description: str) -> tuple[int, int, int, int]:
+                    target_y: int, description: str,
+                    mouse_index: int | None = None) -> tuple[int, int, int, int]:
     """Move the pointer to a framebuffer target using bounded HID-sized steps."""
     log = serial_log.read_text(encoding="utf-8", errors="replace")
     positions = cursor_positions(log)
@@ -260,6 +261,11 @@ def move_cursor_to(qmp: QMP, serial_log: Path, target_x: int,
         if abs(dx) > 7:
             step_x = max(-48, min(48, dx))
             previous_count = len(positions)
+            # HMP button transitions can change the selected QEMU pointer.
+            # Re-select the same USB device before every subsequent movement
+            # so the UI test measures the device whose HID endpoint we tested.
+            if mouse_index is not None:
+                qmp.hmp(f"mouse_set {int(mouse_index)}")
             qmp.input([{
                 "type": "rel",
                 "data": {"axis": "x", "value": step_x},
@@ -281,6 +287,8 @@ def move_cursor_to(qmp: QMP, serial_log: Path, target_x: int,
         if abs(dy) > 7:
             step_y = max(-48, min(48, dy))
             previous_count = len(positions)
+            if mouse_index is not None:
+                qmp.hmp(f"mouse_set {int(mouse_index)}")
             qmp.input([{
                 "type": "rel",
                 "data": {"axis": "y", "value": step_y},
@@ -312,7 +320,7 @@ def click_left_mouse(qmp: QMP) -> None:
 
 
 def exercise_installer_mouse_controls(
-    qmp: QMP, serial_log: Path
+    qmp: QMP, serial_log: Path, mouse_index: int | None = None
 ) -> None:
     """Click the actual installer drive selector and firmware controls."""
     positions = cursor_positions(
@@ -333,6 +341,7 @@ def exercise_installer_mouse_controls(
     move_cursor_to(
         qmp, serial_log, dropdown_x, dropdown_y,
         "cursor movement to the installer drive selector",
+        mouse_index,
     )
 
     # The earlier, deliberate click outside the dropdown closed the
@@ -363,6 +372,7 @@ def exercise_installer_mouse_controls(
     move_cursor_to(
         qmp, serial_log, first_drive_x, first_drive_y,
         "cursor movement to the first installer target-drive row",
+        mouse_index,
     )
     selected_marker = "NEXUS INSTALLER DRIVE SELECTED BY MOUSE index="
     before_select_count = serial_log.read_text(
@@ -388,6 +398,7 @@ def exercise_installer_mouse_controls(
     move_cursor_to(
         qmp, serial_log, firmware_x, firmware_y,
         "cursor movement to the installer UEFI selection control",
+        mouse_index,
     )
     click_left_mouse(qmp)
     wait_for_predicate(
@@ -399,7 +410,7 @@ def exercise_installer_mouse_controls(
 
 
 def exercise_desktop_mouse_controls(
-    qmp: QMP, serial_log: Path
+    qmp: QMP, serial_log: Path, mouse_index: int | None = None
 ) -> None:
     """Click Start and launch the first app through the desktop shell."""
     positions = cursor_positions(
@@ -419,6 +430,7 @@ def exercise_desktop_mouse_controls(
     move_cursor_to(
         qmp, serial_log, start_x, start_y,
         "cursor movement to the desktop Start button",
+        mouse_index,
     )
     click_left_mouse(qmp)
     wait_for_predicate(
@@ -439,6 +451,7 @@ def exercise_desktop_mouse_controls(
     move_cursor_to(
         qmp, serial_log, first_app_x, first_app_y,
         "cursor movement to the first desktop Start menu app",
+        mouse_index,
     )
     click_left_mouse(qmp)
     wait_for_predicate(
@@ -620,9 +633,9 @@ def exercise_usb_inputs(qmp: QMP, serial_log: Path, topology: str, mode: str) ->
 
     # Go beyond raw event delivery: left-click real controls in each UI mode.
     if mode == "installer":
-        exercise_installer_mouse_controls(qmp, serial_log)
+        exercise_installer_mouse_controls(qmp, serial_log, int(index))
     else:
-        exercise_desktop_mouse_controls(qmp, serial_log)
+        exercise_desktop_mouse_controls(qmp, serial_log, int(index))
 
     print(f"USB HID mouse selected: {selected.get('name')} (index {index})")
     print("USB keyboard A make/break reached Nexus input dispatcher")

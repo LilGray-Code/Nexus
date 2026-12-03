@@ -1583,6 +1583,18 @@ static void desktop_draw_hardware_overview(uint64_t x, uint64_t y) {
                              tables->ivrs_present, "IVRS");
         hardware_append_flag(line, sizeof(line), &detail_length,
                              tables->tpm2_present, "TPM2");
+        hardware_append_flag(line, sizeof(line), &detail_length,
+                             tables->hest_present, "HEST");
+        hardware_append_flag(line, sizeof(line), &detail_length,
+                             tables->spcr_present, "SPCR");
+        hardware_append_flag(line, sizeof(line), &detail_length,
+                             tables->hmat_present, "HMAT");
+        hardware_append_flag(line, sizeof(line), &detail_length,
+                             tables->nfit_present, "NFIT");
+        hardware_append_flag(line, sizeof(line), &detail_length,
+                             tables->pcct_present, "PCCT");
+        hardware_append_flag(line, sizeof(line), &detail_length,
+                             tables->pptt_present, "PPTT");
         hardware_append_text(line, sizeof(line), &detail_length, " SSDT ");
         format_u64(tables->ssdt_count, number);
         hardware_append_text(line, sizeof(line), &detail_length, number);
@@ -2557,6 +2569,18 @@ static void draw_shell(void) {
                     hardware_append_flag(platform_line, sizeof(platform_line),
                                          &platform_length,
                                          tables->tpm2_present, "TPM2");
+                    hardware_append_flag(platform_line, sizeof(platform_line),
+                                         &platform_length,
+                                         tables->hest_present, "HEST");
+                    hardware_append_flag(platform_line, sizeof(platform_line),
+                                         &platform_length,
+                                         tables->spcr_present, "SPCR");
+                    hardware_append_flag(platform_line, sizeof(platform_line),
+                                         &platform_length,
+                                         tables->hmat_present, "HMAT");
+                    hardware_append_flag(platform_line, sizeof(platform_line),
+                                         &platform_length,
+                                         tables->nfit_present, "NFIT");
                 } else {
                     hardware_append_text(platform_line, sizeof(platform_line),
                                          &platform_length, "ACPI INVENTORY UNAVAILABLE");
@@ -2579,6 +2603,20 @@ static void draw_shell(void) {
                                          &platform_length, "/");
                     hardware_append_text(platform_line, sizeof(platform_line),
                                          &platform_length, slots);
+                    const uint16_t configured_speed =
+                        firmware->memory_configured_speed_mhz != 0U
+                            ? firmware->memory_configured_speed_mhz
+                            : firmware->memory_speed_mhz;
+                    if (configured_speed != 0U) {
+                        char speed[21];
+                        format_u64(configured_speed, speed);
+                        hardware_append_text(platform_line, sizeof(platform_line),
+                                             &platform_length, " @ ");
+                        hardware_append_text(platform_line, sizeof(platform_line),
+                                             &platform_length, speed);
+                        hardware_append_text(platform_line, sizeof(platform_line),
+                                             &platform_length, " MHz");
+                    }
                 }
                 graphics_draw_text(text_x, text_y + 406U, platform_line, 1U,
                                    170U, 191U, 211U);

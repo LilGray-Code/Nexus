@@ -237,7 +237,7 @@ int main(void) {
     assert(has(output, "uptime 23s") && has(output, "2048/8192 MiB"));
 
     assert(nexus_diagnostics_command("firmware", output, sizeof(output)));
-    assert(has(output, "UEFI 64-BIT") && has(output, "ACPI revision 6"));
+    assert(has(output, "UEFI 64-BIT") && has(output, "ACPI rev 6"));
     assert(has(output, "SMB 3.6 valid/12"));
     assert(has(output, "Example Systems Nexus Test Workstation"));
     assert(has(output, "Example Board Co. NX Board"));

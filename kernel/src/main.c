@@ -587,6 +587,52 @@ void kmain(void) {
     } else {
         serial_write(" SMBIOS UNAVAILABLE");
     }
+    if (firmware->system_manufacturer[0] != '\0' ||
+        firmware->system_product_name[0] != '\0') {
+        serial_write("FIRMWARE SYSTEM: ");
+        serial_write(firmware->system_manufacturer);
+        serial_write(" ");
+        serial_write(firmware->system_product_name);
+        serial_write("\r\n");
+    }
+    if (firmware->board_manufacturer[0] != '\0' ||
+        firmware->board_product_name[0] != '\0') {
+        serial_write("FIRMWARE BOARD: ");
+        serial_write(firmware->board_manufacturer);
+        serial_write(" ");
+        serial_write(firmware->board_product_name);
+        serial_write("\r\n");
+    }
+    if (firmware->bios_vendor[0] != '\0') {
+        serial_write("FIRMWARE BIOS: ");
+        serial_write(firmware->bios_vendor);
+        serial_write(" ");
+        serial_write(firmware->bios_version);
+        serial_write(" ");
+        serial_write(firmware->bios_release_date);
+        serial_write("\r\n");
+    }
+    if (firmware->smbios_table_present) {
+        serial_write("FIRMWARE SMBIOS TABLE: ");
+        serial_write_hex(firmware->smbios_table_size);
+        serial_write(" bytes, structures ");
+        serial_write_hex(firmware->smbios_structure_count);
+        serial_write(firmware->smbios_table_valid
+            ? " (end marker validated)\r\n"
+            : " (incomplete or malformed)\r\n");
+    }
+    const struct nexus_acpi_topology *acpi_inventory = acpi_get_topology();
+    if (acpi_inventory != NULL) {
+        serial_write("ACPI: root directory ");
+        serial_write(acpi_inventory->tables.xsdt_present ? "XSDT " : "RSDT ");
+        serial_write_hex(acpi_inventory->tables.validated_root_table_count);
+        serial_write("/");
+        serial_write_hex(acpi_inventory->tables.root_entry_count);
+        serial_write(" valid entries; FADT/DSDT=");
+        serial_write(acpi_inventory->tables.fadt_present ? "yes/" : "no/");
+        serial_write(acpi_inventory->tables.dsdt_present ? "yes" : "no");
+        serial_write("\r\n");
+    }
     serial_write("\r\nNEXUS FIRMWARE INVENTORY READY\r\n");
 
     if (!nexus_service_manager_start("platform.pci")) {

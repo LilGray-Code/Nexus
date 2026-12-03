@@ -375,6 +375,9 @@ static int64_t pointer_x;
 static int64_t pointer_y;
 static int64_t pointer_remainder_x;
 static int64_t pointer_remainder_y;
+static int64_t desktop_cursor_trace_x;
+static int64_t desktop_cursor_trace_y;
+static bool desktop_cursor_trace_valid;
 static struct nexus_graphics_surface desktop_firmware_surface;
 static struct nexus_graphics_surface desktop_render_surface;
 static bool desktop_virtio_gpu_active;
@@ -4167,6 +4170,9 @@ bool desktop_show(const struct limine_framebuffer *framebuffer) {
     pointer_y = (int64_t)(screen_height / 2U);
     pointer_remainder_x = 0;
     pointer_remainder_y = 0;
+    desktop_cursor_trace_x = 0;
+    desktop_cursor_trace_y = 0;
+    desktop_cursor_trace_valid = false;
     keyboard_left_shift = false;
     keyboard_right_shift = false;
     keyboard_left_control = false;
@@ -4313,18 +4319,31 @@ static void draw_pointer(void) {
         (void)graphics_init(&desktop_firmware_surface);
         serial_write("DESKTOP: VirtIO GPU failed; copied frame to firmware framebuffer fallback\r\n");
     }
-    /* Report the position only after the cursor has been rasterized and any
-     * VirtIO damage region has been presented. The QEMU integration test uses
-     * this marker to prove mouse deltas reach the visible framebuffer cursor. */
-    serial_write("NEXUS CURSOR PAINTED x=");
-    serial_write_hex((uint64_t)pointer_x);
-    serial_write(" y=");
-    serial_write_hex((uint64_t)pointer_y);
-    serial_write(" screen-width=");
-    serial_write_hex(screen_width);
-    serial_write(" screen-height=");
-    serial_write_hex(screen_height);
-    serial_write("\r\n");
+    /* Keep serial diagnostics out of the high-frequency pointer path.
+     * The cursor is still rasterized for every report; only report a new
+     * framebuffer coordinate after a meaningful (>= 8 px) displacement. */
+    const uint64_t trace_dx = !desktop_cursor_trace_valid ? 8U :
+        (pointer_x >= desktop_cursor_trace_x
+            ? (uint64_t)(pointer_x - desktop_cursor_trace_x)
+            : (uint64_t)(desktop_cursor_trace_x - pointer_x));
+    const uint64_t trace_dy = !desktop_cursor_trace_valid ? 8U :
+        (pointer_y >= desktop_cursor_trace_y
+            ? (uint64_t)(pointer_y - desktop_cursor_trace_y)
+            : (uint64_t)(desktop_cursor_trace_y - pointer_y));
+    if (!desktop_cursor_trace_valid || trace_dx >= 8U || trace_dy >= 8U) {
+        serial_write("NEXUS CURSOR PAINTED x=");
+        serial_write_hex((uint64_t)pointer_x);
+        serial_write(" y=");
+        serial_write_hex((uint64_t)pointer_y);
+        serial_write(" screen-width=");
+        serial_write_hex(screen_width);
+        serial_write(" screen-height=");
+        serial_write_hex(screen_height);
+        serial_write("\r\n");
+        desktop_cursor_trace_x = pointer_x;
+        desktop_cursor_trace_y = pointer_y;
+        desktop_cursor_trace_valid = true;
+    }
 }
 
 static void refresh_files_listing(void) {

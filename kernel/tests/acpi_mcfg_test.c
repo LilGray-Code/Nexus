@@ -14,6 +14,8 @@
 #define TEST_HPET 0x500U
 #define TEST_FADT 0x600U
 #define TEST_DSDT 0x700U
+#define TEST_SPCR 0x800U
+#define TEST_HEST 0x900U
 #define TEST_ARENA_SIZE 0x1000U
 
 static uint8_t arena[TEST_ARENA_SIZE];
@@ -64,11 +66,11 @@ static void build_tables(const uint16_t *segments, const uint8_t *starts,
     finish_checksum(rsdp, 20U, 8U);
     finish_checksum(rsdp, 36U, 32U);
 
-    const uint32_t xsdt_length = 36U + 4U * 8U;
+    const uint32_t xsdt_length = 36U + 6U * 8U;
     uint8_t *xsdt = &arena[TEST_XSDT];
     make_sdt(xsdt, "XSDT", xsdt_length);
-    const uint64_t table_addresses[4] = {
-        TEST_MADT, TEST_MCFG, TEST_HPET, TEST_FADT
+    const uint64_t table_addresses[6] = {
+        TEST_MADT, TEST_MCFG, TEST_HPET, TEST_FADT, TEST_SPCR, TEST_HEST
     };
     memcpy(xsdt + 36U, table_addresses, sizeof(table_addresses));
     finish_checksum(xsdt, xsdt_length, 9U);
@@ -113,6 +115,15 @@ static void build_tables(const uint16_t *segments, const uint8_t *starts,
     uint8_t *dsdt = &arena[TEST_DSDT];
     make_sdt(dsdt, "DSDT", 36U);
     finish_checksum(dsdt, 36U, 9U);
+
+    /* Firmware supplies serial-console and hardware-error inventory tables. */
+    uint8_t *spcr = &arena[TEST_SPCR];
+    make_sdt(spcr, "SPCR", 36U);
+    finish_checksum(spcr, 36U, 9U);
+
+    uint8_t *hest = &arena[TEST_HEST];
+    make_sdt(hest, "HEST", 40U);
+    finish_checksum(hest, 40U, 9U);
 }
 
 static void test_multiple_segments_and_bus_bounds(void) {
@@ -126,12 +137,14 @@ static void test_multiple_segments_and_bus_bounds(void) {
     const struct nexus_acpi_topology *topology = acpi_get_topology();
     assert(topology != NULL && topology->mcfg_region_count == 2U);
     assert(topology->tables.xsdt_present);
-    assert(topology->tables.root_entry_count == 4U);
-    assert(topology->tables.validated_root_table_count == 4U);
+    assert(topology->tables.root_entry_count == 6U);
+    assert(topology->tables.validated_root_table_count == 6U);
     assert(topology->tables.madt_present);
     assert(topology->tables.mcfg_present);
     assert(topology->tables.fadt_present && topology->tables.dsdt_present);
+    assert(topology->tables.spcr_present && topology->tables.hest_present);
     assert(!topology->tables.srat_present && !topology->tables.dmar_present);
+    assert(topology->tables.unknown_table_count == 0U);
     assert(topology->hpet_present);
     assert(topology->hpet_physical_address == 0xFED00000ULL);
     assert(topology->hpet_minimum_tick == 0x0080U);

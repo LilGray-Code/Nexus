@@ -225,38 +225,34 @@ static bool command_firmware(char *out, size_t cap, size_t *len) {
     const struct nexus_acpi_topology *acpi = acpi_get_topology();
 
     append_text(out, cap, len, nexus_firmware_type_label());
-    append_text(out, cap, len, "; ACPI ");
+    append_text(out, cap, len, "; ACPI rev ");
     if (firmware != NULL && firmware->acpi_present) {
         append_text(out, cap, len, "revision ");
         append_u64(out, cap, len, firmware->acpi_revision);
-        if (firmware->acpi_oem_id[0] != '\0') {
-            append_text(out, cap, len, " OEM ");
-            append_text(out, cap, len, firmware->acpi_oem_id);
-        }
     } else {
         append_text(out, cap, len, "unavailable");
     }
 
     if (firmware != NULL && firmware->smbios_present) {
-        append_text(out, cap, len, "; SMBIOS ");
+        append_text(out, cap, len, "; SMB ");
         append_u64(out, cap, len, firmware->smbios_major);
         append_text(out, cap, len, ".");
         append_u64(out, cap, len, firmware->smbios_minor);
         append_text(out, cap, len,
-            firmware->smbios_table_valid ? " table-valid records " :
-            (firmware->smbios_table_present ? " table-incomplete records " :
+            firmware->smbios_table_valid ? " valid/" :
+            (firmware->smbios_table_present ? " incomplete/" :
                                                " entry-only"));
         append_u64(out, cap, len, firmware->smbios_structure_count);
     }
 
     if (firmware != NULL && firmware->system_manufacturer[0] != '\0') {
-        append_text(out, cap, len, "; system ");
+        append_text(out, cap, len, "; SYS ");
         append_text(out, cap, len, firmware->system_manufacturer);
         append_text(out, cap, len, " ");
         append_text(out, cap, len, firmware->system_product_name);
     }
     if (firmware != NULL && firmware->board_manufacturer[0] != '\0') {
-        append_text(out, cap, len, "; board ");
+        append_text(out, cap, len, "; BRD ");
         append_text(out, cap, len, firmware->board_manufacturer);
         append_text(out, cap, len, " ");
         append_text(out, cap, len, firmware->board_product_name);
@@ -274,12 +270,12 @@ static bool command_firmware(char *out, size_t cap, size_t *len) {
 
     if (acpi != NULL) {
         const struct nexus_acpi_table_inventory *tables = &acpi->tables;
-        append_text(out, cap, len, "; ACPI root ");
+        append_text(out, cap, len, "; ");
         append_text(out, cap, len, tables->xsdt_present ? "XSDT " : "RSDT ");
         append_u64(out, cap, len, tables->validated_root_table_count);
         append_text(out, cap, len, "/");
         append_u64(out, cap, len, tables->root_entry_count);
-        append_text(out, cap, len, " valid; FADT/DSDT ");
+        append_text(out, cap, len, "; FADT/DSDT ");
         append_text(out, cap, len,
                     tables->fadt_present ? "yes/" : "no/");
         append_text(out, cap, len,

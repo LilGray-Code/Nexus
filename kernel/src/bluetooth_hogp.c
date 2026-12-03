@@ -502,9 +502,20 @@ bool nexus_bt_hogp_client_decode_notification(
 
     *input = (struct nexus_bt_hogp_input_report){0};
     input->keyboard_valid = client->keyboard_layout_valid &&
-        usb_hid_generic_decode_keyboard_multi(
+        usb_hid_generic_decode_keyboard_full_multi(
             &client->keyboard_layout, formatted, formatted_length,
-            input->keyboard_report);
+            &input->keyboard_modifiers, input->keyboard_usage_bitmap);
+    if (input->keyboard_valid) {
+        /* Keep the compact snapshot for existing diagnostics/consumers, but
+         * deliver the complete NKRO bitmap to the live input stack. */
+        input->keyboard_report[0] = input->keyboard_modifiers;
+        uint8_t count = 0U;
+        for (uint16_t usage = 4U; usage <= 0xFFU && count < 6U; ++usage) {
+            if ((input->keyboard_usage_bitmap[usage / 8U] &
+                 (uint8_t)(1U << (usage & 7U))) == 0U) continue;
+            input->keyboard_report[2U + count++] = (uint8_t)usage;
+        }
+    }
     input->mouse_valid = client->mouse_layout_valid &&
         usb_hid_generic_decode_mouse_multi(
             &client->mouse_layout, formatted, formatted_length,

@@ -132,6 +132,13 @@ def build_command(args: argparse.Namespace, qmp_socket: Path,
             "-device", "usb-kbd,id=nexus-usb-keyboard,bus=xhci.0",
             "-device", "usb-mouse,id=nexus-usb-mouse,bus=xhci.0",
         ]
+    elif args.topology == "case-panel":
+        # Model a rear-board port and a separate front-panel header port.
+        # These are independent xHCI root ports, not a special HID transport.
+        command += [
+            "-device", "usb-kbd,id=nexus-usb-keyboard,bus=xhci.0,port=1",
+            "-device", "usb-mouse,id=nexus-usb-mouse,bus=xhci.0,port=3",
+        ]
     # "ps2" deliberately leaves USB input devices unattached so QEMU's
     # i8042 keyboard and mouse are the only active input peripherals.
     if args.mode == "installer":
@@ -289,15 +296,23 @@ def exercise_usb_inputs(qmp: QMP, serial_log: Path, topology: str) -> None:
         "USB mouse disconnect after QMP hot-unplug",
     )
 
+    keyboard_port = (
+        "1.1" if topology == "hub"
+        else "1" if topology == "case-panel" else None
+    )
+    mouse_port = (
+        "1.2" if topology == "hub"
+        else "3" if topology == "case-panel" else None
+    )
     qmp.command("device_add", {
         "driver": "usb-kbd", "id": "nexus-usb-keyboard-replugged",
         "bus": "xhci.0",
-        **({"port": "1.1"} if topology == "hub" else {}),
+        **({"port": keyboard_port} if keyboard_port else {}),
     })
     qmp.command("device_add", {
         "driver": "usb-mouse", "id": "nexus-usb-mouse-replugged",
         "bus": "xhci.0",
-        **({"port": "1.2"} if topology == "hub" else {}),
+        **({"port": mouse_port} if mouse_port else {}),
     })
     wait_for_predicate(
         serial_log,
@@ -385,7 +400,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--qemu", default="qemu-system-x86_64")
     parser.add_argument("--mode", choices=("installer", "desktop"), required=True)
-    parser.add_argument("--topology", choices=("direct", "hub", "ps2"), default="direct")
+    parser.add_argument("--topology", choices=(
+        "direct", "hub", "case-panel", "ps2"
+    ), default="direct")
     parser.add_argument("--iso", type=Path)
     parser.add_argument("--disk", type=Path)
     parser.add_argument("--disk-interface", choices=("usb-storage", "nvme"),
@@ -470,6 +487,24 @@ def main() -> None:
             if qmp is None:
                 raise RuntimeError("QEMU QMP socket did not become available")
             wait_for_log(serial_log, required, args.timeout)
+            if args.topology == "case-panel":
+                wait_for_predicate(
+                    serial_log,
+                    lambda log: (
+                        any(
+                            "NEXUS USB HID KEYBOARD READY" in line
+                            and "root-port=0x0000000000000001" in line.lower()
+                            for line in log.splitlines()
+                        )
+                        and any(
+                            "NEXUS USB HID MOUSE READY" in line
+                            and "root-port=0x0000000000000003" in line.lower()
+                            for line in log.splitlines()
+                        )
+                    ),
+                    "keyboard on motherboard root port 1 and mouse on separate front-panel root port 3",
+                    timeout=args.timeout,
+                )
             if args.topology == "hub":
                 wait_for_predicate(
                     serial_log,

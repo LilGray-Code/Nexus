@@ -66,6 +66,7 @@ jobs:
             kernel/tests/xhci_input_retry_test.c \
             -o /tmp/nexus-xhci-input-retry-test
           /tmp/nexus-xhci-input-retry-test
+          echo "NEXUS XHCI INPUT RECOVERY TESTS PASSED"
 
       - name: Validate USB hub, composite HID, multi-report gamepads, and Bluetooth runtime protocols
         shell: bash

@@ -1,7 +1,9 @@
 #include "diagnostics.h"
 
+#include "acpi.h"
 #include "blockdev.h"
 #include "cpu.h"
+#include "firmware.h"
 #include "driver_manager.h"
 #include "memory.h"
 #include "netdev.h"
@@ -218,6 +220,85 @@ static bool command_storage(char *out, size_t cap, size_t *len) {
     return true;
 }
 
+static bool command_firmware(char *out, size_t cap, size_t *len) {
+    const struct nexus_firmware_info *firmware = nexus_firmware_get_info();
+    const struct nexus_acpi_topology *acpi = acpi_get_topology();
+
+    append_text(out, cap, len, nexus_firmware_type_label());
+    append_text(out, cap, len, "; ACPI ");
+    if (firmware != NULL && firmware->acpi_present) {
+        append_text(out, cap, len, "revision ");
+        append_u64(out, cap, len, firmware->acpi_revision);
+        if (firmware->acpi_oem_id[0] != '\\0') {
+            append_text(out, cap, len, " OEM ");
+            append_text(out, cap, len, firmware->acpi_oem_id);
+        }
+    } else {
+        append_text(out, cap, len, "unavailable");
+    }
+
+    if (firmware != NULL && firmware->smbios_present) {
+        append_text(out, cap, len, "; SMBIOS ");
+        append_u64(out, cap, len, firmware->smbios_major);
+        append_text(out, cap, len, ".");
+        append_u64(out, cap, len, firmware->smbios_minor);
+        append_text(out, cap, len,
+            firmware->smbios_table_valid ? " table-valid records " :
+            (firmware->smbios_table_present ? " table-incomplete records " :
+                                               " entry-only"));
+        append_u64(out, cap, len, firmware->smbios_structure_count);
+    }
+
+    if (firmware != NULL && firmware->system_manufacturer[0] != '\\0') {
+        append_text(out, cap, len, "; system ");
+        append_text(out, cap, len, firmware->system_manufacturer);
+        append_text(out, cap, len, " ");
+        append_text(out, cap, len, firmware->system_product_name);
+    }
+    if (firmware != NULL && firmware->board_manufacturer[0] != '\\0') {
+        append_text(out, cap, len, "; board ");
+        append_text(out, cap, len, firmware->board_manufacturer);
+        append_text(out, cap, len, " ");
+        append_text(out, cap, len, firmware->board_product_name);
+    }
+    if (firmware != NULL && firmware->bios_vendor[0] != '\\0') {
+        append_text(out, cap, len, "; BIOS ");
+        append_text(out, cap, len, firmware->bios_vendor);
+        append_text(out, cap, len, " ");
+        append_text(out, cap, len, firmware->bios_version);
+        if (firmware->bios_release_date[0] != '\\0') {
+            append_text(out, cap, len, " ");
+            append_text(out, cap, len, firmware->bios_release_date);
+        }
+    }
+
+    if (acpi != NULL) {
+        const struct nexus_acpi_table_inventory *tables = &acpi->tables;
+        append_text(out, cap, len, "; ACPI root ");
+        append_text(out, cap, len, tables->xsdt_present ? "XSDT " : "RSDT ");
+        append_u64(out, cap, len, tables->validated_root_table_count);
+        append_text(out, cap, len, "/");
+        append_u64(out, cap, len, tables->root_entry_count);
+        append_text(out, cap, len, " valid; FADT/DSDT ");
+        append_text(out, cap, len,
+                    tables->fadt_present ? "yes/" : "no/");
+        append_text(out, cap, len,
+                    tables->dsdt_present ? "yes" : "no");
+        append_text(out, cap, len, "; SSDT ");
+        append_u64(out, cap, len, tables->ssdt_count);
+        append_text(out, cap, len, "; IOMMU ");
+        append_text(out, cap, len,
+                    tables->dmar_present ? "Intel " : "");
+        append_text(out, cap, len,
+                    tables->ivrs_present ? "AMD" : "");
+        if (!tables->dmar_present && !tables->ivrs_present)
+            append_text(out, cap, len, "not-described");
+    } else {
+        append_text(out, cap, len, "; ACPI topology unavailable");
+    }
+    return true;
+}
+
 static bool command_sysinfo(char *out, size_t cap, size_t *len) {
     struct memory_allocator_stats stats;
     append_text(out, cap, len, "uptime ");
@@ -289,6 +370,9 @@ bool nexus_diagnostics_command(const char *command,
     output[0] = '\0';
     size_t length = 0U;
 
+    if (text_equal(command, "firmware") ||
+        text_equal(command, "platform"))
+        return command_firmware(output, capacity, &length);
     if (text_equal(command, "cpu")) return command_cpu(output, capacity, &length);
     if (text_equal(command, "pci"))
         return command_pci(output, capacity, &length);

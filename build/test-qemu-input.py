@@ -206,8 +206,10 @@ def wait_for_cursor_motion(
 
     def moved(log: str) -> bool:
         current = cursor_positions(log)
+        # QMP injects a positive right-and-down relative movement here.
+        # Both transports must produce the same screen-coordinate direction.
         return any(
-            x != baseline[0] and y != baseline[1]
+            x > baseline[0] and y > baseline[1]
             for x, y, _width, _height in current[baseline_count:]
         )
 
@@ -217,7 +219,7 @@ def wait_for_cursor_motion(
     current = cursor_positions(log)
     moved_positions = [
         position for position in current[baseline_count:]
-        if position[0] != baseline[0] and position[1] != baseline[1]
+        if position[0] > baseline[0] and position[1] > baseline[1]
     ]
     if not moved_positions:
         raise RuntimeError("cursor movement marker disappeared unexpectedly")

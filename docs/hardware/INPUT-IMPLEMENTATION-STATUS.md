@@ -18,6 +18,14 @@ in this file; those notes are retained as the implementation history.
   keyboard and mouse integration in both the installer and installed desktop.
   USB tests include hot-unplug/reconnect. This is QEMU evidence, not physical
   motherboard or peripheral certification.
+- **Transient input recovery:** xHCI now applies a five-attempt, delayed
+  re-enumeration policy after a recognized HID/Bluetooth/hub interface fails
+  initial setup, and after a direct or hub-attached HID endpoint later fails.
+  The retry state is per root port or downstream hub port; ordinary devices
+  that were not identified as input paths are not periodically reset.
+  Regression tests cover retry timing, exhaustion, and timer overflow. This
+  is recovery hardening, not a claim that unsupported host controllers or
+  arbitrary vendor-specific HID protocols now work.
 - **Hubs:** xHCI recursively enumerates USB 2 and SuperSpeed hubs, schedules
   hub interrupt-IN notifications where available, and retains bounded
   GET_STATUS polling as a fallback. A single-tier USB 2 hub input scenario has

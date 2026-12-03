@@ -1524,6 +1524,44 @@ static void desktop_draw_hardware_overview(uint64_t x, uint64_t y) {
     graphics_draw_text(x, row, line, 1U, 170U, 225U, 190U);
     row += 16U;
 
+    detail_length = 0U;
+    line[0] = '\\0';
+    hardware_append_text(line, sizeof(line), &detail_length, "MEMORY: ");
+    format_u64(firmware->memory_devices_present, number);
+    hardware_append_text(line, sizeof(line), &detail_length, number);
+    hardware_append_text(line, sizeof(line), &detail_length, "/");
+    format_u64(firmware->memory_device_slots, number);
+    hardware_append_text(line, sizeof(line), &detail_length, number);
+    hardware_append_text(line, sizeof(line), &detail_length, " DIMMS ");
+    if (firmware->memory_installed_capacity_bytes != 0U) {
+        format_u64(firmware->memory_installed_capacity_bytes /
+            (1024ULL * 1024ULL * 1024ULL), number);
+        hardware_append_text(line, sizeof(line), &detail_length, number);
+        hardware_append_text(line, sizeof(line), &detail_length, "/");
+        if (firmware->memory_array_max_capacity_bytes != 0U) {
+            format_u64(firmware->memory_array_max_capacity_bytes /
+                (1024ULL * 1024ULL * 1024ULL), number);
+            hardware_append_text(line, sizeof(line), &detail_length, number);
+        } else {
+            hardware_append_text(line, sizeof(line), &detail_length, "?");
+        }
+        hardware_append_text(line, sizeof(line), &detail_length, " GiB");
+    } else {
+        hardware_append_text(line, sizeof(line), &detail_length,
+                             "CAPACITY NOT REPORTED");
+    }
+    const uint16_t memory_speed = firmware->memory_configured_speed_mhz != 0U
+        ? firmware->memory_configured_speed_mhz
+        : firmware->memory_speed_mhz;
+    if (memory_speed != 0U) {
+        hardware_append_text(line, sizeof(line), &detail_length, " @ ");
+        format_u64(memory_speed, number);
+        hardware_append_text(line, sizeof(line), &detail_length, number);
+        hardware_append_text(line, sizeof(line), &detail_length, " MHz");
+    }
+    graphics_draw_text(x, row, line, 1U, 170U, 191U, 211U);
+    row += 16U;
+
     const struct nexus_acpi_topology *acpi = acpi_get_topology();
     const struct nexus_acpi_table_inventory *tables =
         acpi != NULL ? &acpi->tables : NULL;

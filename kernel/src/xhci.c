@@ -177,6 +177,8 @@ struct xhci_hid_device {
     bool hub_power_delay_pending;
     uint64_t hub_power_ready_tick;
     bool hub_port_connected[NEXUS_USB_HUB_MAX_PORTS + 1U];
+    struct nexus_xhci_input_retry_state hub_input_retry[
+        NEXUS_USB_HUB_MAX_PORTS + 1U];
     uint16_t max_packet;
     uint16_t vendor_id;
     uint16_t product_id;
@@ -413,7 +415,7 @@ static void xhci_schedule_input_retry(struct xhci_controller *xhci,
         serial_write(" attempt=");
         serial_write_hex(retry->attempts);
         serial_write("\r\n");
-    } else if (retry->pending) {
+    } else if (retry->attempts >= NEXUS_XHCI_INPUT_RETRY_LIMIT) {
         serial_write("xHCI: HID re-enumeration retry limit reached on root port ");
         serial_write_hex(root_port);
         serial_write("\r\n");
@@ -425,6 +427,49 @@ static void xhci_clear_input_retry(struct xhci_controller *xhci,
     if (xhci == NULL || root_port == 0U ||
         root_port > NEXUS_XHCI_MAX_ROOT_PORTS) return;
     nexus_xhci_input_retry_clear(&xhci->input_retry[root_port]);
+}
+
+static void xhci_schedule_hub_input_retry(struct xhci_controller *xhci,
+                                          uint8_t hub_slot,
+                                          uint8_t hub_port) {
+    if (xhci == NULL || hub_slot == 0U || hub_port == 0U ||
+        hub_port > NEXUS_USB_HUB_MAX_PORTS) return;
+    for (size_t i = 0U; i < XHCI_MAX_HUBS; ++i) {
+        struct xhci_hid_device *hub = &xhci->hubs[i];
+        if (!hub->active || hub->slot_id != hub_slot) continue;
+        struct nexus_xhci_input_retry_state *retry =
+            &hub->hub_input_retry[hub_port];
+        if (nexus_xhci_input_retry_schedule(retry, timer_ticks())) {
+            serial_write("xHCI: scheduled downstream HID re-enumeration hub/port=");
+            serial_write_hex(hub_slot);
+            serial_write("/");
+            serial_write_hex(hub_port);
+            serial_write(" attempt=");
+            serial_write_hex(retry->attempts);
+            serial_write("\r\n");
+        } else if (retry->attempts >= NEXUS_XHCI_INPUT_RETRY_LIMIT) {
+            serial_write("xHCI: downstream HID retry limit reached hub/port=");
+            serial_write_hex(hub_slot);
+            serial_write("/");
+            serial_write_hex(hub_port);
+            serial_write("\r\n");
+        }
+        return;
+    }
+}
+
+static void xhci_clear_hub_input_retry(struct xhci_controller *xhci,
+                                       uint8_t hub_slot,
+                                       uint8_t hub_port) {
+    if (xhci == NULL || hub_slot == 0U || hub_port == 0U ||
+        hub_port > NEXUS_USB_HUB_MAX_PORTS) return;
+    for (size_t i = 0U; i < XHCI_MAX_HUBS; ++i) {
+        struct xhci_hid_device *hub = &xhci->hubs[i];
+        if (hub->active && hub->slot_id == hub_slot) {
+            nexus_xhci_input_retry_clear(&hub->hub_input_retry[hub_port]);
+            return;
+        }
+    }
 }
 
 static bool xhci_alloc_page(uint64_t *physical, volatile uint8_t **virtual_address) {
@@ -4035,6 +4080,12 @@ static void xhci_notify_gamepad_disconnected(
 static void xhci_drop_hid_device(struct xhci_controller *xhci,
                                  struct xhci_hid_device *device) {
     if (xhci == NULL || device == NULL || !device->active) return;
+    const uint8_t root_port = device->usb_path.root_port;
+    const uint8_t hub_slot = device->usb_path.parent_hub_slot;
+    const uint8_t hub_port = device->usb_path.parent_port;
+    const bool root_attached = device->usb_path.depth == 0U;
+    const bool input_device = device->kind == XHCI_HID_KEYBOARD ||
+        device->kind == XHCI_HID_MOUSE || device->kind == XHCI_HID_GAMEPAD;
     if (device->kind == XHCI_HID_KEYBOARD) {
         input_usb_keyboard_release_state(&device->keyboard_state);
     } else if (device->kind == XHCI_HID_MOUSE) {
@@ -4044,6 +4095,10 @@ static void xhci_drop_hid_device(struct xhci_controller *xhci,
         xhci_notify_gamepad_disconnected(device);
     }
     xhci_release_hid_device(xhci, device);
+    if (input_device && root_attached)
+        xhci_schedule_input_retry(xhci, root_port);
+    else if (input_device && hub_slot != 0U && hub_port != 0U)
+        xhci_schedule_hub_input_retry(xhci, hub_slot, hub_port);
 }
 
 static bool xhci_mark_slot_as_hub(struct xhci_controller *xhci,
@@ -4918,11 +4973,14 @@ static bool xhci_hub_reset_and_enumerate_child(
     }
 
     struct xhci_hid_device child = {0};
+    bool input_candidate = false;
     if (!xhci_enumerate_hid_port(xhci, &child_path,
-            (uint8_t)status.speed, &child)) {
-        /* The port is still occupied even when its child is not a supported
-         * HID or hub class. Avoid resetting unrelated storage/audio devices
-         * on every polling cycle; wait for a connection-change edge. */
+            (uint8_t)status.speed, &child, &input_candidate)) {
+        if (input_candidate)
+            xhci_schedule_hub_input_retry(xhci, hub->slot_id, port);
+        else
+            xhci_clear_hub_input_retry(xhci, hub->slot_id, port);
+        /* Unknown/non-input devices are not put into the HID retry queue. */
         serial_write("USB: downstream device enumerated but no supported HID interface found on hub slot=");
         serial_write_hex(hub->slot_id);
         serial_write(" port=");
@@ -4932,8 +4990,11 @@ static bool xhci_hub_reset_and_enumerate_child(
     }
     if (!xhci_attach_hid_device(xhci, &child)) {
         xhci_release_hid_device(xhci, &child);
+        if (input_candidate)
+            xhci_schedule_hub_input_retry(xhci, hub->slot_id, port);
         return true;
     }
+    xhci_clear_hub_input_retry(xhci, hub->slot_id, port);
 
     serial_write("USB: downstream input device enumerated through hub slot ");
     serial_write_hex(hub->slot_id);
@@ -4951,6 +5012,8 @@ static void xhci_process_hub_port_status(
 
     const bool was_connected = hub->hub_port_connected[port];
     const bool connection_change = (status->change_bits & 1U) != 0U;
+    const bool retry_due = nexus_xhci_input_retry_due(
+        &hub->hub_input_retry[port], timer_ticks());
     if (was_connected != status->connected ||
         (connection_change && status->connected)) {
         if (was_connected || connection_change)
@@ -4960,12 +5023,18 @@ static void xhci_process_hub_port_status(
             hub->hub_port_connected[port] =
                 xhci_hub_reset_and_enumerate_child(xhci, hub, port);
         } else {
+            xhci_clear_hub_input_retry(xhci, hub->slot_id, port);
             serial_write("USB: downstream hub port disconnected slot=");
             serial_write_hex(hub->slot_id);
             serial_write(" port=");
             serial_write_hex(port);
             serial_write("\r\n");
         }
+    } else if (status->connected && retry_due) {
+        /* The child is still present, but its initial HID setup or a later
+         * endpoint transfer failed. Re-enumerate only this known input port. */
+        if (!xhci_hub_reset_and_enumerate_child(xhci, hub, port))
+            xhci_schedule_hub_input_retry(xhci, hub->slot_id, port);
     }
     xhci_hub_clear_port_changes(xhci, hub, port, status->change_bits);
 }
@@ -5010,6 +5079,23 @@ static void xhci_poll_usb_hubs(struct xhci_controller *xhci) {
             serial_write("USB: hub downstream ports are powered and ready slot=");
             serial_write_hex(hub->slot_id);
             serial_write("\r\n");
+        }
+        /* Interrupt-capable hubs stop ordinary polling after their first
+         * sweep, but scheduled HID recovery still needs a fresh port status. */
+        for (uint8_t retry_port = 1U;
+             retry_port <= hub->hub_descriptor.port_count; ++retry_port) {
+            if (!nexus_xhci_input_retry_due(
+                    &hub->hub_input_retry[retry_port], timer_ticks()))
+                continue;
+            struct nexus_usb_hub_port_status retry_status = {0};
+            if (xhci_hub_get_port_status(xhci, hub, retry_port,
+                                         &retry_status)) {
+                xhci_process_hub_port_status(
+                    xhci, hub, retry_port, &retry_status);
+            } else {
+                xhci_schedule_hub_input_retry(
+                    xhci, hub->slot_id, retry_port);
+            }
         }
         if (hub->hub_interrupt_active && hub->hub_initial_scan_complete)
             continue;

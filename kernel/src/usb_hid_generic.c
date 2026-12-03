@@ -598,7 +598,8 @@ bool usb_hid_generic_decode_mouse(
 
     if (!hid_read_bits(payload, layout->input_bytes,
             layout->y_bit_offset, layout->y_size, &raw)) return false;
-    event->dy = hid_clamp_motion(-hid_signed_value(
+    /* HID Generic Desktop Y is positive from far to near (screen-down). */
+    event->dy = hid_clamp_motion(hid_signed_value(
         raw, layout->y_size, layout->y_logical_minimum));
 
     if (layout->wheel_size != 0U &&

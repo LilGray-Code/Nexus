@@ -76,6 +76,33 @@ Legacy-BIOS and dual-firmware layouts also contain a BIOS Boot partition for
 the Limine BIOS stage. The same installed kernel and Data volume are used by
 both firmware boot paths. Secure Boot is not supported.
 
+## Platform firmware and machine inventory
+
+At boot, Nexus records the firmware interface reported by the bootloader and
+validates the ACPI RSDP and SMBIOS entry point checksums. The bounded SMBIOS
+reader walks the advertised table length and extracts BIOS vendor/version/date,
+system manufacturer/product/version/SKU/family, baseboard identity, and
+chassis type. It does not display hardware serial numbers or system UUIDs.
+Malformed or truncated SMBIOS tables are reported as incomplete instead of
+being treated as a complete inventory.
+
+The ACPI inventory records whether the firmware supplied an XSDT or RSDT and
+catalogues validated root-table entries, including FADT/DSDT, MADT, MCFG,
+HPET, SSDT, SRAT, SLIT, Intel DMAR, AMD IVRS, PPTT, TPM2, BGRT and WSMT where
+present. DSDT discovery follows the FADT pointer and validates its ACPI table
+checksum. This is description-table discovery only: Nexus does not execute
+AML or claim that a detected table means its related hardware feature is
+implemented. The Terminal `firmware` command and the hardware overview expose
+the discovered platform details; the installer also shows the detected boot
+firmware and defaults its target layout to the mode used to boot the installer.
+
+Firmware handling is read-only. Nexus does not flash system firmware, change
+UEFI NVRAM boot variables, enroll keys, manage Secure Boot, or update BIOS/UEFI.
+Secure Boot is not supported. ACPI sleep/resume, battery and thermal zones,
+fan control, power buttons, TPM commands, and IOMMU activation still require
+their own validated drivers and security checks. Firmware table presence is
+never treated as proof that those features are operational.
+
 ## Storage and deployment
 
 The installer uses the kernel's block-device interfaces. The current virtual

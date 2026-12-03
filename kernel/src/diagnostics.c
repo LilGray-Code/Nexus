@@ -274,7 +274,7 @@ static bool command_firmware(char *out, size_t cap, size_t *len) {
         append_u64(out, cap, len, tables->validated_root_table_count);
         append_text(out, cap, len, "/");
         append_u64(out, cap, len, tables->root_entry_count);
-        append_text(out, cap, len, "; FADT/DSDT ");
+        append_text(out, cap, len, "; checksum-valid; FADT/DSDT ");
         append_text(out, cap, len,
                     tables->fadt_present ? "yes/" : "no/");
         append_text(out, cap, len,

@@ -35,6 +35,17 @@ int main(void) {
     assert(nexus_xhci_port_change_bits((1U << 17) | (1U << 22)) ==
            ((1U << 17) | (1U << 22)));
 
-    puts("NEXUS XHCI ROOT PORT RANGE AND PORTSC HELPERS PASSED");
+    uint8_t attempts = 0U;
+    bool known_connected = true;
+    assert(nexus_xhci_port_reset_failed(&attempts, &known_connected));
+    assert(attempts == 1U && !known_connected);
+    assert(nexus_xhci_port_reset_failed(&attempts, &known_connected));
+    assert(attempts == 2U && !known_connected);
+    assert(!nexus_xhci_port_reset_failed(&attempts, &known_connected));
+    assert(attempts == NEXUS_XHCI_PORT_RESET_RETRY_LIMIT &&
+           known_connected);
+    nexus_xhci_port_reset_succeeded(&attempts);
+    assert(attempts == 0U);
+    puts("NEXUS XHCI ROOT PORT RANGE, RESET RETRIES, AND PORTSC HELPERS PASSED");
     return 0;
 }

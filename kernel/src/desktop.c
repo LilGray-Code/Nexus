@@ -4350,7 +4350,8 @@ bool desktop_show(const struct limine_framebuffer *framebuffer) {
     browser_search_page = false;
     browser_search_selected = 0U;
     browser_search_result_count = 0U;
-    installer_firmware = NEXUS_FIRMWARE_UEFI;
+    installer_firmware = nexus_firmware_is_legacy_bios()
+        ? NEXUS_FIRMWARE_LEGACY_BIOS : NEXUS_FIRMWARE_UEFI;
     installer_selected_device = 0U;
     /* Show all detected installation targets on first entry. */
     installer_drive_dropdown_open = true;

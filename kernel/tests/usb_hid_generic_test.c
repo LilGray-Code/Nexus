@@ -15,6 +15,14 @@ static const uint8_t generic_keyboard_descriptor[] = {
     0xC0
 };
 
+static const uint8_t nkro_keyboard_descriptor[] = {
+    0x05,0x01, 0x09,0x06, 0xA1,0x01,
+    0x05,0x07, 0x15,0x00, 0x25,0x01,
+    0x19,0x00, 0x29,0xFF,
+    0x75,0x01, 0x96,0xE8,0x00, 0x81,0x02,
+    0xC0
+};
+
 static const uint8_t generic_keyboard_report_id_descriptor[] = {
     0x05,0x01, 0x09,0x06, 0xA1,0x01,
     0x85,0x01,
@@ -74,6 +82,37 @@ static void test_generic_keyboard(void) {
     const uint8_t short_report[7] = {0};
     assert(!usb_hid_generic_decode_keyboard(&layout, short_report,
         sizeof(short_report), boot_report));
+}
+
+static void test_nkro_keyboard_bitmap_and_unlimited_key_transitions(void) {
+    struct nexus_usb_hid_generic_layout layout = {0};
+    assert(usb_hid_generic_parse_descriptor(
+        nkro_keyboard_descriptor, sizeof(nkro_keyboard_descriptor), &layout));
+    assert(layout.kind == NEXUS_USB_HID_GENERIC_KEYBOARD);
+    assert(layout.key_bitmap_count == 232U);
+    assert(layout.input_bytes == 29U);
+    uint8_t report[29] = {0U};
+    for (uint8_t usage = 4U; usage < 16U; ++usage)
+        report[usage / 8U] |= (uint8_t)(1U << (usage & 7U));
+    report[0xE1U / 8U] |= (uint8_t)(1U << (0xE1U & 7U));
+    uint8_t modifiers = 0U, bitmap[32] = {0U};
+    assert(usb_hid_generic_decode_keyboard_full(
+        &layout, report, sizeof(report), &modifiers, bitmap));
+    assert(modifiers == 0x02U);
+    for (uint8_t usage = 4U; usage < 16U; ++usage)
+        assert((bitmap[usage / 8U] & (uint8_t)(1U << (usage & 7U))) != 0U);
+    struct nexus_usb_keyboard_state state = {0};
+    usb_hid_keyboard_state_reset(&state);
+    uint16_t scancodes[256] = {0U};
+    size_t count = usb_hid_keyboard_decode_bitmap_state(
+        &state, modifiers, bitmap, scancodes, 256U);
+    assert(count == 13U && scancodes[0] == 0x02AU &&
+           scancodes[1] == 0x01EU && scancodes[2] == 0x030U);
+    const uint8_t empty_bitmap[32] = {0U};
+    count = usb_hid_keyboard_decode_bitmap_state(
+        &state, 0U, empty_bitmap, scancodes, 256U);
+    assert(count == 13U);
+    for (size_t i = 0U; i < count; ++i) assert((scancodes[i] & 0x80U) != 0U);
 }
 
 static void test_generic_keyboard_with_report_id(void) {
@@ -210,6 +249,7 @@ static void test_descriptor_rejection_and_bounds(void) {
 
 int main(void) {
     test_generic_keyboard();
+    test_nkro_keyboard_bitmap_and_unlimited_key_transitions();
     test_generic_keyboard_with_report_id();
     test_generic_mouse();
     test_high_resolution_mouse_motion_is_not_clipped();

@@ -155,6 +155,8 @@ struct xhci_hid_extra_endpoint {
     uint16_t max_packet;
     struct nexus_usb_keyboard_state keyboard_state;
     struct nexus_usb_hid_generic_multi_layout generic_multi_layout;
+    struct nexus_usb_gamepad_multi_layout gamepad_multi_layout;
+    struct nexus_usb_gamepad_event gamepad_state;
     bool generic_report_protocol;
     uint64_t report_buffer_physical;
     volatile uint8_t *report_buffer;
@@ -211,6 +213,7 @@ struct xhci_hid_device {
 #define XHCI_BT_PDU_QUEUE_DEPTH 4U
 /* Keep BLE HCI connection handles disjoint from xHCI USB slot IDs. */
 #define XHCI_BT_GAMEPAD_DEVICE_ID_PREFIX 0x8000U
+#define XHCI_USB_EXTRA_GAMEPAD_DEVICE_ID_PREFIX 0x4000U
 
 enum xhci_bluetooth_security_mode {
     XHCI_BT_SECURITY_NONE = 0U,
@@ -3810,11 +3813,24 @@ static bool xhci_configure_extra_hid_interface(
                 XHCI_HID_KEYBOARD, false)) {
             endpoint.kind = XHCI_HID_KEYBOARD;
             ready = true;
+        } else if (xhci_control_transfer(xhci, &endpoint, 0x81U, 0x06U,
+                0x2200U, selected->number,
+                (void *)(uintptr_t)endpoint.report_buffer,
+                selected->report_descriptor_length) &&
+            usb_hid_gamepad_parse_descriptor_multi(
+                (const uint8_t *)(uintptr_t)endpoint.report_buffer,
+                selected->report_descriptor_length,
+                &endpoint.gamepad_multi_layout) &&
+            endpoint.gamepad_multi_layout.max_report_bytes <=
+                selected->max_packet) {
+            endpoint.kind = XHCI_HID_GAMEPAD;
+            ready = true;
         }
     }
 
     if (!ready || (endpoint.kind != XHCI_HID_KEYBOARD &&
-                   endpoint.kind != XHCI_HID_MOUSE)) {
+                   endpoint.kind != XHCI_HID_MOUSE &&
+                   endpoint.kind != XHCI_HID_GAMEPAD)) {
         (void)memory_free_page(endpoint.report_buffer_physical);
         return false;
     }
@@ -3836,14 +3852,34 @@ static bool xhci_configure_extra_hid_interface(
     extra->endpoint_id = endpoint.endpoint_id;
     extra->max_packet = endpoint.max_packet;
     extra->generic_multi_layout = endpoint.generic_multi_layout;
+    extra->gamepad_multi_layout = endpoint.gamepad_multi_layout;
     extra->generic_report_protocol = endpoint.generic_report_protocol;
+    if (endpoint.kind == XHCI_HID_GAMEPAD) {
+        const size_t extra_index = (size_t)(extra - device->extra_hid);
+        if (extra_index >= XHCI_MAX_EXTRA_HID_INTERFACES) {
+            (void)xhci_disable_slot(xhci, device->slot_id);
+            (void)memory_free_page(endpoint.interrupt_ring.physical);
+            (void)memory_free_page(endpoint.report_buffer_physical);
+            *extra = (struct xhci_hid_extra_endpoint){0};
+            return false;
+        }
+        extra->gamepad_state = (struct nexus_usb_gamepad_event){
+            .device_id = (uint16_t)(XHCI_USB_EXTRA_GAMEPAD_DEVICE_ID_PREFIX |
+                ((uint16_t)device->slot_id << 4) | (uint16_t)extra_index),
+            .vendor_id = device->vendor_id,
+            .product_id = device->product_id,
+            .axis_count = endpoint.gamepad_multi_layout.axis_count,
+            .hat = NEXUS_USB_GAMEPAD_HAT_NEUTRAL
+        };
+    }
     extra->report_buffer_physical = endpoint.report_buffer_physical;
     extra->report_buffer = endpoint.report_buffer;
     extra->interrupt_ring = endpoint.interrupt_ring;
     usb_hid_keyboard_state_reset(&extra->keyboard_state);
 
     serial_write("NEXUS USB HID EXTRA ");
-    serial_write(extra->kind == XHCI_HID_KEYBOARD ? "KEYBOARD" : "MOUSE");
+    serial_write(extra->kind == XHCI_HID_KEYBOARD ? "KEYBOARD"
+        : extra->kind == XHCI_HID_MOUSE ? "MOUSE" : "GAMEPAD");
     serial_write(" READY slot=");
     serial_write_hex(device->slot_id);
     serial_write(" interface=");
@@ -3901,6 +3937,18 @@ static void xhci_release_hid_device(struct xhci_controller *xhci,
         } else if (extra->kind == XHCI_HID_MOUSE) {
             const struct nexus_usb_mouse_event release = {0};
             input_usb_mouse_event(&release);
+        } else if (extra->kind == XHCI_HID_GAMEPAD &&
+                   extra->gamepad_state.device_id != 0U) {
+            const struct nexus_usb_gamepad_event disconnected = {
+                .device_id = extra->gamepad_state.device_id,
+                .vendor_id = extra->gamepad_state.vendor_id,
+                .product_id = extra->gamepad_state.product_id,
+                .flags = NEXUS_USB_GAMEPAD_EVENT_DISCONNECTED,
+                .buttons = 0U,
+                .axis_count = 0U,
+                .hat = NEXUS_USB_GAMEPAD_HAT_NEUTRAL
+            };
+            input_usb_gamepad_event(&disconnected);
         }
     }
     if (device->slot_id != 0U && !xhci_disable_slot(xhci, device->slot_id)) {
@@ -6242,12 +6290,22 @@ void xhci_poll(void) {
                     } else if (received >= 3U) {
                         input_usb_mouse_report_sized(report, received);
                     }
-                } else if (!secondary && kind == XHCI_HID_GAMEPAD) {
+                } else if (kind == XHCI_HID_GAMEPAD &&
+                           (extra_endpoint != NULL || !secondary)) {
+                    struct nexus_usb_gamepad_multi_layout *gamepad_layout =
+                        extra_endpoint != NULL
+                            ? &extra_endpoint->gamepad_multi_layout
+                            : &device->gamepad_multi_layout;
+                    struct nexus_usb_gamepad_event *gamepad_state =
+                        extra_endpoint != NULL
+                            ? &extra_endpoint->gamepad_state
+                            : &device->gamepad_state;
                     if (usb_hid_gamepad_update_state(
-                            &device->gamepad_multi_layout, report, received,
-                            device->slot_id, device->vendor_id,
-                            device->product_id, &device->gamepad_state))
-                        input_usb_gamepad_event(&device->gamepad_state);
+                            gamepad_layout, report, received,
+                            gamepad_state->device_id,
+                            gamepad_state->vendor_id,
+                            gamepad_state->product_id, gamepad_state))
+                        input_usb_gamepad_event(gamepad_state);
                 }
             }
         } else {

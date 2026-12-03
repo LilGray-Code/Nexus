@@ -1286,6 +1286,7 @@ static bool xhci_configure_endpoint(
     uint8_t endpoint_address,
     enum nexus_xhci_endpoint_transfer transfer,
     uint8_t interval, uint16_t max_packet, uint8_t speed,
+    uint8_t max_burst_size, uint16_t max_esit_payload,
     struct xhci_ring *ring) {
     if (xhci == NULL || device == NULL || ring == NULL ||
         ring->trbs == NULL || device->slot_id == 0U ||
@@ -1307,8 +1308,9 @@ static bool xhci_configure_endpoint(
         transfer == NEXUS_XHCI_ENDPOINT_INTERRUPT
             ? xhci_interval(speed, interval) : 0U;
     if (!nexus_xhci_build_endpoint_context(endpoint_address, transfer,
-            encoded_interval, 0U, max_packet, ring->physical,
-            max_packet, existing_context_entries, &endpoint)) return false;
+            encoded_interval, max_burst_size, max_packet,
+            max_esit_payload, ring->physical, max_packet,
+            existing_context_entries, &endpoint)) return false;
 
     for (size_t i = 0U; i < XHCI_PAGE_SIZE; ++i) input_page[i] = 0U;
     volatile uint32_t *input = (volatile uint32_t *)(uintptr_t)input_page;
@@ -1344,21 +1346,29 @@ static bool xhci_configure_endpoint(
     return true;
 }
 
-static bool xhci_configure_interrupt_endpoint(struct xhci_controller *xhci,
-                                              struct xhci_hid_device *device,
-                                              uint8_t endpoint_address,
-                                              uint16_t max_packet,
-                                              uint8_t interval, uint8_t speed) {
+static bool xhci_configure_interrupt_endpoint_ex(
+    struct xhci_controller *xhci, struct xhci_hid_device *device,
+    uint8_t endpoint_address, uint16_t max_packet, uint8_t interval,
+    uint8_t speed, uint8_t max_burst_size, uint16_t max_esit_payload) {
     if (!xhci_ring_init(&device->interrupt_ring)) return false;
     if (!xhci_configure_endpoint(xhci, device, endpoint_address,
             NEXUS_XHCI_ENDPOINT_INTERRUPT, interval, max_packet, speed,
-            &device->interrupt_ring)) {
+            max_burst_size, max_esit_payload, &device->interrupt_ring)) {
         if (device->interrupt_ring.physical != 0U)
             (void)memory_free_page(device->interrupt_ring.physical);
         device->interrupt_ring = (struct xhci_ring){0};
         return false;
     }
     return true;
+}
+
+static bool xhci_configure_interrupt_endpoint(struct xhci_controller *xhci,
+                                              struct xhci_hid_device *device,
+                                              uint8_t endpoint_address,
+                                              uint16_t max_packet,
+                                              uint8_t interval, uint8_t speed) {
+    return xhci_configure_interrupt_endpoint_ex(xhci, device,
+        endpoint_address, max_packet, interval, speed, 0U, 0U);
 }
 
 static bool xhci_schedule_endpoint_transfer(
@@ -3561,18 +3571,18 @@ static bool xhci_initialize_bluetooth(
 
     if (!xhci_configure_endpoint(xhci, device, interface->interrupt_in,
             NEXUS_XHCI_ENDPOINT_INTERRUPT, interface->interrupt_interval,
-            interface->interrupt_in_max_packet, speed,
+            interface->interrupt_in_max_packet, speed, 0U, 0U,
             &candidate.event_ring)) goto failed;
     candidate.event_endpoint_id = device->endpoint_id;
 
     if (!xhci_configure_endpoint(xhci, device, interface->bulk_in,
             NEXUS_XHCI_ENDPOINT_BULK, 0U, interface->bulk_in_max_packet,
-            speed, &candidate.bulk_in_ring)) goto failed;
+            speed, 0U, 0U, &candidate.bulk_in_ring)) goto failed;
     candidate.bulk_in_endpoint_id = device->endpoint_id;
 
     if (!xhci_configure_endpoint(xhci, device, interface->bulk_out,
             NEXUS_XHCI_ENDPOINT_BULK, 0U, interface->bulk_out_max_packet,
-            speed, &candidate.bulk_out_ring)) goto failed;
+            speed, 0U, 0U, &candidate.bulk_out_ring)) goto failed;
     candidate.bulk_out_endpoint_id = device->endpoint_id;
 
     candidate.usb_device = *device;
@@ -4336,12 +4346,23 @@ static bool xhci_enumerate_hid_port(struct xhci_controller *xhci,
             const size_t bitmap_bytes =
                 ((size_t)device->hub_descriptor.port_count + 1U + 7U) / 8U;
             struct nexus_usb_hub_interrupt_endpoint hub_endpoint = {0};
-            if (nexus_usb_hub_find_interrupt_endpoint(
+            const bool found_hub_endpoint = speed >= 4U
+                ? nexus_usb3_hub_find_interrupt_endpoint(
                     (const uint8_t *)(uintptr_t)config_buffer,
-                    total_length, bitmap_bytes, &hub_endpoint)) {
-                const bool configured = xhci_configure_interrupt_endpoint(
-                    xhci, device, hub_endpoint.address,
-                    hub_endpoint.max_packet, hub_endpoint.interval, speed);
+                    total_length, bitmap_bytes, &hub_endpoint)
+                : nexus_usb_hub_find_interrupt_endpoint(
+                    (const uint8_t *)(uintptr_t)config_buffer,
+                    total_length, bitmap_bytes, &hub_endpoint);
+            if (found_hub_endpoint) {
+                const bool configured = speed >= 4U
+                    ? xhci_configure_interrupt_endpoint_ex(
+                        xhci, device, hub_endpoint.address,
+                        hub_endpoint.max_packet, hub_endpoint.interval, speed,
+                        hub_endpoint.max_burst_size,
+                        hub_endpoint.bytes_per_interval)
+                    : xhci_configure_interrupt_endpoint(
+                        xhci, device, hub_endpoint.address,
+                        hub_endpoint.max_packet, hub_endpoint.interval, speed);
                 if (configured &&
                     xhci_schedule_interrupt_read(xhci, device)) {
                     device->hub_interrupt_active = true;

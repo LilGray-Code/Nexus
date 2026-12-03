@@ -239,3 +239,76 @@ bool nexus_usb3_hub_decode_port_status(
     };
     return true;
 }
+
+
+bool nexus_usb3_hub_find_interrupt_endpoint(
+    const uint8_t *configuration, size_t length, size_t minimum_packet_bytes,
+    struct nexus_usb_hub_interrupt_endpoint *endpoint) {
+    if (configuration == NULL || endpoint == NULL || length < 9U ||
+        configuration[0] < 9U || configuration[1] != 2U ||
+        minimum_packet_bytes == 0U || minimum_packet_bytes > 1024U)
+        return false;
+    const uint16_t total = (uint16_t)(configuration[2] |
+        ((uint16_t)configuration[3] << 8));
+    if (total < 9U || total > length || configuration[0] > total)
+        return false;
+
+    bool hub_interface = false;
+    struct nexus_usb_hub_interrupt_endpoint candidate = {0};
+    bool awaiting_companion = false;
+    size_t offset = configuration[0];
+    while (offset < total) {
+        if (total - offset < 2U) return false;
+        const uint8_t descriptor_length = configuration[offset];
+        const uint8_t descriptor_type = configuration[offset + 1U];
+        if (descriptor_length < 2U ||
+            descriptor_length > total - offset) return false;
+        if (awaiting_companion && descriptor_type != 0x30U) return false;
+
+        if (descriptor_type == 4U) {
+            if (descriptor_length < 9U) return false;
+            hub_interface = configuration[offset + 5U] == 9U &&
+                            configuration[offset + 3U] == 0U;
+            candidate = (struct nexus_usb_hub_interrupt_endpoint){0};
+        } else if (descriptor_type == 5U && hub_interface) {
+            if (descriptor_length < 7U) return false;
+            const uint8_t address = configuration[offset + 2U];
+            const uint8_t attributes = configuration[offset + 3U];
+            const uint16_t raw_packet = (uint16_t)(
+                configuration[offset + 4U] |
+                ((uint16_t)configuration[offset + 5U] << 8));
+            const uint16_t packet = raw_packet & 0x07FFU;
+            const uint8_t interval = configuration[offset + 6U];
+            if ((address & 0x80U) == 0U ||
+                (address & 0x70U) != 0U || (address & 0x0FU) == 0U ||
+                attributes != 3U || (raw_packet & 0xF800U) != 0U ||
+                packet < minimum_packet_bytes || packet > 1024U ||
+                interval == 0U || interval > 16U) return false;
+            candidate.address = address;
+            candidate.max_packet = packet;
+            candidate.interval = interval;
+            awaiting_companion = true;
+        } else if (descriptor_type == 0x30U && awaiting_companion) {
+            if (descriptor_length != 6U) return false;
+            const uint8_t max_burst = configuration[offset + 2U];
+            const uint8_t attributes = configuration[offset + 3U];
+            const uint16_t bytes_per_interval = (uint16_t)(
+                configuration[offset + 4U] |
+                ((uint16_t)configuration[offset + 5U] << 8));
+            const uint32_t maximum_interval_bytes =
+                (uint32_t)candidate.max_packet *
+                ((uint32_t)max_burst + 1U);
+            if (max_burst > 15U || attributes != 0U ||
+                bytes_per_interval < candidate.max_packet ||
+                bytes_per_interval < minimum_packet_bytes ||
+                bytes_per_interval > maximum_interval_bytes) return false;
+            candidate.max_burst_size = max_burst;
+            candidate.bytes_per_interval = bytes_per_interval;
+            candidate.has_superspeed_companion = true;
+            *endpoint = candidate;
+            return true;
+        }
+        offset += descriptor_length;
+    }
+    return false;
+}

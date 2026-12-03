@@ -160,6 +160,61 @@ static void test_hub_interrupt_endpoint_and_change_bitmap(void) {
         bitmap, 1U, 10U, &ports, &hub_changed));
 }
 
+
+static void test_superspeed_hub_interrupt_endpoint_companion(void) {
+    const uint8_t configuration[] = {
+        9U,2U,31U,0U,1U,1U,0U,0x80U,50U,
+        9U,4U,0U,0U,1U,9U,0U,3U,0U,
+        7U,5U,0x81U,3U,4U,0U,4U,
+        6U,0x30U,1U,0U,8U,0U
+    };
+    struct nexus_usb_hub_interrupt_endpoint endpoint = {0};
+    assert(nexus_usb3_hub_find_interrupt_endpoint(
+        configuration, sizeof(configuration), 2U, &endpoint));
+    assert(endpoint.address == 0x81U);
+    assert(endpoint.max_packet == 4U);
+    assert(endpoint.interval == 4U);
+    assert(endpoint.max_burst_size == 1U);
+    assert(endpoint.bytes_per_interval == 8U);
+    assert(endpoint.has_superspeed_companion);
+
+    uint8_t malformed[sizeof(configuration)];
+    for (size_t i = 0U; i < sizeof(configuration); ++i)
+        malformed[i] = configuration[i];
+    malformed[24U] = 0U;
+    assert(!nexus_usb3_hub_find_interrupt_endpoint(
+        malformed, sizeof(malformed), 2U, &endpoint));
+
+    for (size_t i = 0U; i < sizeof(configuration); ++i)
+        malformed[i] = configuration[i];
+    malformed[26U] = 0x31U;
+    assert(!nexus_usb3_hub_find_interrupt_endpoint(
+        malformed, sizeof(malformed), 2U, &endpoint));
+
+    for (size_t i = 0U; i < sizeof(configuration); ++i)
+        malformed[i] = configuration[i];
+    malformed[27U] = 16U;
+    assert(!nexus_usb3_hub_find_interrupt_endpoint(
+        malformed, sizeof(malformed), 2U, &endpoint));
+
+    for (size_t i = 0U; i < sizeof(configuration); ++i)
+        malformed[i] = configuration[i];
+    malformed[29U] = 3U;
+    malformed[30U] = 0U;
+    assert(!nexus_usb3_hub_find_interrupt_endpoint(
+        malformed, sizeof(malformed), 2U, &endpoint));
+
+    for (size_t i = 0U; i < sizeof(configuration); ++i)
+        malformed[i] = configuration[i];
+    malformed[29U] = 9U;
+    malformed[30U] = 0U;
+    assert(!nexus_usb3_hub_find_interrupt_endpoint(
+        malformed, sizeof(malformed), 2U, &endpoint));
+
+    assert(!nexus_usb3_hub_find_interrupt_endpoint(
+        configuration, sizeof(configuration) - 1U, 2U, &endpoint));
+}
+
 int main(void) {
     test_hub_descriptor();
     test_usb_route_strings();
@@ -167,6 +222,7 @@ int main(void) {
     test_superspeed_hub_descriptor();
     test_superspeed_hub_port_status();
     test_hub_interrupt_endpoint_and_change_bitmap();
+    test_superspeed_hub_interrupt_endpoint_companion();
     puts("NEXUS USB HUB DESCRIPTOR, PORT STATUS, AND ROUTE TESTS PASSED");
     return 0;
 }

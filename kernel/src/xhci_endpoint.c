@@ -8,7 +8,8 @@ bool nexus_xhci_build_endpoint_context(
     uint8_t endpoint_address,
     enum nexus_xhci_endpoint_transfer transfer,
     uint8_t interval, uint8_t max_burst_size,
-    uint16_t max_packet_size, uint64_t transfer_ring_physical,
+    uint16_t max_packet_size, uint16_t max_esit_payload,
+    uint64_t transfer_ring_physical,
     uint32_t average_trb_length, uint8_t existing_context_entries,
     struct nexus_xhci_endpoint_context *context) {
     if (context == NULL || transfer > NEXUS_XHCI_ENDPOINT_INTERRUPT ||
@@ -22,10 +23,17 @@ bool nexus_xhci_build_endpoint_context(
         average_trb_length == 0U || average_trb_length > 0xFFFFU ||
         existing_context_entries > 31U) return false;
 
-    if (transfer == NEXUS_XHCI_ENDPOINT_BULK && interval != 0U)
-        return false;
+    if (transfer == NEXUS_XHCI_ENDPOINT_BULK &&
+        (interval != 0U || max_esit_payload != 0U)) return false;
     if (transfer == NEXUS_XHCI_ENDPOINT_INTERRUPT && interval > 15U)
         return false;
+    if (max_esit_payload != 0U) {
+        const uint32_t maximum_esit =
+            (uint32_t)max_packet_size * ((uint32_t)max_burst_size + 1U);
+        if (transfer != NEXUS_XHCI_ENDPOINT_INTERRUPT ||
+            max_esit_payload < max_packet_size ||
+            max_esit_payload > maximum_esit) return false;
+    }
 
     const uint8_t endpoint_number = endpoint_address & 0x0FU;
     const enum nexus_xhci_endpoint_direction direction =
@@ -54,7 +62,8 @@ bool nexus_xhci_build_endpoint_context(
                   ((uint32_t)max_packet_size << 16),
         .dword2 = (uint32_t)transfer_ring_physical | 1U,
         .dword3 = (uint32_t)(transfer_ring_physical >> 32),
-        .dword4 = average_trb_length
+        .dword4 = ((uint32_t)max_esit_payload << 16) |
+                  (average_trb_length & 0xFFFFU)
     };
     return true;
 }

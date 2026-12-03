@@ -61,11 +61,21 @@ struct nexus_usb_hub_interrupt_endpoint {
     uint8_t address;
     uint16_t max_packet;
     uint8_t interval;
+    uint8_t max_burst_size;
+    uint16_t bytes_per_interval;
+    bool has_superspeed_companion;
 };
 
 /* Parse the hub interrupt-IN endpoint from the active configuration. The
  * minimum packet size must cover bit zero plus one change bit per port. */
 bool nexus_usb_hub_find_interrupt_endpoint(
+    const uint8_t *configuration, size_t length, size_t minimum_packet_bytes,
+    struct nexus_usb_hub_interrupt_endpoint *endpoint);
+
+/* SuperSpeed hub interrupt-IN endpoints require the immediately following
+ * USB 3 endpoint companion descriptor. bytes_per_interval maps to xHCI
+ * Max ESIT Payload. */
+bool nexus_usb3_hub_find_interrupt_endpoint(
     const uint8_t *configuration, size_t length, size_t minimum_packet_bytes,
     struct nexus_usb_hub_interrupt_endpoint *endpoint);
 

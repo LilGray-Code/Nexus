@@ -3967,6 +3967,13 @@ static bool xhci_has_keyboard(const struct xhci_controller *xhci) {
             if (device->extra_hid[j].active &&
                 device->extra_hid[j].kind == XHCI_HID_KEYBOARD) return true;
     }
+    for (size_t i = 0U; i < XHCI_MAX_GAMEPADS; ++i) {
+        const struct xhci_hid_device *device = &xhci->gamepads[i];
+        if (!device->active) continue;
+        for (size_t j = 0U; j < XHCI_MAX_EXTRA_HID_INTERFACES; ++j)
+            if (device->extra_hid[j].active &&
+                device->extra_hid[j].kind == XHCI_HID_KEYBOARD) return true;
+    }
     return false;
 }
 
@@ -3979,6 +3986,13 @@ static bool xhci_has_mouse(const struct xhci_controller *xhci) {
         if (!device->active) continue;
         if (device->secondary_active &&
             device->secondary_kind == XHCI_HID_MOUSE) return true;
+        for (size_t j = 0U; j < XHCI_MAX_EXTRA_HID_INTERFACES; ++j)
+            if (device->extra_hid[j].active &&
+                device->extra_hid[j].kind == XHCI_HID_MOUSE) return true;
+    }
+    for (size_t i = 0U; i < XHCI_MAX_GAMEPADS; ++i) {
+        const struct xhci_hid_device *device = &xhci->gamepads[i];
+        if (!device->active) continue;
         for (size_t j = 0U; j < XHCI_MAX_EXTRA_HID_INTERFACES; ++j)
             if (device->extra_hid[j].active &&
                 device->extra_hid[j].kind == XHCI_HID_MOUSE) return true;
@@ -4546,15 +4560,18 @@ static bool xhci_enumerate_hid_port(struct xhci_controller *xhci,
     serial_write_hex(path->root_port);
     serial_write("\r\n");
 
-    /* Common keyboard+mouse 2.4 GHz receivers expose two HID interfaces but
-     * only one USB address/slot. Configure the second HID endpoint under this
-     * same slot so both devices can report concurrently. */
-    if (kind == XHCI_HID_KEYBOARD || kind == XHCI_HID_MOUSE) {
+    /* One USB address may expose several HID functions. Keep each interface
+     * attached to the same slot, regardless of which input class was selected
+     * as the primary interface during enumeration. */
+    if (kind == XHCI_HID_KEYBOARD || kind == XHCI_HID_MOUSE ||
+        kind == XHCI_HID_GAMEPAD) {
         uint8_t secondary_interface_number = 0xFFU;
-        if (!xhci_configure_secondary_hid_interface(xhci, device,
-                &hid_interfaces, interface_number, kind, speed,
-                &secondary_interface_number)) {
-            serial_write("xHCI: secondary composite HID interface unavailable; primary interface remains active\r\n");
+        if (kind == XHCI_HID_KEYBOARD || kind == XHCI_HID_MOUSE) {
+            if (!xhci_configure_secondary_hid_interface(xhci, device,
+                    &hid_interfaces, interface_number, kind, speed,
+                    &secondary_interface_number)) {
+                serial_write("xHCI: secondary composite HID interface unavailable; primary interface remains active\r\n");
+            }
         }
         for (uint8_t i = 0U; i < hid_interfaces.interface_count; ++i) {
             const struct nexus_usb_hid_interface *candidate =
@@ -6219,6 +6236,21 @@ void xhci_poll(void) {
         if (device == NULL) {
             for (size_t i = 0U; i < XHCI_MAX_MICE && device == NULL; ++i) {
                 struct xhci_hid_device *candidate = &xhci->mice[i];
+                if (!candidate->active || candidate->slot_id != slot) continue;
+                for (size_t j = 0U; j < XHCI_MAX_EXTRA_HID_INTERFACES; ++j) {
+                    struct xhci_hid_extra_endpoint *extra =
+                        &candidate->extra_hid[j];
+                    if (extra->active && extra->endpoint_id == endpoint) {
+                        device = candidate;
+                        extra_endpoint = extra;
+                        break;
+                    }
+                }
+            }
+        }
+        if (device == NULL) {
+            for (size_t i = 0U; i < XHCI_MAX_GAMEPADS && device == NULL; ++i) {
+                struct xhci_hid_device *candidate = &xhci->gamepads[i];
                 if (!candidate->active || candidate->slot_id != slot) continue;
                 for (size_t j = 0U; j < XHCI_MAX_EXTRA_HID_INTERFACES; ++j) {
                     struct xhci_hid_extra_endpoint *extra =

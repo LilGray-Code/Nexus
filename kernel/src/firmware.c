@@ -101,11 +101,17 @@ static size_t smbios_record_size(const uint8_t *record,
     if (formatted_length < 4U || formatted_length > remaining) return 0U;
 
     const uint8_t *cursor = record + formatted_length;
-    while ((size_t)(table_end - cursor) >= 2U) {
-        if (cursor[0] == 0U && cursor[1] == 0U)
+    while (cursor < table_end) {
+        /* The second NUL follows the final string's own terminator. */
+        if (*cursor == 0U) {
+            if ((size_t)(table_end - cursor) < 2U || cursor[1] != 0U)
+                return 0U;
             return (size_t)(cursor + 2U - record);
+        }
         while (cursor < table_end && *cursor != 0U) ++cursor;
         if (cursor == table_end) return 0U;
+        if ((size_t)(table_end - cursor) >= 2U && cursor[1] == 0U)
+            return (size_t)(cursor + 2U - record);
         ++cursor;
     }
     return 0U;
@@ -124,8 +130,7 @@ static void copy_smbios_string(const uint8_t *record,
     const uint8_t *cursor = record + record[1];
     const uint8_t *end = record + record_size;
     uint8_t current = 1U;
-    while ((size_t)(end - cursor) >= 2U) {
-        if (cursor[0] == 0U && cursor[1] == 0U) return;
+    while (cursor < end && *cursor != 0U) {
         const uint8_t *start = cursor;
         while (cursor < end && *cursor != 0U) ++cursor;
         if (cursor == end) return;

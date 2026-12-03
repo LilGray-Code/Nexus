@@ -197,9 +197,15 @@ static void queue_event(const struct nexus_input_event *event) {
             (event_tail - 1U) & INPUT_EVENT_QUEUE_MASK);
         struct nexus_input_event *previous = &event_queue[previous_index];
         if (previous->type == NEXUS_INPUT_MOUSE &&
-            previous->mouse_buttons == event->mouse_buttons) {
-            int32_t dx = (int32_t)previous->mouse_dx + event->mouse_dx;
-            int32_t dy = (int32_t)previous->mouse_dy + event->mouse_dy;
+            previous->mouse_buttons == event->mouse_buttons &&
+            previous->mouse_absolute_x_valid ==
+                event->mouse_absolute_x_valid &&
+            previous->mouse_absolute_y_valid ==
+                event->mouse_absolute_y_valid) {
+            int32_t dx = previous->mouse_absolute_x_valid
+                ? 0 : (int32_t)previous->mouse_dx + event->mouse_dx;
+            int32_t dy = previous->mouse_absolute_y_valid
+                ? 0 : (int32_t)previous->mouse_dy + event->mouse_dy;
             int32_t wheel = (int32_t)previous->mouse_wheel +
                             event->mouse_wheel;
             int32_t horizontal_wheel =
@@ -217,6 +223,10 @@ static void queue_event(const struct nexus_input_event *event) {
                 horizontal_wheel = INT16_MAX;
             previous->mouse_dx = (int16_t)dx;
             previous->mouse_dy = (int16_t)dy;
+            if (event->mouse_absolute_x_valid)
+                previous->mouse_absolute_x = event->mouse_absolute_x;
+            if (event->mouse_absolute_y_valid)
+                previous->mouse_absolute_y = event->mouse_absolute_y;
             previous->mouse_wheel = (int16_t)wheel;
             previous->mouse_horizontal_wheel = (int16_t)horizontal_wheel;
             return;
@@ -532,7 +542,11 @@ void input_usb_mouse_event(const struct nexus_usb_mouse_event *decoded) {
         .mouse_dx = decoded->dx,
         .mouse_dy = decoded->dy,
         .mouse_wheel = decoded->wheel,
-        .mouse_horizontal_wheel = decoded->horizontal_wheel
+        .mouse_horizontal_wheel = decoded->horizontal_wheel,
+        .mouse_absolute_x = decoded->absolute_x,
+        .mouse_absolute_y = decoded->absolute_y,
+        .mouse_absolute_x_valid = decoded->absolute_x_valid,
+        .mouse_absolute_y_valid = decoded->absolute_y_valid
     };
     queue_event(&event);
     input_interrupt_restore(interrupt_flags);

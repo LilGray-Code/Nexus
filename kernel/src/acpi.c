@@ -127,6 +127,18 @@ static bool signature_equals(const char *actual, const char *expected,
     return true;
 }
 
+static uint32_t read_le32(const uint8_t *bytes) {
+    return (uint32_t)bytes[0] |
+           ((uint32_t)bytes[1] << 8) |
+           ((uint32_t)bytes[2] << 16) |
+           ((uint32_t)bytes[3] << 24);
+}
+
+static uint64_t read_le64(const uint8_t *bytes) {
+    return (uint64_t)read_le32(bytes) |
+           ((uint64_t)read_le32(bytes + 4U) << 32);
+}
+
 static bool checksum_valid(const void *memory, uint32_t length) {
     if (memory == NULL || length == 0 || length > ACPI_MAX_TABLE_LENGTH) {
         return false;
@@ -210,6 +222,90 @@ static bool find_root_table(const struct acpi_rsdp_v1 *rsdp,
     }
 
     return false;
+}
+
+static bool validate_any_sdt(const struct acpi_sdt_header *header) {
+    return header != NULL &&
+        header->length >= sizeof(*header) &&
+        header->length <= ACPI_MAX_TABLE_LENGTH &&
+        checksum_valid(header, header->length);
+}
+
+static void catalog_fadt_dsdt(const struct acpi_sdt_header *fadt) {
+    if (fadt == NULL || fadt->length < 44U) return;
+
+    const uint8_t *bytes = (const uint8_t *)fadt;
+    uint64_t dsdt_address = read_le32(bytes + 40U);
+    if (fadt->length >= 148U) {
+        const uint64_t extended_dsdt = read_le64(bytes + 140U);
+        if (extended_dsdt != 0U) dsdt_address = extended_dsdt;
+    }
+    if (dsdt_address == 0U) return;
+
+    const struct acpi_sdt_header *dsdt = physical_table(dsdt_address);
+    if (validate_sdt(dsdt, "DSDT"))
+        topology.tables.dsdt_present = true;
+}
+
+/*
+ * Publish a read-only inventory of standard ACPI tables. Discovery is not
+ * execution: AML is not interpreted here and no power, thermal, IOMMU, or TPM
+ * hardware is enabled just because its description table is present.
+ */
+static void catalog_root_tables(const struct acpi_root_info *root) {
+    if (root == NULL || root->header == NULL) return;
+
+    topology.tables.xsdt_present = root->xsdt;
+    const uint8_t *cursor =
+        (const uint8_t *)root->header + sizeof(struct acpi_sdt_header);
+    const uint8_t *end =
+        (const uint8_t *)root->header + root->header->length;
+    const size_t pointer_size =
+        root->xsdt ? sizeof(uint64_t) : sizeof(uint32_t);
+
+    while (cursor < end) {
+        if ((size_t)(end - cursor) < pointer_size) return;
+        const uint64_t physical = root->xsdt
+            ? read_le64(cursor) : read_le32(cursor);
+        cursor += pointer_size;
+        ++topology.tables.root_entry_count;
+        if (physical == 0U) continue;
+
+        const struct acpi_sdt_header *table = physical_table(physical);
+        if (!validate_any_sdt(table)) continue;
+        ++topology.tables.validated_root_table_count;
+
+        if (signature_equals(table->signature, "FACP", 4U)) {
+            topology.tables.fadt_present = true;
+            catalog_fadt_dsdt(table);
+        } else if (signature_equals(table->signature, "APIC", 4U)) {
+            topology.tables.madt_present = true;
+        } else if (signature_equals(table->signature, "MCFG", 4U)) {
+            topology.tables.mcfg_present = true;
+        } else if (signature_equals(table->signature, "SSDT", 4U)) {
+            if (topology.tables.ssdt_count != UINT32_MAX)
+                ++topology.tables.ssdt_count;
+        } else if (signature_equals(table->signature, "SRAT", 4U)) {
+            topology.tables.srat_present = true;
+        } else if (signature_equals(table->signature, "SLIT", 4U)) {
+            topology.tables.slit_present = true;
+        } else if (signature_equals(table->signature, "DMAR", 4U)) {
+            topology.tables.dmar_present = true;
+        } else if (signature_equals(table->signature, "IVRS", 4U)) {
+            topology.tables.ivrs_present = true;
+        } else if (signature_equals(table->signature, "PPTT", 4U)) {
+            topology.tables.pptt_present = true;
+        } else if (signature_equals(table->signature, "TPM2", 4U)) {
+            topology.tables.tpm2_present = true;
+        } else if (signature_equals(table->signature, "BGRT", 4U)) {
+            topology.tables.bgrt_present = true;
+        } else if (signature_equals(table->signature, "WSMT", 4U)) {
+            topology.tables.wsmt_present = true;
+        } else if (!signature_equals(table->signature, "HPET", 4U)) {
+            if (topology.tables.unknown_table_count != UINT32_MAX)
+                ++topology.tables.unknown_table_count;
+        }
+    }
 }
 
 static bool parse_madt(const struct acpi_sdt_header *header) {
@@ -472,6 +568,7 @@ static bool find_and_parse_hpet(const struct acpi_root_info *root) {
 
 bool acpi_init(const void *rsdp_address) {
     topology_valid = false;
+    topology.tables = (struct nexus_acpi_table_inventory){0};
     topology.local_apic_physical_address = 0;
     topology.local_apic_flags = 0;
     topology.enabled_processor_count = 0;
@@ -499,6 +596,7 @@ bool acpi_init(const void *rsdp_address) {
         return false;
     }
 
+    catalog_root_tables(&root);
     if (!find_and_parse_madt(&root)) {
         serial_write("ACPI: no valid MADT/APIC table found\r\n");
         return false;

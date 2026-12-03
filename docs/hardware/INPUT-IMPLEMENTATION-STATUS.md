@@ -65,6 +65,17 @@ No row below means universal keyboard, mouse, hub, Bluetooth, or motherboard
 compatibility. Support remains restricted to the tested feature and transport
 boundaries above.
 
+## December 2, 2026 — modern HID keyboard update
+
+- Generic USB HID now accepts bounded 232-bit NKRO keyboard reports and
+  decodes every pressed standard HID usage into its own key make/break event.
+  The xHCI path preserves more than six simultaneous keys instead of
+  truncating them to the legacy boot keyboard array. The 64-byte report bound
+  remains enforced.
+- Host tests cover a 232-bit NKRO descriptor, twelve simultaneous keys plus
+  a modifier, and release transitions. This is parser/decoder evidence; it
+  does not establish physical keyboard interoperability.
+
 ## Ordered implementation
 
 | Priority | Work | Current implementation | Remaining gate |

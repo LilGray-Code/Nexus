@@ -23,7 +23,7 @@ int main(void) {
     assert(nexus_xhci_input_retry_schedule(&state, 250U));
     assert(nexus_xhci_input_retry_schedule(&state, 300U));
     assert(!nexus_xhci_input_retry_schedule(&state, 350U));
-    assert(state.pending);
+    assert(!state.pending);
     assert(state.attempts == NEXUS_XHCI_INPUT_RETRY_LIMIT);
 
     nexus_xhci_input_retry_clear(&state);

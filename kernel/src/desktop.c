@@ -7533,6 +7533,27 @@ static void desktop_store_open_selected(void) {
     browser_navigate(true);
 }
 
+static bool desktop_files_row_at_pointer(size_t *index) {
+    if (active_view != DESKTOP_FILES || !files_vfs_ready ||
+        pointer_x < 0 || pointer_y < 0) return false;
+    const struct desktop_window_rect bounds = desktop_window_bounds();
+    const uint64_t tx = bounds.x + 32U;
+    const uint64_t ty = bounds.y + 82U;
+    const int64_t relative_x = pointer_x - (int64_t)tx;
+    const int64_t relative_y = pointer_y - (int64_t)(ty + 321U);
+    if (relative_x < 0 || relative_x >= 500 ||
+        relative_y < 0 || relative_y >= 60) return false;
+    const size_t row = (size_t)relative_y / 24U;
+    const size_t column = (size_t)relative_x / 260U;
+    if (column >= 2U) return false;
+    const size_t slot = row * 2U + column;
+    const size_t selected = files_listing_first_index + slot;
+    if (slot >= FILES_LISTING_VISIBLE ||
+        selected >= files_filtered_count) return false;
+    if (index != NULL) *index = selected;
+    return true;
+}
+
 static size_t desktop_context_menu_row_count(void) {
     if (desktop_context_menu_kind == DESKTOP_CONTEXT_FILES) return 6U;
     if (desktop_context_menu_kind == DESKTOP_CONTEXT_INSTALLER) return 3U;
@@ -7681,6 +7702,28 @@ void desktop_handle_input(const struct nexus_input_event *event) {
             event = &normalized_event;
         }
     }
+    if (event->type == NEXUS_INPUT_KEYBOARD &&
+        desktop_context_menu_kind != DESKTOP_CONTEXT_NONE) {
+        if ((event->scancode & 0x80U) != 0U) return;
+        const size_t count = desktop_context_menu_row_count();
+        if (event->scancode == 0x01U) {
+            desktop_context_menu_close();
+        } else if (event->scancode == 0x48U) {
+            if (desktop_context_menu_selected > 0U)
+                --desktop_context_menu_selected;
+        } else if (event->scancode == 0x50U) {
+            if (desktop_context_menu_selected + 1U < count)
+                ++desktop_context_menu_selected;
+        } else if (event->scancode == 0x1CU) {
+            desktop_context_menu_activate(desktop_context_menu_selected);
+            return;
+        } else {
+            return;
+        }
+        draw_shell();
+        draw_pointer();
+        return;
+    }
     if (event->type == NEXUS_INPUT_MOUSE) {
         const int64_t sensitivity =
             desktop_settings.mouse_sensitivity_percent;
@@ -7717,10 +7760,71 @@ void desktop_handle_input(const struct nexus_input_event *event) {
         }
         const uint8_t primary_button =
             desktop_settings.left_handed_mouse ? 2U : 1U;
+        const uint8_t secondary_button =
+            desktop_settings.left_handed_mouse ? 1U : 2U;
         const bool left_down =
             (event->mouse_buttons & primary_button) != 0U;
         const bool clicked = left_down && !mouse_left_was_down;
+        const bool right_down =
+            (event->mouse_buttons & secondary_button) != 0U;
+        const bool right_clicked = right_down && !mouse_right_was_down;
+        const bool middle_down = (event->mouse_buttons & 4U) != 0U;
+        const bool middle_clicked = middle_down && !mouse_middle_was_down;
         mouse_left_was_down = left_down;
+        mouse_right_was_down = right_down;
+        mouse_middle_was_down = middle_down;
+
+        if (right_clicked) {
+            size_t file_index = 0U;
+            if (installer_session_mode) {
+                desktop_context_menu_open(DESKTOP_CONTEXT_INSTALLER);
+            } else if (desktop_files_row_at_pointer(&file_index)) {
+                files_selected_index = file_index;
+                files_listing_ensure_selection_visible();
+                desktop_context_menu_file_index = file_index;
+                desktop_context_menu_open(DESKTOP_CONTEXT_FILES);
+            } else {
+                desktop_context_menu_open(DESKTOP_CONTEXT_DESKTOP);
+            }
+            draw_shell();
+            draw_pointer();
+            return;
+        }
+        if (desktop_context_menu_kind != DESKTOP_CONTEXT_NONE && clicked) {
+            size_t menu_row = 0U;
+            if (desktop_context_menu_hit(&menu_row))
+                desktop_context_menu_activate(menu_row);
+            else
+                desktop_context_menu_close();
+            draw_shell();
+            draw_pointer();
+            return;
+        }
+        if (middle_clicked) {
+            size_t file_index = 0U;
+            if (desktop_files_row_at_pointer(&file_index)) {
+                files_selected_index = file_index;
+                files_listing_ensure_selection_visible();
+                files_open_selected();
+                draw_shell();
+                draw_pointer();
+                return;
+            }
+            if (!installer_session_mode &&
+                (uint64_t)pointer_y >=
+                    screen_height - clamp_min(screen_height / 11U, 48U)) {
+                for (size_t app = 0U; app < 6U; ++app) {
+                    const uint64_t tab_x = 110U + (uint64_t)app * 86U;
+                    if ((uint64_t)pointer_x >= tab_x &&
+                        (uint64_t)pointer_x < tab_x + 84U) {
+                        desktop_open_app(app);
+                        draw_shell();
+                        draw_pointer();
+                        return;
+                    }
+                }
+            }
+        }
         if (clicked && active_view == DESKTOP_FILES)
             files_search_focus = false;
 

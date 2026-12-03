@@ -1173,22 +1173,19 @@ static bool xhci_load_generic_hid_report_protocol(
          expected_kind != XHCI_HID_MOUSE) ||
         max_packet == 0U) return false;
 
+    const enum nexus_usb_hid_generic_kind expected =
+        expected_kind == XHCI_HID_KEYBOARD
+            ? NEXUS_USB_HID_GENERIC_KEYBOARD
+            : NEXUS_USB_HID_GENERIC_MOUSE;
     if ((select_report_protocol &&
          !xhci_control_transfer(xhci, device, 0x21U, 0x0BU,
              1U, interface_number, NULL, 0U)) ||
         !xhci_control_transfer(xhci, device, 0x81U, 0x06U,
             0x2200U, interface_number,
             (void *)(uintptr_t)device->report_buffer, descriptor_length) ||
-        !usb_hid_generic_parse_descriptor_multi(
+        !usb_hid_generic_parse_descriptor_multi_for_kind(
             (const uint8_t *)(uintptr_t)device->report_buffer,
-            descriptor_length, &device->generic_multi_layout))
-        return false;
-
-    const enum nexus_usb_hid_generic_kind expected =
-        expected_kind == XHCI_HID_KEYBOARD
-            ? NEXUS_USB_HID_GENERIC_KEYBOARD
-            : NEXUS_USB_HID_GENERIC_MOUSE;
-    if (device->generic_multi_layout.reports[0].kind != expected ||
+            descriptor_length, expected, &device->generic_multi_layout) ||
         device->generic_multi_layout.max_report_bytes > max_packet)
         return false;
 

@@ -621,6 +621,25 @@ static int64_t resize_pointer_origin_y;
 static uint64_t resize_width_origin;
 static uint64_t resize_height_origin;
 static bool mouse_left_was_down;
+static bool mouse_right_was_down;
+static bool mouse_middle_was_down;
+static bool files_last_click_valid;
+static size_t files_last_click_index;
+static int64_t files_last_click_x;
+static int64_t files_last_click_y;
+static uint64_t files_last_click_ticks;
+
+enum desktop_context_menu_kind {
+    DESKTOP_CONTEXT_NONE = 0,
+    DESKTOP_CONTEXT_DESKTOP,
+    DESKTOP_CONTEXT_FILES,
+    DESKTOP_CONTEXT_INSTALLER
+};
+static enum desktop_context_menu_kind desktop_context_menu_kind;
+static int64_t desktop_context_menu_x;
+static int64_t desktop_context_menu_y;
+static size_t desktop_context_menu_selected;
+static size_t desktop_context_menu_file_index;
 enum desktop_theme_mode {
     DESKTOP_THEME_DARK = 0,
     DESKTOP_THEME_LIGHT
@@ -1051,25 +1070,37 @@ static void desktop_cycle_accent(void) {
     desktop_preferences_save();
 }
 
+static bool desktop_pointer_inside(uint64_t x, uint64_t y,
+                                   uint64_t width, uint64_t height) {
+    if (pointer_x < 0 || pointer_y < 0 || width == 0U || height == 0U)
+        return false;
+    return (uint64_t)pointer_x >= x &&
+        (uint64_t)pointer_x < x + width &&
+        (uint64_t)pointer_y >= y &&
+        (uint64_t)pointer_y < y + height;
+}
+
 static void desktop_settings_draw_button(uint64_t x, uint64_t y,
                                          uint64_t width, uint64_t height,
                                          const char *label, bool selected) {
     const bool light = desktop_theme_is_light();
+    const bool hovered = desktop_pointer_inside(x, y, width, height);
+    const bool emphasized = selected || hovered;
     graphics_blend_round_rect(x, y, width, height, 7U,
-        selected ? desktop_accent_palette[desktop_settings.accent][0]
-                 : (light ? 229U : 27U),
-        selected ? desktop_accent_palette[desktop_settings.accent][1]
-                 : (light ? 236U : 43U),
-        selected ? desktop_accent_palette[desktop_settings.accent][2]
-                 : (light ? 245U : 65U), 246U);
+        emphasized ? desktop_accent_palette[desktop_settings.accent][0]
+                   : (light ? 229U : 27U),
+        emphasized ? desktop_accent_palette[desktop_settings.accent][1]
+                   : (light ? 236U : 43U),
+        emphasized ? desktop_accent_palette[desktop_settings.accent][2]
+                   : (light ? 245U : 65U), 246U);
     graphics_round_rect(x, y, width, height, 7U,
-        selected ? 255U : (light ? 178U : 63U),
-        selected ? 255U : (light ? 190U : 91U),
-        selected ? 255U : (light ? 207U : 119U));
+        emphasized ? 255U : (light ? 178U : 63U),
+        emphasized ? 255U : (light ? 190U : 91U),
+        emphasized ? 255U : (light ? 207U : 119U));
     graphics_draw_text(x + 9U, y + height / 2U - 4U, label, 1U,
-        selected ? 12U : (light ? 43U : 229U),
-        selected ? 31U : (light ? 59U : 240U),
-        selected ? 47U : (light ? 78U : 249U));
+        emphasized ? 12U : (light ? 43U : 229U),
+        emphasized ? 31U : (light ? 59U : 240U),
+        emphasized ? 47U : (light ? 78U : 249U));
 }
 
 static void desktop_settings_draw_heading(uint64_t x, uint64_t y,
@@ -1714,14 +1745,19 @@ static void desktop_draw_taskbar(uint64_t bottom_bar) {
 
     const uint64_t button_y = y + 7U;
     const uint64_t button_h = bottom_bar > 14U ? bottom_bar - 14U : 22U;
+    const bool start_hovered =
+        desktop_pointer_inside(12U, button_y, 88U, button_h);
     graphics_blend_round_rect(12U, button_y, 88U, button_h, 9U,
-        desktop_theme_is_light() ? 215U : 28U,
-        desktop_theme_is_light() ? 226U : 57U,
-        desktop_theme_is_light() ? 239U : 88U, 242U);
+        start_hovered ? desktop_accent_palette[desktop_settings.accent][0]
+                      : (desktop_theme_is_light() ? 215U : 28U),
+        start_hovered ? desktop_accent_palette[desktop_settings.accent][1]
+                      : (desktop_theme_is_light() ? 226U : 57U),
+        start_hovered ? desktop_accent_palette[desktop_settings.accent][2]
+                      : (desktop_theme_is_light() ? 239U : 88U), 242U);
     graphics_round_rect(12U, button_y, 88U, button_h, 9U,
-        desktop_theme_is_light() ? 165U : 57U,
-        desktop_theme_is_light() ? 184U : 112U,
-        desktop_theme_is_light() ? 204U : 151U);
+        start_hovered ? 255U : (desktop_theme_is_light() ? 165U : 57U),
+        start_hovered ? 255U : (desktop_theme_is_light() ? 184U : 112U),
+        start_hovered ? 255U : (desktop_theme_is_light() ? 204U : 151U));
     desktop_draw_accent(22U, button_y + 7U, 22U, 22U);
     graphics_draw_text(27U, button_y + 14U, "N", 1U, 8U, 25U, 43U);
     graphics_draw_text(51U, button_y + button_h / 2U - 4U,
@@ -1743,17 +1779,20 @@ static void desktop_draw_taskbar(uint64_t bottom_bar) {
         const uint64_t x = 110U + (uint64_t)i * tab_step;
         if (x + tab_width >= screen_width - 92U) break;
         const bool selected = active_view == desktop_view_for_app(i);
+        const bool hovered = desktop_pointer_inside(x, button_y,
+                                                     tab_width, button_h);
+        const bool emphasized = selected || hovered;
         graphics_blend_round_rect(x, button_y, tab_width, button_h, 8U,
-                           selected ? desktop_accent_palette[desktop_settings.accent][0]
-                                    : (desktop_theme_is_light() ? 220U : 19U),
-                           selected ? desktop_accent_palette[desktop_settings.accent][1]
-                                    : (desktop_theme_is_light() ? 228U : 31U),
-                           selected ? desktop_accent_palette[desktop_settings.accent][2]
-                                    : (desktop_theme_is_light() ? 238U : 49U), 238U);
+                           emphasized ? desktop_accent_palette[desktop_settings.accent][0]
+                                      : (desktop_theme_is_light() ? 220U : 19U),
+                           emphasized ? desktop_accent_palette[desktop_settings.accent][1]
+                                      : (desktop_theme_is_light() ? 228U : 31U),
+                           emphasized ? desktop_accent_palette[desktop_settings.accent][2]
+                                      : (desktop_theme_is_light() ? 238U : 49U), 238U);
         graphics_round_rect(x, button_y, tab_width, button_h, 8U,
-                           selected ? 70U : (desktop_theme_is_light() ? 171U : 43U),
-                           selected ? 143U : (desktop_theme_is_light() ? 187U : 70U),
-                           selected ? 176U : (desktop_theme_is_light() ? 205U : 99U));
+                           emphasized ? 70U : (desktop_theme_is_light() ? 171U : 43U),
+                           emphasized ? 143U : (desktop_theme_is_light() ? 187U : 70U),
+                           emphasized ? 176U : (desktop_theme_is_light() ? 205U : 99U));
         graphics_fill_rect(x + 8U, button_y + 9U, 5U,
                            button_h > 28U ? button_h - 18U : 10U,
                            accents[i][0], accents[i][1], accents[i][2]);
@@ -1857,14 +1896,17 @@ static void desktop_draw_start_menu(uint64_t bottom_bar) {
         const uint64_t row_y = menu_y + 80U +
                                (uint64_t)visible_row * 33U;
         const bool selected = visible_row == start_menu_selection;
+        const bool hovered = desktop_pointer_inside(
+            menu_x + 8U, row_y, menu_width - 16U, 28U);
+        const bool emphasized = selected || hovered;
         graphics_blend_round_rect(menu_x + 8U, row_y,
                            menu_width - 16U, 28U, 7U,
-            selected ? desktop_accent_palette[desktop_settings.accent][0]
-                     : (desktop_theme_is_light() ? 233U : 25U),
-            selected ? desktop_accent_palette[desktop_settings.accent][1]
-                     : (desktop_theme_is_light() ? 239U : 41U),
-            selected ? desktop_accent_palette[desktop_settings.accent][2]
-                     : (desktop_theme_is_light() ? 246U : 64U), 244U);
+            emphasized ? desktop_accent_palette[desktop_settings.accent][0]
+                       : (desktop_theme_is_light() ? 233U : 25U),
+            emphasized ? desktop_accent_palette[desktop_settings.accent][1]
+                       : (desktop_theme_is_light() ? 239U : 41U),
+            emphasized ? desktop_accent_palette[desktop_settings.accent][2]
+                       : (desktop_theme_is_light() ? 246U : 64U), 244U);
         graphics_fill_rect(menu_x + 16U, row_y + 7U,
                            14U, 14U, accents[app][0],
                            accents[app][1], accents[app][2]);
@@ -2850,10 +2892,16 @@ static void draw_shell(void) {
                 const uint64_t column = slot % 2U;
                 const uint64_t line = slot / 2U;
                 const bool selected = visible_index == files_selected_index;
-                if (selected)
+                const bool hovered = desktop_pointer_inside(
+                    text_x + column * 260U - 6U,
+                    text_y + 321U + line * 24U, 240U, 20U);
+                if (selected || hovered)
                     graphics_fill_rect(text_x + column * 260U - 6U,
                                        text_y + 321U + line * 24U,
-                                       240U, 20U, 34U, 78U, 105U);
+                                       240U, 20U,
+                                       selected ? 34U : 25U,
+                                       selected ? 78U : 57U,
+                                       selected ? 105U : 86U);
                 char display_name[NEXUS_VFS_NAME_MAX + 8U];
                 size_t display_length = 0U;
                 const char *prefix = files_listing[index].directory
@@ -4018,6 +4066,78 @@ static void draw_shell(void) {
         desktop_draw_taskbar(bottom_bar);
         desktop_draw_start_menu(bottom_bar);
     }
+    if (desktop_context_menu_kind != DESKTOP_CONTEXT_NONE) {
+        const uint64_t menu_width = 212U;
+        const uint64_t row_height = 28U;
+        size_t row_count = desktop_context_menu_kind == DESKTOP_CONTEXT_FILES
+            ? 6U : (desktop_context_menu_kind == DESKTOP_CONTEXT_INSTALLER
+                ? 3U : 4U);
+        const uint64_t menu_height = 34U + row_count * row_height + 8U;
+        uint64_t menu_x = desktop_context_menu_x < 0
+            ? 0U : (uint64_t)desktop_context_menu_x;
+        uint64_t menu_y = desktop_context_menu_y < 0
+            ? 0U : (uint64_t)desktop_context_menu_y;
+        if (menu_x + menu_width > width)
+            menu_x = width > menu_width ? width - menu_width : 0U;
+        const uint64_t menu_bottom_limit = installer_session_mode
+            ? height : (height > bottom_bar ? height - bottom_bar : height);
+        if (menu_y + menu_height > menu_bottom_limit)
+            menu_y = menu_bottom_limit > menu_height
+                ? menu_bottom_limit - menu_height : 0U;
+        graphics_blend_round_rect(menu_x + 4U, menu_y + 5U,
+            menu_width, menu_height, 9U, 0U, 0U, 0U, 150U);
+        graphics_blend_round_rect(menu_x, menu_y,
+            menu_width, menu_height, 9U,
+            desktop_theme_is_light() ? 250U : 20U,
+            desktop_theme_is_light() ? 252U : 33U,
+            desktop_theme_is_light() ? 255U : 53U, 248U);
+        graphics_round_rect(menu_x, menu_y, menu_width, menu_height, 9U,
+            desktop_theme_is_light() ? 164U : 74U,
+            desktop_theme_is_light() ? 184U : 113U,
+            desktop_theme_is_light() ? 207U : 151U);
+        const char *heading =
+            desktop_context_menu_kind == DESKTOP_CONTEXT_FILES
+                ? "FILE ACTIONS"
+                : (desktop_context_menu_kind == DESKTOP_CONTEXT_INSTALLER
+                    ? "INSTALLER OPTIONS" : "DESKTOP ACTIONS");
+        graphics_draw_text(menu_x + 12U, menu_y + 12U, heading, 1U,
+            desktop_theme_is_light() ? 40U : 239U,
+            desktop_theme_is_light() ? 56U : 247U,
+            desktop_theme_is_light() ? 78U : 255U);
+        static const char *const desktop_items[4] = {
+            "Refresh desktop", "Personalization", "Display settings",
+            "System settings"
+        };
+        static const char *const files_items[6] = {
+            "Open", "Run", "Rename", "Copy", "Delete", "Refresh"
+        };
+        static const char *const installer_items[3] = {
+            "Refresh drive plan", "Back to drive selection", "Close menu"
+        };
+        for (size_t row = 0U; row < row_count; ++row) {
+            const uint64_t row_y = menu_y + 30U + row * row_height;
+            const bool hovered = desktop_pointer_inside(
+                menu_x + 6U, row_y, menu_width - 12U, row_height - 2U);
+            const bool emphasized = hovered ||
+                row == desktop_context_menu_selected;
+            if (emphasized) {
+                graphics_blend_round_rect(menu_x + 6U, row_y,
+                    menu_width - 12U, row_height - 2U, 5U,
+                    desktop_accent_palette[desktop_settings.accent][0],
+                    desktop_accent_palette[desktop_settings.accent][1],
+                    desktop_accent_palette[desktop_settings.accent][2], 220U);
+            }
+            const char *label =
+                desktop_context_menu_kind == DESKTOP_CONTEXT_FILES
+                    ? files_items[row]
+                    : (desktop_context_menu_kind == DESKTOP_CONTEXT_INSTALLER
+                        ? installer_items[row] : desktop_items[row]);
+            graphics_draw_text(menu_x + 14U, row_y + 9U, label, 1U,
+                emphasized ? 12U : (desktop_theme_is_light() ? 47U : 226U),
+                emphasized ? 31U : (desktop_theme_is_light() ? 63U : 239U),
+                emphasized ? 47U : (desktop_theme_is_light() ? 84U : 249U));
+        }
+    }
 }
 
 void desktop_set_installer_mode(bool enabled) {
@@ -4170,6 +4290,12 @@ bool desktop_show(const struct limine_framebuffer *framebuffer) {
     pointer_y = (int64_t)(screen_height / 2U);
     pointer_remainder_x = 0;
     pointer_remainder_y = 0;
+    mouse_left_was_down = false;
+    mouse_right_was_down = false;
+    mouse_middle_was_down = false;
+    files_last_click_valid = false;
+    desktop_context_menu_kind = DESKTOP_CONTEXT_NONE;
+    desktop_context_menu_selected = 0U;
     desktop_cursor_trace_x = 0;
     desktop_cursor_trace_y = 0;
     desktop_cursor_trace_valid = false;
@@ -7207,12 +7333,14 @@ static void installer_draw_button(uint64_t x, uint64_t y,
                                   uint64_t width, uint64_t height,
                                   const char *label, bool selected,
                                   bool warning) {
-    const uint8_t red = warning ? 122U : (selected ? 29U : 25U);
-    const uint8_t green = warning ? 43U : (selected ? 105U : 48U);
-    const uint8_t blue = warning ? 52U : (selected ? 135U : 70U);
-    const uint8_t edge_red = warning ? 220U : (selected ? 91U : 69U);
-    const uint8_t edge_green = warning ? 111U : (selected ? 190U : 102U);
-    const uint8_t edge_blue = warning ? 116U : (selected ? 216U : 131U);
+    const bool emphasized = selected ||
+        desktop_pointer_inside(x, y, width, height);
+    const uint8_t red = warning ? 122U : (emphasized ? 29U : 25U);
+    const uint8_t green = warning ? 43U : (emphasized ? 105U : 48U);
+    const uint8_t blue = warning ? 52U : (emphasized ? 135U : 70U);
+    const uint8_t edge_red = warning ? 220U : (emphasized ? 91U : 69U);
+    const uint8_t edge_green = warning ? 111U : (emphasized ? 190U : 102U);
+    const uint8_t edge_blue = warning ? 116U : (emphasized ? 216U : 131U);
     graphics_blend_round_rect(x + 1U, y + 2U, width, height,
         6U, 2U, 7U, 17U, 120U);
     graphics_blend_round_rect(x, y, width, height,

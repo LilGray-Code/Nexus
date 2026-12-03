@@ -184,6 +184,9 @@ static void test_keyboard_notification_decoding(void) {
     assert(input.kind == NEXUS_BT_HOGP_INPUT_KEYBOARD);
     assert(input.keyboard_report[0] == 0x02U);
     assert(input.keyboard_report[2] == 0x04U);
+    assert(input.keyboard_modifiers == 0x02U);
+    assert((input.keyboard_usage_bitmap[4U / 8U] &
+            (uint8_t)(1U << (4U & 7U))) != 0U);
 }
 
 static void test_single_report_id_can_deliver_keyboard_and_mouse(void) {
@@ -250,6 +253,9 @@ static void test_single_report_id_can_deliver_keyboard_and_mouse(void) {
     assert(input.keyboard_valid && input.mouse_valid);
     assert(input.keyboard_report[0] == 0x02U);
     assert(input.keyboard_report[2] == 0x04U);
+    assert(input.keyboard_modifiers == 0x02U);
+    assert((input.keyboard_usage_bitmap[4U / 8U] &
+            (uint8_t)(1U << (4U & 7U))) != 0U);
     assert(input.mouse_event.buttons == 0x05U);
     assert(input.mouse_event.dx == -2);
     assert(input.mouse_event.dy == -3);

@@ -16,6 +16,10 @@
 #define TEST_DSDT 0x700U
 #define TEST_SPCR 0x800U
 #define TEST_HEST 0x900U
+#define TEST_BERT 0xA00U
+#define TEST_HMAT 0xB00U
+#define TEST_NFIT 0xC00U
+#define TEST_PCCT 0xD00U
 #define TEST_ARENA_SIZE 0x1000U
 
 static uint8_t arena[TEST_ARENA_SIZE];
@@ -66,11 +70,12 @@ static void build_tables(const uint16_t *segments, const uint8_t *starts,
     finish_checksum(rsdp, 20U, 8U);
     finish_checksum(rsdp, 36U, 32U);
 
-    const uint32_t xsdt_length = 36U + 6U * 8U;
+    const uint32_t xsdt_length = 36U + 10U * 8U;
     uint8_t *xsdt = &arena[TEST_XSDT];
     make_sdt(xsdt, "XSDT", xsdt_length);
-    const uint64_t table_addresses[6] = {
-        TEST_MADT, TEST_MCFG, TEST_HPET, TEST_FADT, TEST_SPCR, TEST_HEST
+    const uint64_t table_addresses[10] = {
+        TEST_MADT, TEST_MCFG, TEST_HPET, TEST_FADT, TEST_SPCR, TEST_HEST,
+        TEST_BERT, TEST_HMAT, TEST_NFIT, TEST_PCCT
     };
     memcpy(xsdt + 36U, table_addresses, sizeof(table_addresses));
     finish_checksum(xsdt, xsdt_length, 9U);
@@ -124,6 +129,22 @@ static void build_tables(const uint16_t *segments, const uint8_t *starts,
     uint8_t *hest = &arena[TEST_HEST];
     make_sdt(hest, "HEST", 40U);
     finish_checksum(hest, 40U, 9U);
+
+    uint8_t *bert = &arena[TEST_BERT];
+    make_sdt(bert, "BERT", 48U);
+    finish_checksum(bert, 48U, 9U);
+
+    uint8_t *hmat = &arena[TEST_HMAT];
+    make_sdt(hmat, "HMAT", 48U);
+    finish_checksum(hmat, 48U, 9U);
+
+    uint8_t *nfit = &arena[TEST_NFIT];
+    make_sdt(nfit, "NFIT", 48U);
+    finish_checksum(nfit, 48U, 9U);
+
+    uint8_t *pcct = &arena[TEST_PCCT];
+    make_sdt(pcct, "PCCT", 48U);
+    finish_checksum(pcct, 48U, 9U);
 }
 
 static void test_multiple_segments_and_bus_bounds(void) {
@@ -137,12 +158,15 @@ static void test_multiple_segments_and_bus_bounds(void) {
     const struct nexus_acpi_topology *topology = acpi_get_topology();
     assert(topology != NULL && topology->mcfg_region_count == 2U);
     assert(topology->tables.xsdt_present);
-    assert(topology->tables.root_entry_count == 6U);
-    assert(topology->tables.validated_root_table_count == 6U);
+    assert(topology->tables.root_entry_count == 10U);
+    assert(topology->tables.validated_root_table_count == 10U);
     assert(topology->tables.madt_present);
     assert(topology->tables.mcfg_present);
     assert(topology->tables.fadt_present && topology->tables.dsdt_present);
     assert(topology->tables.spcr_present && topology->tables.hest_present);
+    assert(topology->tables.bert_present);
+    assert(topology->tables.hmat_present && topology->tables.nfit_present);
+    assert(topology->tables.pcct_present);
     assert(!topology->tables.srat_present && !topology->tables.dmar_present);
     assert(topology->tables.unknown_table_count == 0U);
     assert(topology->hpet_present);

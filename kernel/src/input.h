@@ -41,6 +41,8 @@ void input_usb_keyboard_report_state(struct nexus_usb_keyboard_state *state,
 void input_usb_keyboard_bitmap_report_state(
     struct nexus_usb_keyboard_state *state, uint8_t modifiers,
     const uint8_t usage_bitmap[32]);
+/* Release any held keys and reset this device's per-keyboard state on removal. */
+void input_usb_keyboard_release_state(struct nexus_usb_keyboard_state *state);
 void input_usb_keyboard_report(const uint8_t report[8]);
 void input_usb_mouse_event(const struct nexus_usb_mouse_event *event);
 void input_usb_mouse_report_sized(const uint8_t *report, size_t report_length);

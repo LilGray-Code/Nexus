@@ -91,13 +91,15 @@ The installed-memory figure is firmware-reported physical capacity; it does
 not claim that the kernel can currently address or allocate all of that memory.
 
 The ACPI inventory records whether the firmware supplied an XSDT or RSDT and
-catalogues validated root-table entries, including FADT/DSDT, MADT, MCFG,
-HPET, SSDT, SRAT, SLIT, Intel DMAR, AMD IVRS, PPTT, TPM2, BGRT, WSMT, BERT,
-HEST, EINJ, ERST, HMAT, NFIT, PCCT, SPCR, WAET, ECDT, WDAT, LPIT, MSCT, MPST,
-SBST, DBG2 and IORT where present. DSDT discovery follows the FADT pointer and validates its ACPI table
-checksum. This is description-table discovery only: Nexus does not execute
-AML or claim that a detected table means its related hardware feature is
-implemented. The Terminal `firmware` command and the hardware overview expose
+catalogues root-table entries whose common ACPI header length and checksum pass,
+including FADT/DSDT, MADT, MCFG, HPET, SSDT, SRAT, SLIT, Intel DMAR, AMD IVRS,
+PPTT, TPM2, BGRT, WSMT, BERT, HEST, EINJ, ERST, HMAT, NFIT, PCCT, SPCR, WAET,
+ECDT, WDAT, LPIT, MSCT, MPST, SBST, DBG2 and IORT where present. DSDT
+discovery follows the FADT pointer and validates its ACPI table checksum.
+Only tables with dedicated parsers receive deeper structure validation; the
+remaining entries are identified by signature and checksum, not interpreted.
+This is description-table discovery only: Nexus does not execute AML or claim
+that a detected table means its related hardware feature is implemented. The Terminal `firmware` command and the hardware overview expose
 the discovered platform details; the installer preflight shows the detected
 firmware vendor, ACPI capability-table inventory, and memory summary on taller
 display sizes. The installer defaults its target layout to the mode used to

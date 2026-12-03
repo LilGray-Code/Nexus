@@ -180,7 +180,7 @@ def cursor_positions(log: str) -> list[tuple[int, int, int, int]]:
                 continue
             key, value = token.split("=", 1)
             try:
-                fields[key] = int(value, 16)
+                fields[key] = int(value, 0)
             except ValueError:
                 continue
         if all(key in fields for key in (

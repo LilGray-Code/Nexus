@@ -5,7 +5,7 @@
 #include <stdio.h>
 
 static const uint8_t composite_config[] = {
-    9,2, 75,0, 3,1,0,0x80,50,
+    9,2, 100,0, 4,1,0,0x80,50,
     /* Interface 0: keyboard HID boot interface. */
     9,4, 0,0,1,3,1,1,0,
     9,0x21, 0x11,0x01,0,1,0x22,63,0,
@@ -16,7 +16,11 @@ static const uint8_t composite_config[] = {
     /* Interface 2: mouse HID boot interface. */
     9,4, 2,0,1,3,1,2,0,
     9,0x21, 0x11,0x01,0,1,0x22,52,0,
-    7,5, 0x82,3,4,0,8
+    7,5, 0x82,3,4,0,8,
+    /* Interface 3: generic gamepad HID interface on this same USB device. */
+    9,4, 3,0,1,3,0,0,0,
+    9,0x21, 0x11,0x01,0,1,0x22,54,0,
+    7,5, 0x83,3,16,0,8
 };
 
 static void test_composite_collection(void) {
@@ -24,7 +28,7 @@ static void test_composite_collection(void) {
     assert(nexus_usb_hid_collect_interfaces(
         composite_config, sizeof(composite_config), &set));
     assert(set.configuration_value == 1U);
-    assert(set.interface_count == 2U);
+    assert(set.interface_count == 3U);
 
     assert(set.interfaces[0].number == 0U);
     assert(set.interfaces[0].subclass == 1U);
@@ -37,6 +41,13 @@ static void test_composite_collection(void) {
     assert(set.interfaces[1].protocol == 2U);
     assert(set.interfaces[1].endpoint_in == 0x82U);
     assert(set.interfaces[1].max_packet == 4U);
+
+    assert(set.interfaces[2].number == 3U);
+    assert(set.interfaces[2].subclass == 0U);
+    assert(set.interfaces[2].protocol == 0U);
+    assert(set.interfaces[2].endpoint_in == 0x83U);
+    assert(set.interfaces[2].max_packet == 16U);
+    assert(set.interfaces[2].report_descriptor_length == 54U);
 
     struct nexus_usb_hid_interface companion = {0};
     assert(nexus_usb_hid_find_companion_interface(

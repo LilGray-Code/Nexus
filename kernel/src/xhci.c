@@ -3757,6 +3757,8 @@ static bool xhci_configure_extra_hid_interface(
         extra == NULL || !device->active || selected->endpoint_in == 0U ||
         selected->max_packet == 0U ||
         selected->report_descriptor_length > 512U) return false;
+    const size_t extra_index = (size_t)(extra - device->extra_hid);
+    if (extra_index >= XHCI_MAX_EXTRA_HID_INTERFACES) return false;
 
     *extra = (struct xhci_hid_extra_endpoint){0};
     struct xhci_hid_device endpoint = *device;
@@ -3768,6 +3770,8 @@ static bool xhci_configure_extra_hid_interface(
     endpoint.generic_report_protocol = false;
     endpoint.generic_multi_layout =
         (struct nexus_usb_hid_generic_multi_layout){0};
+    endpoint.gamepad_multi_layout =
+        (struct nexus_usb_gamepad_multi_layout){0};
     endpoint.kind = XHCI_HID_NONE;
     endpoint.active = true;
     if (!xhci_alloc_page(&endpoint.report_buffer_physical,
@@ -3855,14 +3859,6 @@ static bool xhci_configure_extra_hid_interface(
     extra->gamepad_multi_layout = endpoint.gamepad_multi_layout;
     extra->generic_report_protocol = endpoint.generic_report_protocol;
     if (endpoint.kind == XHCI_HID_GAMEPAD) {
-        const size_t extra_index = (size_t)(extra - device->extra_hid);
-        if (extra_index >= XHCI_MAX_EXTRA_HID_INTERFACES) {
-            (void)xhci_disable_slot(xhci, device->slot_id);
-            (void)memory_free_page(endpoint.interrupt_ring.physical);
-            (void)memory_free_page(endpoint.report_buffer_physical);
-            *extra = (struct xhci_hid_extra_endpoint){0};
-            return false;
-        }
         extra->gamepad_state = (struct nexus_usb_gamepad_event){
             .device_id = (uint16_t)(XHCI_USB_EXTRA_GAMEPAD_DEVICE_ID_PREFIX |
                 ((uint16_t)device->slot_id << 4) | (uint16_t)extra_index),

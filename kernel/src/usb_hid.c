@@ -53,7 +53,10 @@ void usb_hid_keyboard_state_reset(struct nexus_usb_keyboard_state *state) {
     if (state == NULL) return;
     for (size_t i = 0U; i < sizeof(state->previous_report); ++i)
         state->previous_report[i] = 0U;
+    for (size_t i = 0U; i < sizeof(state->previous_usage_bitmap); ++i)
+        state->previous_usage_bitmap[i] = 0U;
     state->have_previous_report = false;
+    state->have_previous_bitmap = false;
 }
 
 void usb_hid_keyboard_reset(void) {
@@ -143,6 +146,45 @@ bool usb_hid_mouse_decode(const uint8_t report[3],
 }
 
 
+
+size_t usb_hid_keyboard_decode_bitmap_state(
+    struct nexus_usb_keyboard_state *state, uint8_t modifiers,
+    const uint8_t usage_bitmap[32], uint16_t *scancodes, size_t capacity) {
+    if (state == NULL || usage_bitmap == NULL ||
+        (capacity != 0U && scancodes == NULL)) return 0U;
+    static const struct { uint8_t mask; uint16_t set1; } modifier_map[] = {
+        {0x01U,0x01DU},{0x02U,0x02AU},{0x04U,0x038U},{0x08U,0x15BU},
+        {0x10U,0x11DU},{0x20U,0x036U},{0x40U,0x138U},{0x80U,0x15CU}
+    };
+    size_t count = 0U;
+    const uint8_t old_modifiers = state->have_previous_bitmap
+        ? state->previous_report[0] : 0U;
+    const uint8_t changed_modifiers = old_modifiers ^ modifiers;
+    for (size_t i = 0U; i < sizeof(modifier_map) /
+                                sizeof(modifier_map[0]); ++i) {
+        const uint8_t mask = modifier_map[i].mask;
+        if ((changed_modifiers & mask) == 0U) continue;
+        uint16_t code = modifier_map[i].set1;
+        if ((modifiers & mask) == 0U) code |= 0x80U;
+        if (count < capacity) scancodes[count++] = code;
+    }
+    for (uint16_t usage = 4U; usage <= 0xFFU; ++usage) {
+        if (usage >= 0xE0U && usage <= 0xE7U) continue;
+        const uint8_t mask = (uint8_t)(1U << (usage & 7U));
+        const bool old_down = state->have_previous_bitmap &&
+            (state->previous_usage_bitmap[usage / 8U] & mask) != 0U;
+        const bool new_down = (usage_bitmap[usage / 8U] & mask) != 0U;
+        if (old_down == new_down) continue;
+        const uint16_t code = usage_to_set1((uint8_t)usage);
+        if (code == 0U || count >= capacity) continue;
+        scancodes[count++] = new_down ? code : (uint16_t)(code | 0x80U);
+    }
+    for (size_t i = 0U; i < sizeof(state->previous_usage_bitmap); ++i)
+        state->previous_usage_bitmap[i] = usage_bitmap[i];
+    state->previous_report[0] = modifiers;
+    state->have_previous_bitmap = true;
+    return count;
+}
 
 size_t usb_hid_keyboard_decode(const uint8_t report[8],
                                uint16_t *scancodes,

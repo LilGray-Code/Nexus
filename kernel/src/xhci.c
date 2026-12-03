@@ -1454,15 +1454,7 @@ static bool xhci_bluetooth_add_link(
 static void xhci_bluetooth_release_link_input(
     struct xhci_bluetooth_link *link) {
     if (link == NULL) return;
-    if (link->keyboard_state.have_previous_report) {
-        const uint8_t released[8] = {0U};
-        input_usb_keyboard_report_state(&link->keyboard_state, released);
-    }
-    if (link->keyboard_state.have_previous_bitmap) {
-        const uint8_t released[32] = {0U};
-        input_usb_keyboard_bitmap_report_state(
-            &link->keyboard_state, 0U, released);
-    }
+    input_usb_keyboard_release_state(&link->keyboard_state);
     if (link->mouse_buttons != 0U) {
         const struct nexus_usb_mouse_event released = {0};
         input_usb_mouse_event(&released);
@@ -3778,8 +3770,7 @@ static void xhci_drop_extra_hid_endpoint(
     struct xhci_hid_extra_endpoint *extra) {
     if (device == NULL || extra == NULL || !extra->active) return;
     if (extra->kind == XHCI_HID_KEYBOARD) {
-        const uint8_t release[8] = {0U};
-        input_usb_keyboard_report_state(&extra->keyboard_state, release);
+        input_usb_keyboard_release_state(&extra->keyboard_state);
     } else if (extra->kind == XHCI_HID_MOUSE) {
         const struct nexus_usb_mouse_event release = {0};
         input_usb_mouse_event(&release);
@@ -3795,9 +3786,7 @@ static void xhci_drop_secondary_hid_endpoint(
     struct xhci_hid_device *device) {
     if (device == NULL || !device->secondary_active) return;
     if (device->secondary_kind == XHCI_HID_KEYBOARD) {
-        const uint8_t release[8] = {0U};
-        input_usb_keyboard_report_state(
-            &device->secondary_keyboard_state, release);
+        input_usb_keyboard_release_state(&device->secondary_keyboard_state);
     } else if (device->secondary_kind == XHCI_HID_MOUSE) {
         const struct nexus_usb_mouse_event release = {0};
         input_usb_mouse_event(&release);
@@ -3852,9 +3841,7 @@ static void xhci_release_hid_device(struct xhci_controller *xhci,
     if (xhci == NULL || device == NULL) return;
     if (device->secondary_active) {
         if (device->secondary_kind == XHCI_HID_KEYBOARD) {
-            const uint8_t release[8] = {0U};
-            input_usb_keyboard_report_state(
-                &device->secondary_keyboard_state, release);
+            input_usb_keyboard_release_state(&device->secondary_keyboard_state);
         } else if (device->secondary_kind == XHCI_HID_MOUSE) {
             const struct nexus_usb_mouse_event release = {0};
             input_usb_mouse_event(&release);
@@ -3864,8 +3851,7 @@ static void xhci_release_hid_device(struct xhci_controller *xhci,
         struct xhci_hid_extra_endpoint *extra = &device->extra_hid[i];
         if (!extra->active) continue;
         if (extra->kind == XHCI_HID_KEYBOARD) {
-            const uint8_t release[8] = {0U};
-            input_usb_keyboard_report_state(&extra->keyboard_state, release);
+            input_usb_keyboard_release_state(&extra->keyboard_state);
         } else if (extra->kind == XHCI_HID_MOUSE) {
             const struct nexus_usb_mouse_event release = {0};
             input_usb_mouse_event(&release);
@@ -4021,8 +4007,7 @@ static void xhci_drop_hid_device(struct xhci_controller *xhci,
                                  struct xhci_hid_device *device) {
     if (xhci == NULL || device == NULL || !device->active) return;
     if (device->kind == XHCI_HID_KEYBOARD) {
-        const uint8_t release[8] = {0U};
-        input_usb_keyboard_report_state(&device->keyboard_state, release);
+        input_usb_keyboard_release_state(&device->keyboard_state);
     } else if (device->kind == XHCI_HID_MOUSE) {
         const struct nexus_usb_mouse_event release = {0};
         input_usb_mouse_event(&release);
@@ -4694,8 +4679,7 @@ static void xhci_detach_hub_children(struct xhci_controller *xhci,
         if (!device->active ||
             device->usb_path.parent_hub_slot != parent_hub_slot ||
             device->usb_path.parent_port != parent_port) continue;
-        const uint8_t release[8] = {0U};
-        input_usb_keyboard_report_state(&device->keyboard_state, release);
+        input_usb_keyboard_release_state(&device->keyboard_state);
         serial_write("USB: HID keyboard disconnected from hub slot=");
         serial_write_hex(parent_hub_slot);
         serial_write(" port=");
@@ -4759,8 +4743,7 @@ static void xhci_detach_port(struct xhci_controller *xhci,
     for (size_t i = 0U; i < XHCI_MAX_KEYBOARDS; ++i) {
         struct xhci_hid_device *device = &xhci->keyboards[i];
         if (device->active && device->port_number == port_number) {
-            const uint8_t release[8] = {0U};
-            input_usb_keyboard_report_state(&device->keyboard_state, release);
+            input_usb_keyboard_release_state(&device->keyboard_state);
             xhci_release_hid_device(xhci, device);
             serial_write("USB: HID keyboard disconnected from xHCI port ");
             serial_write_hex(port_number);
@@ -5154,12 +5137,11 @@ static void xhci_release_all_input_devices(struct xhci_controller *xhci) {
     for (size_t i = 0U; i < XHCI_MAX_KEYBOARDS; ++i) {
         struct xhci_hid_device *device = &xhci->keyboards[i];
         if (!device->active) continue;
-        const uint8_t release[8] = {0U};
-        input_usb_keyboard_report_state(&device->keyboard_state, release);
+        input_usb_keyboard_release_state(&device->keyboard_state);
         if (device->secondary_active &&
             device->secondary_kind == XHCI_HID_KEYBOARD)
-            input_usb_keyboard_report_state(
-                &device->secondary_keyboard_state, release);
+            input_usb_keyboard_release_state(
+                &device->secondary_keyboard_state);
         if (device->secondary_active &&
             device->secondary_kind == XHCI_HID_MOUSE) {
             const struct nexus_usb_mouse_event mouse_release = {0};
@@ -5169,9 +5151,7 @@ static void xhci_release_all_input_devices(struct xhci_controller *xhci) {
             struct xhci_hid_extra_endpoint *extra = &device->extra_hid[j];
             if (!extra->active) continue;
             if (extra->kind == XHCI_HID_KEYBOARD) {
-                const uint8_t keyboard_release[8] = {0U};
-                input_usb_keyboard_report_state(
-                    &extra->keyboard_state, keyboard_release);
+                input_usb_keyboard_release_state(&extra->keyboard_state);
             } else if (extra->kind == XHCI_HID_MOUSE) {
                 const struct nexus_usb_mouse_event mouse_release = {0};
                 input_usb_mouse_event(&mouse_release);
@@ -5186,9 +5166,8 @@ static void xhci_release_all_input_devices(struct xhci_controller *xhci) {
         input_usb_mouse_event(&release);
         if (device->secondary_active &&
             device->secondary_kind == XHCI_HID_KEYBOARD) {
-            const uint8_t keyboard_release[8] = {0U};
-            input_usb_keyboard_report_state(
-                &device->secondary_keyboard_state, keyboard_release);
+            input_usb_keyboard_release_state(
+                &device->secondary_keyboard_state);
         }
         if (device->secondary_active &&
             device->secondary_kind == XHCI_HID_MOUSE)
@@ -5197,9 +5176,7 @@ static void xhci_release_all_input_devices(struct xhci_controller *xhci) {
             struct xhci_hid_extra_endpoint *extra = &device->extra_hid[j];
             if (!extra->active) continue;
             if (extra->kind == XHCI_HID_KEYBOARD) {
-                const uint8_t keyboard_release[8] = {0U};
-                input_usb_keyboard_report_state(
-                    &extra->keyboard_state, keyboard_release);
+                input_usb_keyboard_release_state(&extra->keyboard_state);
             } else if (extra->kind == XHCI_HID_MOUSE) {
                 const struct nexus_usb_mouse_event mouse_release = {0};
                 input_usb_mouse_event(&mouse_release);

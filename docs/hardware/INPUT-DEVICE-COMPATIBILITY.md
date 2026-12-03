@@ -23,6 +23,15 @@ This simulates separate motherboard/case-connected root ports; it does not certi
 a real front-panel cable, USB-C mux, motherboard header, or SuperSpeed
 connector. Those require physical motherboard and case testing.
 
+Case power/reset switches on the motherboard front-panel header are a
+different hardware path from USB keyboards and mice. They are normally surfaced
+through ACPI fixed events/GPEs or chipset GPIO/embedded-controller logic; they
+must not be treated as USB HID input. Front-panel audio jacks likewise need an
+audio capture/playback driver, not the keyboard/mouse input path. This
+root-port update does not claim those case buttons or audio jacks are working.
+Laptop I2C-HID touchpads and other non-USB internal input buses also still need
+their respective controller and transport drivers.
+
 ## Product requirement
 
 A keyboard and mouse must remain usable from the first interactive boot screen through installation, first boot, login, and the desktop. The installer and desktop must consume the same kernel input-device service and event ABI. A device that works in the live environment must not disappear merely because the installer or desktop starts.

@@ -255,7 +255,7 @@ int main(void) {
     assert(has(output, "Nexus Test Workstation"));
 
     assert(nexus_diagnostics_command("acpi", output, sizeof(output)));
-    assert(has(output, "XSDT 9/10") && has(output, "FADT DSDT MADT MCFG"));
+    assert(has(output, "XSDT 9/10 checksum-valid") && has(output, "FADT DSDT MADT MCFG"));
     assert(has(output, "DMAR") && has(output, "TPM2"));
     assert(has(output, "BERT") && has(output, "HEST"));
     assert(has(output, "HMAT") && has(output, "NFIT"));

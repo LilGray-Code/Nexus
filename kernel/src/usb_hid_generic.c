@@ -825,6 +825,26 @@ bool usb_hid_generic_decode_keyboard_multi(
     return false;
 }
 
+bool usb_hid_generic_decode_keyboard_full_multi(
+    const struct nexus_usb_hid_generic_multi_layout *layout,
+    const uint8_t *report, size_t report_length,
+    uint8_t *modifiers, uint8_t usage_bitmap[32]) {
+    if (layout == NULL || report == NULL || modifiers == NULL ||
+        usage_bitmap == NULL) return false;
+    for (uint8_t i = 0U; i < layout->report_count; ++i) {
+        const struct nexus_usb_hid_generic_layout *candidate =
+            &layout->reports[i];
+        if (candidate->kind != NEXUS_USB_HID_GENERIC_KEYBOARD) continue;
+        if (candidate->has_report_id &&
+            (report_length == 0U || report[0] != candidate->report_id))
+            continue;
+        if (usb_hid_generic_decode_keyboard_full(
+                candidate, report, report_length, modifiers, usage_bitmap))
+            return true;
+    }
+    return false;
+}
+
 bool usb_hid_generic_decode_mouse_multi(
     const struct nexus_usb_hid_generic_multi_layout *layout,
     const uint8_t *report, size_t report_length,

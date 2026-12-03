@@ -67,8 +67,10 @@ boundaries above.
 
 ## December 3, 2026 — motherboard and case USB root-port test
 
-- Added a QEMU case-panel topology to exercise a keyboard on root port 1 and a
-  mouse on root port 3, with separate port-specific replug after hot-unplug.
+- Added a QEMU case-panel topology that attaches a keyboard and mouse through
+  distinct USB connector paths, verifies their actual xHCI root-port IDs differ,
+  and re-plugs each device at its original connector. QEMU USB 2 companion
+  routing currently reports these as xHCI root ports 5 and 7.
 - Added the topology to the distributable ISO CI for both installer and
   installed desktop. It models multiple controller root ports; physical case
   front-panel cable/header and USB-C behavior remains a hardware validation

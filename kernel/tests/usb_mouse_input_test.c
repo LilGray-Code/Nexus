@@ -59,6 +59,31 @@ static void test_decoded_high_resolution_mouse_event_reaches_input_queue(void) {
     assert(event.mouse_horizontal_wheel == -256);
 }
 
+static void test_keyboard_disconnect_releases_boot_and_nkro_keys(void) {
+    struct nexus_usb_keyboard_state boot = {0};
+    struct nexus_usb_keyboard_state nkro = {0};
+    uint8_t boot_report[8] = {0U,0U,4U,0U,0U,0U,0U,0U};
+    uint8_t bitmap[32] = {0U};
+    bitmap[4U / 8U] |= (uint8_t)(1U << (4U & 7U));
+    bitmap[5U / 8U] |= (uint8_t)(1U << (5U & 7U));
+    struct nexus_input_event event = {0};
+
+    input_usb_keyboard_report_state(&boot, boot_report);
+    assert(input_pop_event(&event) && event.scancode == 0x1EU);
+    input_usb_keyboard_release_state(&boot);
+    assert(input_pop_event(&event) && event.scancode == 0x9EU);
+    assert(!input_pop_event(&event));
+
+    input_usb_keyboard_bitmap_report_state(&nkro, 0U, bitmap);
+    assert(input_pop_event(&event) && event.scancode == 0x1EU);
+    assert(input_pop_event(&event) && event.scancode == 0x30U);
+    input_usb_keyboard_release_state(&nkro);
+    assert(input_pop_event(&event) && event.scancode == 0x9EU);
+    assert(input_pop_event(&event) && event.scancode == 0xB0U);
+    assert(!input_pop_event(&event));
+    assert(!nkro.have_previous_bitmap && !nkro.have_previous_report);
+}
+
 static void test_usb_keyboard_report_preserves_right_control(void) {
     const uint8_t down[8] = {0x10U, 0U, 0U, 0U, 0U, 0U, 0U, 0U};
     const uint8_t up[8] = {0U};
@@ -81,6 +106,7 @@ int main(void) {
     test_usb_mouse_wheel_reaches_input_queue();
     test_decoded_high_resolution_mouse_event_reaches_input_queue();
     test_usb_keyboard_report_preserves_right_control();
+    test_keyboard_disconnect_releases_boot_and_nkro_keys();
     puts("NEXUS USB MOUSE INPUT QUEUE TESTS PASSED");
     return 0;
 }

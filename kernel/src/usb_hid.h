@@ -16,6 +16,8 @@ struct nexus_usb_mouse_event {
 struct nexus_usb_keyboard_state {
     uint8_t previous_report[8];
     bool have_previous_report;
+    uint8_t previous_usage_bitmap[32];
+    bool have_previous_bitmap;
 };
 
 bool usb_hid_mouse_decode_report(const uint8_t *report, size_t report_length,
@@ -28,6 +30,9 @@ size_t usb_hid_keyboard_decode_state(struct nexus_usb_keyboard_state *state,
                                      const uint8_t report[8],
                                      uint16_t *scancodes,
                                      size_t capacity);
+size_t usb_hid_keyboard_decode_bitmap_state(
+    struct nexus_usb_keyboard_state *state, uint8_t modifiers,
+    const uint8_t usage_bitmap[32], uint16_t *scancodes, size_t capacity);
 void usb_hid_keyboard_reset(void);
 size_t usb_hid_keyboard_decode(const uint8_t report[8],
                                uint16_t *scancodes,

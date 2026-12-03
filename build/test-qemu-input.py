@@ -261,15 +261,22 @@ def move_cursor_to(qmp: QMP, serial_log: Path, target_x: int,
         if abs(dx) > 7:
             step_x = max(-48, min(48, dx))
             previous_count = len(positions)
-            # HMP button transitions can change the selected QEMU pointer.
-            # Re-select the same USB device before every subsequent movement
-            # so the UI test measures the device whose HID endpoint we tested.
+            # Select and verify the physical USB mouse after button
+            # transitions. HMP mouse_move is scoped to the selected pointer;
+            # generic QMP rel events are not bound to a specific mouse.
             if mouse_index is not None:
                 qmp.hmp(f"mouse_set {int(mouse_index)}")
-            qmp.input([{
-                "type": "rel",
-                "data": {"axis": "x", "value": step_x},
-            }])
+                selected_devices = qmp.command("query-mice")
+                if not any(
+                    isinstance(item, dict)
+                    and item.get("index") == int(mouse_index)
+                    and item.get("current") is True
+                    for item in selected_devices
+                ):
+                    raise RuntimeError(
+                        "QEMU did not reselect the USB mouse before X movement"
+                    )
+            qmp.hmp(f"mouse_move {step_x} 0")
             log = wait_for_predicate(
                 serial_log,
                 lambda text: any(
@@ -289,10 +296,17 @@ def move_cursor_to(qmp: QMP, serial_log: Path, target_x: int,
             previous_count = len(positions)
             if mouse_index is not None:
                 qmp.hmp(f"mouse_set {int(mouse_index)}")
-            qmp.input([{
-                "type": "rel",
-                "data": {"axis": "y", "value": step_y},
-            }])
+                selected_devices = qmp.command("query-mice")
+                if not any(
+                    isinstance(item, dict)
+                    and item.get("index") == int(mouse_index)
+                    and item.get("current") is True
+                    for item in selected_devices
+                ):
+                    raise RuntimeError(
+                        "QEMU did not reselect the USB mouse before Y movement"
+                    )
+            qmp.hmp(f"mouse_move 0 {step_y}")
             log = wait_for_predicate(
                 serial_log,
                 lambda text: any(

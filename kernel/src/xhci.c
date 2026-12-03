@@ -6056,11 +6056,13 @@ void xhci_poll(void) {
                 const size_t received = (size_t)max_packet - residual;
                 if (kind == XHCI_HID_KEYBOARD) {
                     if (generic_report_protocol) {
-                        uint8_t boot_report[8];
-                        if (usb_hid_generic_decode_keyboard_multi(
-                                generic_layout, report, received, boot_report))
-                            input_usb_keyboard_report_state(
-                                keyboard_state, boot_report);
+                        uint8_t modifiers = 0U;
+                        uint8_t usage_bitmap[32];
+                        if (usb_hid_generic_decode_keyboard_full_multi(
+                                generic_layout, report, received,
+                                &modifiers, usage_bitmap))
+                            input_usb_keyboard_bitmap_report_state(
+                                keyboard_state, modifiers, usage_bitmap);
                     } else if (received >= 8U) {
                         input_usb_keyboard_report_state(keyboard_state, report);
                     }

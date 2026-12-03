@@ -16,14 +16,22 @@ struct nexus_bluetooth_usb_interface {
     uint8_t interrupt_in;
     uint16_t interrupt_in_max_packet;
     uint8_t interrupt_interval;
+    uint8_t interrupt_in_max_burst_size;
+    uint16_t interrupt_in_bytes_per_interval;
     uint8_t bulk_in;
     uint16_t bulk_in_max_packet;
+    uint8_t bulk_in_max_burst_size;
     uint8_t bulk_out;
     uint16_t bulk_out_max_packet;
+    uint8_t bulk_out_max_burst_size;
+    bool superspeed;
 };
 
 bool nexus_bluetooth_usb_find_interface(
     const uint8_t *configuration, size_t length,
+    struct nexus_bluetooth_usb_interface *interface);
+bool nexus_bluetooth_usb_find_interface_for_speed(
+    const uint8_t *configuration, size_t length, bool superspeed,
     struct nexus_bluetooth_usb_interface *interface);
 
 /* USB HCI interrupt events and bulk ACL packets omit the H4 packet-type byte.

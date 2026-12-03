@@ -3571,18 +3571,22 @@ static bool xhci_initialize_bluetooth(
 
     if (!xhci_configure_endpoint(xhci, device, interface->interrupt_in,
             NEXUS_XHCI_ENDPOINT_INTERRUPT, interface->interrupt_interval,
-            interface->interrupt_in_max_packet, speed, 0U, 0U,
+            interface->interrupt_in_max_packet, speed,
+            interface->interrupt_in_max_burst_size,
+            interface->interrupt_in_bytes_per_interval,
             &candidate.event_ring)) goto failed;
     candidate.event_endpoint_id = device->endpoint_id;
 
     if (!xhci_configure_endpoint(xhci, device, interface->bulk_in,
             NEXUS_XHCI_ENDPOINT_BULK, 0U, interface->bulk_in_max_packet,
-            speed, 0U, 0U, &candidate.bulk_in_ring)) goto failed;
+            speed, interface->bulk_in_max_burst_size, 0U,
+            &candidate.bulk_in_ring)) goto failed;
     candidate.bulk_in_endpoint_id = device->endpoint_id;
 
     if (!xhci_configure_endpoint(xhci, device, interface->bulk_out,
             NEXUS_XHCI_ENDPOINT_BULK, 0U, interface->bulk_out_max_packet,
-            speed, 0U, 0U, &candidate.bulk_out_ring)) goto failed;
+            speed, interface->bulk_out_max_burst_size, 0U,
+            &candidate.bulk_out_ring)) goto failed;
     candidate.bulk_out_endpoint_id = device->endpoint_id;
 
     candidate.usb_device = *device;
@@ -4329,9 +4333,9 @@ static bool xhci_enumerate_hid_port(struct xhci_controller *xhci,
     }
     struct nexus_bluetooth_usb_interface bluetooth_interface = {0};
     const bool has_bluetooth_interface =
-        nexus_bluetooth_usb_find_interface(
+        nexus_bluetooth_usb_find_interface_for_speed(
             (const uint8_t *)(uintptr_t)config_buffer,
-            total_length, &bluetooth_interface);
+            total_length, speed >= 4U, &bluetooth_interface);
     if (has_bluetooth_interface && input_candidate != NULL)
         *input_candidate = true;
     if (has_usb_hub_interface) {

@@ -12,6 +12,70 @@ static const uint8_t bluetooth_config[] = {
     7,5, 0x02,2,64,0,0
 };
 
+
+static const uint8_t bluetooth_superspeed_config[] = {
+    9U,2U,57U,0U,1U,1U,0U,0x80U,50U,
+    9U,4U,0U,0U,3U,0xE0U,0x01U,0x01U,0U,
+    7U,5U,0x81U,3U,16U,0U,4U,
+    6U,0x30U,1U,0U,32U,0U,
+    7U,5U,0x82U,2U,0x00U,0x04U,0U,
+    6U,0x30U,8U,0U,0U,0U,
+    7U,5U,0x02U,2U,0x00U,0x04U,0U,
+    6U,0x30U,8U,0U,0U,0U
+};
+
+static void test_valid_superspeed_hci_endpoints(void) {
+    struct nexus_bluetooth_usb_interface interface = {0};
+    assert(nexus_bluetooth_usb_find_interface_for_speed(
+        bluetooth_superspeed_config, sizeof(bluetooth_superspeed_config),
+        true, &interface));
+    assert(interface.superspeed);
+    assert(interface.interrupt_in == 0x81U);
+    assert(interface.interrupt_in_max_packet == 16U);
+    assert(interface.interrupt_interval == 4U);
+    assert(interface.interrupt_in_max_burst_size == 1U);
+    assert(interface.interrupt_in_bytes_per_interval == 32U);
+    assert(interface.bulk_in == 0x82U);
+    assert(interface.bulk_in_max_packet == 1024U);
+    assert(interface.bulk_in_max_burst_size == 8U);
+    assert(interface.bulk_out == 0x02U);
+    assert(interface.bulk_out_max_packet == 1024U);
+    assert(interface.bulk_out_max_burst_size == 8U);
+    assert(!nexus_bluetooth_usb_find_interface(
+        bluetooth_superspeed_config, sizeof(bluetooth_superspeed_config),
+        &interface));
+}
+
+static void test_rejects_invalid_superspeed_hci_companions(void) {
+    uint8_t config[sizeof(bluetooth_superspeed_config)];
+    struct nexus_bluetooth_usb_interface interface = {0};
+    memcpy(config, bluetooth_superspeed_config, sizeof(config));
+    config[26U] = 0x31U;
+    assert(!nexus_bluetooth_usb_find_interface_for_speed(
+        config, sizeof(config), true, &interface));
+
+    memcpy(config, bluetooth_superspeed_config, sizeof(config));
+    config[27U] = 16U;
+    assert(!nexus_bluetooth_usb_find_interface_for_speed(
+        config, sizeof(config), true, &interface));
+
+    memcpy(config, bluetooth_superspeed_config, sizeof(config));
+    config[28U] = 1U;
+    assert(!nexus_bluetooth_usb_find_interface_for_speed(
+        config, sizeof(config), true, &interface));
+
+    memcpy(config, bluetooth_superspeed_config, sizeof(config));
+    config[29U] = 33U;
+    config[30U] = 0U;
+    assert(!nexus_bluetooth_usb_find_interface_for_speed(
+        config, sizeof(config), true, &interface));
+
+    memcpy(config, bluetooth_superspeed_config, sizeof(config));
+    config[42U] = 1U;
+    assert(!nexus_bluetooth_usb_find_interface_for_speed(
+        config, sizeof(config), true, &interface));
+}
+
 static void test_valid_default_hci_interface(void) {
     struct nexus_bluetooth_usb_interface interface = {0};
     assert(nexus_bluetooth_usb_find_interface(
@@ -158,6 +222,8 @@ static void test_usb_acl_parse_and_build(void) {
 
 int main(void) {
     test_valid_default_hci_interface();
+    test_valid_superspeed_hci_endpoints();
+    test_rejects_invalid_superspeed_hci_companions();
     test_rejects_invalid_endpoints();
     test_can_skip_non_bluetooth_interfaces();
     test_rejects_malformed_trailing_descriptors();

@@ -148,6 +148,124 @@ bool nexus_bluetooth_usb_find_interface(
 }
 
 
+
+bool nexus_bluetooth_usb_find_interface_for_speed(
+    const uint8_t *configuration, size_t length, bool superspeed,
+    struct nexus_bluetooth_usb_interface *interface) {
+    if (!superspeed)
+        return nexus_bluetooth_usb_find_interface(
+            configuration, length, interface);
+    if (configuration == NULL || interface == NULL || length < 9U ||
+        configuration[0] < 9U || configuration[1] != 2U) return false;
+    const uint16_t total = (uint16_t)(configuration[2] |
+        ((uint16_t)configuration[3] << 8));
+    if (total < 9U || total > length || configuration[0] > total)
+        return false;
+
+    size_t offset = configuration[0];
+    while (offset < total) {
+        if (total - offset < 2U) return false;
+        const uint8_t length_here = configuration[offset];
+        const uint8_t type = configuration[offset + 1U];
+        if (length_here < 2U || length_here > total - offset) return false;
+        if (type != 4U) { offset += length_here; continue; }
+        if (length_here < 9U) return false;
+        const bool bluetooth_class =
+            configuration[offset + 5U] == 0xE0U &&
+            configuration[offset + 6U] == 0x01U &&
+            configuration[offset + 7U] == 0x01U;
+        const bool default_alternate = configuration[offset + 3U] == 0U;
+        const uint8_t endpoint_count = configuration[offset + 4U];
+        if (!bluetooth_class || !default_alternate) {
+            offset += length_here;
+            continue;
+        }
+        if (endpoint_count != 3U) return false;
+
+        struct nexus_bluetooth_usb_interface candidate = {
+            .interface_number = configuration[offset + 2U],
+            .alternate_setting = configuration[offset + 3U],
+            .superspeed = true
+        };
+        size_t cursor = offset + length_here;
+        uint8_t parsed_endpoints = 0U;
+        while (cursor < total && parsed_endpoints < endpoint_count) {
+            if (total - cursor < 2U) return false;
+            const uint8_t endpoint_length = configuration[cursor];
+            const uint8_t endpoint_type = configuration[cursor + 1U];
+            if (endpoint_length < 2U || endpoint_length > total - cursor)
+                return false;
+            if (endpoint_type != 5U) {
+                cursor += endpoint_length;
+                continue;
+            }
+            if (endpoint_length < 7U) return false;
+            const uint8_t address = configuration[cursor + 2U];
+            const uint8_t raw_attributes = configuration[cursor + 3U];
+            const uint8_t attributes = raw_attributes & 0x03U;
+            const uint16_t raw_packet = (uint16_t)(
+                configuration[cursor + 4U] |
+                ((uint16_t)configuration[cursor + 5U] << 8));
+            const uint16_t packet = raw_packet & 0x07FFU;
+            const uint8_t interval = configuration[cursor + 6U];
+            if ((address & 0x70U) != 0U || (address & 0x0FU) == 0U ||
+                (raw_attributes & 0xFCU) != 0U || (raw_packet & 0xF800U) != 0U ||
+                packet == 0U || packet > 1024U) return false;
+
+            const size_t companion = cursor + endpoint_length;
+            if (companion > total || total - companion < 6U ||
+                configuration[companion] != 6U ||
+                configuration[companion + 1U] != 0x30U) return false;
+            const uint8_t max_burst = configuration[companion + 2U];
+            const uint8_t companion_attributes = configuration[companion + 3U];
+            const uint16_t bytes_per_interval = (uint16_t)(
+                configuration[companion + 4U] |
+                ((uint16_t)configuration[companion + 5U] << 8));
+            if (max_burst > 15U) return false;
+
+            if (attributes == 3U && (address & 0x80U) != 0U) {
+                const uint32_t max_interval =
+                    (uint32_t)packet * ((uint32_t)max_burst + 1U);
+                if (candidate.interrupt_in != 0U ||
+                    interval == 0U || interval > 16U ||
+                    companion_attributes != 0U ||
+                    bytes_per_interval < packet ||
+                    bytes_per_interval > max_interval) return false;
+                candidate.interrupt_in = address;
+                candidate.interrupt_in_max_packet = packet;
+                candidate.interrupt_interval = interval;
+                candidate.interrupt_in_max_burst_size = max_burst;
+                candidate.interrupt_in_bytes_per_interval = bytes_per_interval;
+            } else if (attributes == 2U && (address & 0x80U) != 0U) {
+                if (candidate.bulk_in != 0U || interval != 0U ||
+                    (companion_attributes & 0xE0U) != 0U ||
+                    (companion_attributes & 0x1FU) > 16U ||
+                    bytes_per_interval != 0U) return false;
+                candidate.bulk_in = address;
+                candidate.bulk_in_max_packet = packet;
+                candidate.bulk_in_max_burst_size = max_burst;
+            } else if (attributes == 2U && (address & 0x80U) == 0U) {
+                if (candidate.bulk_out != 0U || interval != 0U ||
+                    (companion_attributes & 0xE0U) != 0U ||
+                    (companion_attributes & 0x1FU) > 16U ||
+                    bytes_per_interval != 0U) return false;
+                candidate.bulk_out = address;
+                candidate.bulk_out_max_packet = packet;
+                candidate.bulk_out_max_burst_size = max_burst;
+            } else {
+                return false;
+            }
+            ++parsed_endpoints;
+            cursor = companion + 6U;
+        }
+        if (parsed_endpoints != 3U || candidate.interrupt_in == 0U ||
+            candidate.bulk_in == 0U || candidate.bulk_out == 0U) return false;
+        *interface = candidate;
+        return true;
+    }
+    return false;
+}
+
 bool nexus_bluetooth_usb_parse_hci_event(
     const uint8_t *usb_event, size_t length,
     struct nexus_bt_hci_event_view *event) {

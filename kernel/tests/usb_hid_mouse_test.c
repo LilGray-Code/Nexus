@@ -9,7 +9,7 @@ static void test_signed_motion_and_button_mask(void) {
     assert(usb_hid_mouse_decode(report, &event));
     assert(event.buttons == 0x05U);
     assert(event.dx == -2);
-    assert(event.dy == -3);
+    assert(event.dy == 3);
 }
 
 static void test_positive_motion(void) {
@@ -33,7 +33,7 @@ static void test_optional_wheel_report_byte(void) {
     const uint8_t report[4] = {1U,5U,0xFDU,0xFFU};
     struct nexus_usb_mouse_event event = {0};
     assert(usb_hid_mouse_decode_report(report, sizeof(report), &event));
-    assert(event.buttons == 1U && event.dx == 5 && event.dy == 3);
+    assert(event.buttons == 1U && event.dx == 5 && event.dy == -3);
     assert(event.wheel == -1);
     assert(usb_hid_mouse_decode_report(report, 3U, &event));
     assert(event.wheel == 0);

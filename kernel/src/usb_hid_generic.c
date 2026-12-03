@@ -7,6 +7,11 @@
 #define HID_USAGE_PAGE_KEYBOARD        0x07U
 #define HID_USAGE_PAGE_BUTTON          0x09U
 #define HID_USAGE_PAGE_CONSUMER        0x0CU
+#define HID_USAGE_PAGE_DIGITIZERS       0x0DU
+#define HID_USAGE_TOUCH_PEN             0x02U
+#define HID_USAGE_TOUCH_SCREEN          0x04U
+#define HID_USAGE_TOUCH_PAD             0x05U
+#define HID_USAGE_TIP_SWITCH            0x42U
 #define HID_USAGE_AC_PAN               0x0238U
 #define HID_USAGE_KEYBOARD             0x06U
 #define HID_USAGE_MOUSE                0x02U
@@ -14,7 +19,7 @@
 #define HID_USAGE_Y                    0x31U
 #define HID_USAGE_WHEEL                0x38U
 #define HID_ITEM_LONG                 0xFEU
-#define HID_MAX_REPORT_BITS           512U
+#define HID_MAX_REPORT_BITS           2040U
 #define HID_MAX_LOCAL_USAGES          32U
 #define HID_GLOBAL_STACK_DEPTH        4U
 
@@ -111,7 +116,11 @@ static bool hid_record_input(
         global->usage_page == HID_USAGE_PAGE_KEYBOARD &&
         global->report_size == 1U && (flags & 0x02U) != 0U &&
         global->report_count <= HID_MAX_REPORT_BITS;
-    if (global->report_count > 64U && !keyboard_bitmap_field)
+    const bool extended_mouse_field = in_target_application &&
+        layout->kind == NEXUS_USB_HID_GENERIC_MOUSE &&
+        global->report_count <= HID_MAX_REPORT_BITS;
+    if (global->report_count > 64U && !keyboard_bitmap_field &&
+        !extended_mouse_field)
         return false;
 
     const uint64_t field_bits =
@@ -220,6 +229,22 @@ static bool hid_record_input(
                             layout->button_count = (uint8_t)(button + 1U);
                     }
                 }
+            } else if (global->usage_page == HID_USAGE_PAGE_DIGITIZERS &&
+                       variable && global->report_size == 1U) {
+                /* A single-contact touchscreen/touchpad Tip Switch is exposed
+                 * as the primary pointer button. Multi-contact gesture
+                 * arbitration remains a separate input-service feature. */
+                for (uint32_t i = 0U; i < global->report_count; ++i) {
+                    uint32_t usage = 0U;
+                    if (!hid_local_get_usage(local, i,
+                            global->usage_page, &usage)) continue;
+                    if ((usage >> 16) != HID_USAGE_PAGE_DIGITIZERS ||
+                        (usage & 0xFFFFU) != HID_USAGE_TIP_SWITCH) continue;
+                    layout->button_bit_offset[0] =
+                        (uint16_t)(*input_bit_offset + i);
+                    if (layout->button_count == 0U)
+                        layout->button_count = 1U;
+                }
             } else if (global->usage_page ==
                        HID_USAGE_PAGE_GENERIC_DESKTOP && variable &&
                        global->report_size >= 1U &&
@@ -237,11 +262,13 @@ static bool hid_record_input(
                         layout->x_bit_offset = bit_offset;
                         layout->x_size = (uint8_t)global->report_size;
                         layout->x_logical_minimum = global->logical_minimum;
+                        layout->x_logical_maximum = global->logical_maximum;
                         layout->x_relative = (flags & 0x04U) != 0U;
                     } else if (id == HID_USAGE_Y) {
                         layout->y_bit_offset = bit_offset;
                         layout->y_size = (uint8_t)global->report_size;
                         layout->y_logical_minimum = global->logical_minimum;
+                        layout->y_logical_maximum = global->logical_maximum;
                         layout->y_relative = (flags & 0x04U) != 0U;
                     } else if (id == HID_USAGE_WHEEL) {
                         layout->wheel_bit_offset = bit_offset;
@@ -283,7 +310,7 @@ static bool usb_hid_generic_parse_descriptor_kind(
     struct nexus_usb_hid_generic_layout *layout,
     enum nexus_usb_hid_generic_kind requested_kind) {
     if (descriptor == NULL || layout == NULL ||
-        descriptor_length == 0U || descriptor_length > 512U ||
+        descriptor_length == 0U || descriptor_length > 2048U ||
         requested_kind > NEXUS_USB_HID_GENERIC_MOUSE) return false;
 
     *layout = (struct nexus_usb_hid_generic_layout){0};
@@ -369,10 +396,21 @@ static bool usb_hid_generic_parse_descriptor_kind(
                     const uint32_t usage = local.usages[0];
                     const uint32_t page = usage >> 16;
                     const uint32_t id = usage & 0xFFFFU;
-                    if (page == HID_USAGE_PAGE_GENERIC_DESKTOP &&
-                        (id == HID_USAGE_KEYBOARD || id == HID_USAGE_MOUSE)) {
+                    const bool keyboard_application =
+                        page == HID_USAGE_PAGE_GENERIC_DESKTOP &&
+                        id == HID_USAGE_KEYBOARD;
+                    const bool mouse_application =
+                        page == HID_USAGE_PAGE_GENERIC_DESKTOP &&
+                        id == HID_USAGE_MOUSE;
+                    const bool absolute_pointer_application =
+                        page == HID_USAGE_PAGE_DIGITIZERS &&
+                        (id == HID_USAGE_TOUCH_PEN ||
+                         id == HID_USAGE_TOUCH_SCREEN ||
+                         id == HID_USAGE_TOUCH_PAD);
+                    if (keyboard_application || mouse_application ||
+                        absolute_pointer_application) {
                         const enum nexus_usb_hid_generic_kind found_kind =
-                            id == HID_USAGE_KEYBOARD
+                            keyboard_application
                                 ? NEXUS_USB_HID_GENERIC_KEYBOARD
                                 : NEXUS_USB_HID_GENERIC_MOUSE;
                         if (requested_kind == NEXUS_USB_HID_GENERIC_NONE ||
@@ -572,6 +610,27 @@ static int16_t hid_clamp_wheel(int32_t value) {
     return (int16_t)value;
 }
 
+static uint16_t hid_normalize_absolute(int32_t value,
+                                      int32_t logical_minimum,
+                                      int32_t logical_maximum,
+                                      uint8_t bit_width) {
+    int64_t minimum = logical_minimum;
+    int64_t maximum = logical_maximum;
+    if (maximum <= minimum) {
+        /* Some vendor descriptors omit a useful logical range. Use the
+         * unsigned bit-width range as a bounded fallback, never as a delta. */
+        minimum = 0;
+        maximum = bit_width >= 16U
+            ? 65535 : ((int64_t)1U << bit_width) - 1;
+    }
+    int64_t sample = value;
+    if (sample < minimum) sample = minimum;
+    if (sample > maximum) sample = maximum;
+    const uint64_t span = (uint64_t)(maximum - minimum);
+    const uint64_t offset = (uint64_t)(sample - minimum);
+    return (uint16_t)((offset * 65535U + span / 2U) / span);
+}
+
 bool usb_hid_generic_decode_mouse(
     const struct nexus_usb_hid_generic_layout *layout,
     const uint8_t *report, size_t report_length,
@@ -593,14 +652,30 @@ bool usb_hid_generic_decode_mouse(
     uint32_t raw = 0U;
     if (!hid_read_bits(payload, layout->input_bytes,
             layout->x_bit_offset, layout->x_size, &raw)) return false;
-    event->dx = hid_clamp_motion(hid_signed_value(raw, layout->x_size,
-                                          layout->x_logical_minimum));
+    const int32_t x_value = hid_signed_value(
+        raw, layout->x_size, layout->x_logical_minimum);
+    if (layout->x_relative) {
+        event->dx = hid_clamp_motion(x_value);
+    } else {
+        event->absolute_x = hid_normalize_absolute(
+            x_value, layout->x_logical_minimum,
+            layout->x_logical_maximum, layout->x_size);
+        event->absolute_x_valid = true;
+    }
 
     if (!hid_read_bits(payload, layout->input_bytes,
             layout->y_bit_offset, layout->y_size, &raw)) return false;
     /* HID Generic Desktop Y is positive from far to near (screen-down). */
-    event->dy = hid_clamp_motion(hid_signed_value(
-        raw, layout->y_size, layout->y_logical_minimum));
+    const int32_t y_value = hid_signed_value(
+        raw, layout->y_size, layout->y_logical_minimum);
+    if (layout->y_relative) {
+        event->dy = hid_clamp_motion(y_value);
+    } else {
+        event->absolute_y = hid_normalize_absolute(
+            y_value, layout->y_logical_minimum,
+            layout->y_logical_maximum, layout->y_size);
+        event->absolute_y_valid = true;
+    }
 
     if (layout->wheel_size != 0U &&
         hid_read_bits(payload, layout->input_bytes,
@@ -622,7 +697,7 @@ bool usb_hid_generic_decode_mouse(
 }
 
 
-#define HID_MULTI_MAX_DESCRIPTOR 512U
+#define HID_MULTI_MAX_DESCRIPTOR 2048U
 
 static bool hid_multi_add_id(uint8_t ids[NEXUS_USB_HID_GENERIC_MAX_REPORTS],
                              uint8_t *count, uint8_t id) {

@@ -254,26 +254,49 @@ def move_cursor_to(qmp: QMP, serial_log: Path, target_x: int,
         if abs(dx) <= 7 and abs(dy) <= 7:
             return current
 
-        # Keep each relative USB HID report in the signed 8-bit boot range.
-        step_x = max(-48, min(48, dx))
-        step_y = max(-48, min(48, dy))
-        previous_count = len(positions)
-        # Use the QMP relative-axis API directly. HMP mouse_move can be
-        # routed through a different active pointer in some QEMU configurations
-        # after button/context-menu input; explicit rel events stay on the
-        # selected USB mouse and keep this assertion tied to HID motion.
-        qmp.input([
-            {"type": "rel", "data": {"axis": "x", "value": step_x}},
-            {"type": "rel", "data": {"axis": "y", "value": step_y}},
-        ])
-        log = wait_for_predicate(
-            serial_log,
-            lambda text: len(cursor_positions(text)) > previous_count,
-            description,
-            timeout=4,
-        )
-        positions = cursor_positions(log)
-        current = positions[-1]
+        # Send X and Y as separate HID-sized relative events. This avoids
+        # racing an early cursor repaint from the first axis against the
+        # second axis report, and lets each step be measured independently.
+        if abs(dx) > 7:
+            step_x = max(-48, min(48, dx))
+            previous_count = len(positions)
+            qmp.input([{
+                "type": "rel",
+                "data": {"axis": "x", "value": step_x},
+            }])
+            log = wait_for_predicate(
+                serial_log,
+                lambda text: any(
+                    (x - current[0]) * (target_x - current[0]) > 0
+                    for x, _y, _width, _height
+                    in cursor_positions(text)[previous_count:]
+                ),
+                description + " (X axis)",
+                timeout=4,
+            )
+            positions = cursor_positions(log)
+            current = positions[-1]
+
+        dy = target_y - current[1]
+        if abs(dy) > 7:
+            step_y = max(-48, min(48, dy))
+            previous_count = len(positions)
+            qmp.input([{
+                "type": "rel",
+                "data": {"axis": "y", "value": step_y},
+            }])
+            log = wait_for_predicate(
+                serial_log,
+                lambda text: any(
+                    (y - current[1]) * (target_y - current[1]) > 0
+                    for _x, y, _width, _height
+                    in cursor_positions(text)[previous_count:]
+                ),
+                description + " (Y axis)",
+                timeout=4,
+            )
+            positions = cursor_positions(log)
+            current = positions[-1]
 
     raise RuntimeError(
         f"cursor did not reach requested UI target ({target_x},{target_y}); "

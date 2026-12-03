@@ -6,6 +6,7 @@
 #define MEMORY_MAX_REGIONS 256U
 #define MEMORY_FIRST_ALLOCATABLE 0x100000ULL
 #define MEMORY_MAX_FREED_PAGES 8192U
+#define MEMORY_MAX_RESERVED_PAGES 8192U
 
 struct memory_region {
     uint64_t start;
@@ -21,6 +22,9 @@ static uint64_t total_bytes;
 static uint64_t free_bytes;
 static uint64_t freed_pages[MEMORY_MAX_FREED_PAGES];
 static size_t freed_page_count;
+/* Frames retained by the active boot page tables are never allocatable. */
+static uint64_t reserved_pages[MEMORY_MAX_RESERVED_PAGES];
+static size_t reserved_page_count;
 static bool initialized;
 static uint64_t allocation_requests;
 static uint64_t allocation_failures;
@@ -75,6 +79,54 @@ static void memory_lock_release(bool restore_interrupts) {
 
 static bool memory_allocator_validate_unlocked(void);
 
+
+static bool memory_page_is_reserved_unlocked(uint64_t physical_address) {
+    for (size_t i = 0U; i < reserved_page_count; ++i)
+        if (reserved_pages[i] == physical_address) return true;
+    return false;
+}
+
+static bool memory_find_reserved_in_range_unlocked(
+    uint64_t start, uint64_t end, uint64_t *reserved_page) {
+    if (reserved_page == NULL || start >= end) return false;
+    bool found = false;
+    uint64_t nearest = UINT64_MAX;
+    for (size_t i = 0U; i < reserved_page_count; ++i) {
+        const uint64_t candidate = reserved_pages[i];
+        if (candidate >= start && candidate < end && candidate < nearest) {
+            nearest = candidate;
+            found = true;
+        }
+    }
+    if (found) *reserved_page = nearest;
+    return found;
+}
+
+static bool memory_reserve_page_unlocked(uint64_t physical_address) {
+    if ((physical_address & (NEXUS_PAGE_SIZE - 1U)) != 0U) return false;
+    if (memory_page_is_reserved_unlocked(physical_address)) return true;
+
+    for (size_t i = 0U; i < usable_region_count; ++i) {
+        const struct memory_region *region = &usable_regions[i];
+        if (physical_address < region->start ||
+            physical_address >= region->end) continue;
+
+        /* Pinning is only safe before the allocator has passed this frame. */
+        if (physical_address < region->next ||
+            reserved_page_count >= MEMORY_MAX_RESERVED_PAGES ||
+            free_bytes < NEXUS_PAGE_SIZE) return false;
+        for (size_t j = 0U; j < freed_page_count; ++j)
+            if (freed_pages[j] == physical_address) return false;
+
+        reserved_pages[reserved_page_count++] = physical_address;
+        free_bytes -= NEXUS_PAGE_SIZE;
+        return true;
+    }
+
+    /* Frames outside the allocator's usable regions need no reservation. */
+    return true;
+}
+
 static void saturating_add_u64(uint64_t *value, uint64_t amount) {
     if (UINT64_MAX - *value < amount) *value = UINT64_MAX;
     else *value += amount;
@@ -116,6 +168,7 @@ static bool memory_init_unlocked(const struct limine_memmap_response *map,
     total_bytes = 0;
     free_bytes = 0;
     freed_page_count = 0;
+    reserved_page_count = 0U;
     allocation_requests = 0U;
     allocation_failures = 0U;
     pages_allocated_total = 0U;
@@ -225,15 +278,15 @@ static bool memory_alloc_page_unlocked(uint64_t *physical_address) {
 
     while (current_region < usable_region_count) {
         struct memory_region *region = &usable_regions[current_region];
-        if (region->next <= region->end &&
-            region->end - region->next >= NEXUS_PAGE_SIZE) {
-            *physical_address = region->next;
+        while (region->next <= region->end &&
+               region->end - region->next >= NEXUS_PAGE_SIZE) {
+            const uint64_t candidate = region->next;
             region->next += NEXUS_PAGE_SIZE;
-            if (free_bytes >= NEXUS_PAGE_SIZE) {
-                free_bytes -= NEXUS_PAGE_SIZE;
-            } else {
-                free_bytes = 0U;
-            }
+            if (memory_page_is_reserved_unlocked(candidate)) continue;
+
+            *physical_address = candidate;
+            if (free_bytes >= NEXUS_PAGE_SIZE) free_bytes -= NEXUS_PAGE_SIZE;
+            else free_bytes = 0U;
             note_allocated_pages(1U);
             return true;
         }
@@ -284,12 +337,18 @@ static bool memory_alloc_dma_page_unlocked(uint64_t max_address_exclusive,
             continue;
         }
 
-        *physical_address = region->next;
-        region->next += NEXUS_PAGE_SIZE;
-        if (free_bytes >= NEXUS_PAGE_SIZE) free_bytes -= NEXUS_PAGE_SIZE;
-        else free_bytes = 0U;
-        note_allocated_pages(1U);
-        return true;
+        while (region->next <= limit &&
+               limit - region->next >= NEXUS_PAGE_SIZE) {
+            const uint64_t candidate = region->next;
+            region->next += NEXUS_PAGE_SIZE;
+            if (memory_page_is_reserved_unlocked(candidate)) continue;
+
+            *physical_address = candidate;
+            if (free_bytes >= NEXUS_PAGE_SIZE) free_bytes -= NEXUS_PAGE_SIZE;
+            else free_bytes = 0U;
+            note_allocated_pages(1U);
+            return true;
+        }
     }
 
     note_allocation_failure();
@@ -306,6 +365,7 @@ static bool memory_free_page_unlocked(uint64_t physical_address) {
     note_free_request();
     if (!initialized ||
         (physical_address & (NEXUS_PAGE_SIZE - 1U)) != 0U ||
+        memory_page_is_reserved_unlocked(physical_address) ||
         freed_page_count >= MEMORY_MAX_FREED_PAGES) {
         note_free_failure();
         return false;
@@ -365,15 +425,30 @@ static bool memory_alloc_contiguous_pages_unlocked(uint64_t page_count,
         struct memory_region *region = &usable_regions[i];
         uint64_t limit = region->end;
         if (limit > limit_address) limit = limit_address;
-        if (region->next > limit || limit - region->next < bytes) continue;
 
-        const uint64_t start = region->next;
-        region->next += bytes;
-        *physical_address = start;
-        if (free_bytes >= bytes) free_bytes -= bytes;
-        else free_bytes = 0U;
-        note_allocated_pages(page_count);
-        return true;
+        while (region->next <= limit &&
+               limit - region->next >= bytes) {
+            const uint64_t start = region->next;
+            const uint64_t end = start + bytes;
+            uint64_t reserved_page = 0U;
+            if (memory_find_reserved_in_range_unlocked(
+                    start, end, &reserved_page)) {
+                /* Consume ordinary pages before the reserved frame. Its
+                 * own bytes were removed from free_bytes when it was pinned. */
+                const uint64_t skipped = reserved_page - start;
+                region->next = reserved_page + NEXUS_PAGE_SIZE;
+                if (free_bytes >= skipped) free_bytes -= skipped;
+                else free_bytes = 0U;
+                continue;
+            }
+
+            region->next = end;
+            *physical_address = start;
+            if (free_bytes >= bytes) free_bytes -= bytes;
+            else free_bytes = 0U;
+            note_allocated_pages(page_count);
+            return true;
+        }
     }
     note_allocation_failure();
     return false;
@@ -409,7 +484,9 @@ static bool memory_free_contiguous_pages_unlocked(uint64_t physical_address,
             break;
         }
     }
-    if (!contained) {
+    uint64_t reserved_contiguous_page = 0U;
+    if (!contained || memory_find_reserved_in_range_unlocked(
+            physical_address, end, &reserved_contiguous_page)) {
         note_free_failure();
         return false;
     }
@@ -435,7 +512,8 @@ static bool memory_free_contiguous_pages_unlocked(uint64_t physical_address,
 
 static bool memory_page_is_allocated_unlocked(uint64_t physical_address) {
     if (!initialized ||
-        (physical_address & (NEXUS_PAGE_SIZE - 1U)) != 0U) return false;
+        (physical_address & (NEXUS_PAGE_SIZE - 1U)) != 0U ||
+        memory_page_is_reserved_unlocked(physical_address)) return false;
 
     bool within_allocated_region = false;
     for (size_t i = 0U; i < usable_region_count; ++i) {
@@ -448,7 +526,8 @@ static bool memory_page_is_allocated_unlocked(uint64_t physical_address) {
             break;
         }
     }
-    if (!within_allocated_region) return false;
+    if (!within_allocated_region ||
+        memory_page_is_reserved_unlocked(physical_address)) return false;
 
     for (size_t i = 0U; i < freed_page_count; ++i) {
         if (freed_pages[i] == physical_address) return false;
@@ -459,7 +538,8 @@ static bool memory_page_is_allocated_unlocked(uint64_t physical_address) {
 static bool memory_allocator_validate_unlocked(void) {
     if (!initialized || usable_region_count == 0U ||
         usable_region_count > MEMORY_MAX_REGIONS ||
-        freed_page_count > MEMORY_MAX_FREED_PAGES) return false;
+        freed_page_count > MEMORY_MAX_FREED_PAGES ||
+        reserved_page_count > MEMORY_MAX_RESERVED_PAGES) return false;
 
     uint64_t calculated_total = 0U;
     uint64_t calculated_free = 0U;
@@ -480,10 +560,37 @@ static bool memory_allocator_validate_unlocked(void) {
             calculated_total = UINT64_MAX;
         else
             calculated_total += span;
-        if (UINT64_MAX - calculated_free < remaining)
+        uint64_t reserved_in_remainder = 0U;
+        for (size_t r = 0U; r < reserved_page_count; ++r) {
+            if (reserved_pages[r] >= region->next &&
+                reserved_pages[r] < region->end)
+                reserved_in_remainder += NEXUS_PAGE_SIZE;
+        }
+        if (reserved_in_remainder > remaining) return false;
+        const uint64_t unreserved_remaining = remaining - reserved_in_remainder;
+        if (UINT64_MAX - calculated_free < unreserved_remaining)
             calculated_free = UINT64_MAX;
         else
-            calculated_free += remaining;
+            calculated_free += unreserved_remaining;
+    }
+
+    for (size_t i = 0U; i < reserved_page_count; ++i) {
+        const uint64_t page = reserved_pages[i];
+        bool belongs_to_region = false;
+        if ((page & (NEXUS_PAGE_SIZE - 1U)) != 0U) return false;
+        for (size_t region_index = 0U;
+             region_index < usable_region_count; ++region_index) {
+            const struct memory_region *region = &usable_regions[region_index];
+            if (page >= region->start && page < region->end) {
+                belongs_to_region = true;
+                break;
+            }
+        }
+        if (!belongs_to_region) return false;
+        for (size_t previous = 0U; previous < i; ++previous)
+            if (reserved_pages[previous] == page) return false;
+        for (size_t f = 0U; f < freed_page_count; ++f)
+            if (freed_pages[f] == page) return false;
     }
 
     for (size_t i = 0U; i < freed_page_count; ++i) {
@@ -614,14 +721,31 @@ static bool memory_get_allocator_stats_unlocked(struct memory_allocator_stats *s
 
     for (size_t i = 0U; i < usable_region_count; ++i) {
         const struct memory_region *region = &usable_regions[i];
-        const uint64_t extent = region->end - region->next;
-        if (extent > largest_extent) largest_extent = extent;
         memory_stats_add_range(region->start, region->end,
             &stats->dma_total_bytes, &stats->dma32_total_bytes,
             &stats->normal_total_bytes);
-        memory_stats_add_range(region->next, region->end,
-            &stats->dma_free_bytes, &stats->dma32_free_bytes,
-            &stats->normal_free_bytes);
+
+        uint64_t cursor = region->next;
+        while (cursor < region->end) {
+            uint64_t reserved_page = 0U;
+            if (!memory_find_reserved_in_range_unlocked(
+                    cursor, region->end, &reserved_page)) {
+                const uint64_t extent = region->end - cursor;
+                if (extent > largest_extent) largest_extent = extent;
+                memory_stats_add_range(cursor, region->end,
+                    &stats->dma_free_bytes, &stats->dma32_free_bytes,
+                    &stats->normal_free_bytes);
+                break;
+            }
+            if (reserved_page > cursor) {
+                const uint64_t extent = reserved_page - cursor;
+                if (extent > largest_extent) largest_extent = extent;
+                memory_stats_add_range(cursor, reserved_page,
+                    &stats->dma_free_bytes, &stats->dma32_free_bytes,
+                    &stats->normal_free_bytes);
+            }
+            cursor = reserved_page + NEXUS_PAGE_SIZE;
+        }
     }
     for (size_t i = 0U; i < freed_page_count; ++i) {
         const uint64_t page = freed_pages[i];
@@ -657,6 +781,13 @@ bool memory_init(const struct limine_memmap_response *map,
                  const struct limine_hhdm_response *hhdm) {
     const bool restore = memory_lock_acquire();
     const bool result = memory_init_unlocked(map, hhdm);
+    memory_lock_release(restore);
+    return result;
+}
+
+bool memory_reserve_page(uint64_t physical_address) {
+    const bool restore = memory_lock_acquire();
+    const bool result = memory_reserve_page_unlocked(physical_address);
     memory_lock_release(restore);
     return result;
 }

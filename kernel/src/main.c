@@ -481,6 +481,12 @@ void kmain(void) {
         halt_forever();
     }
 
+    if (!paging_reserve_boot_page_tables()) {
+        serial_write("ERROR: active boot page-table frames could not be reserved\\r\\n");
+        halt_forever();
+    }
+    serial_write("NEXUS BOOT PAGE TABLES PINNED\\r\\n");
+
     if (paging_enable_nx()) {
         serial_write("NEXUS NX PAGE PROTECTION READY\r\n");
     } else {

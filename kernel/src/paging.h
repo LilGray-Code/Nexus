@@ -15,6 +15,8 @@ bool paging_map_mmio_page(uint64_t physical_address,
 bool paging_map_mmio_page_temporary(
     uint64_t physical_address, volatile uint32_t **virtual_address);
 bool paging_enable_nx(void);
+/* Reserve every page-table frame reachable from the active CR3. */
+bool paging_reserve_boot_page_tables(void);
 bool paging_nx_enabled(void);
 bool paging_create_user_address_space(uint64_t *root_physical);
 bool paging_destroy_user_address_space(uint64_t root_physical);

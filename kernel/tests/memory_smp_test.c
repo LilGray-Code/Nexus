@@ -33,6 +33,8 @@ static struct limine_hhdm_response hhdm = {
 
 static uint64_t allocated_pages[TEST_PAGE_COUNT];
 static uint64_t exhaustion_pages[TEST_MAX_TRACKED_PAGES];
+static const uint64_t reserved_test_page =
+    TEST_MEMORY_BASE + 10U * NEXUS_PAGE_SIZE;
 
 struct worker_context {
     size_t first_page;
@@ -164,6 +166,12 @@ int main(void) {
         return EXIT_FAILURE;
     }
 
+    if (!memory_reserve_page(reserved_test_page) ||
+        memory_page_is_allocated(reserved_test_page)) {
+        fputs("allocator failed to reserve a boot page-table frame\\n", stderr);
+        return EXIT_FAILURE;
+    }
+
     for (size_t round = 0U; round < 2U; ++round) {
         if (!run_parallel_round(false) || !check_unique_live_pages()) {
             fputs("parallel allocation produced a failure or duplicate page\n",
@@ -182,7 +190,9 @@ int main(void) {
         stats.allocation_failures != 0U ||
         stats.free_failures != 0U ||
         stats.total_bytes != TEST_MEMORY_SIZE ||
-        stats.free_bytes != TEST_MEMORY_SIZE) {
+        stats.free_bytes != TEST_MEMORY_SIZE - NEXUS_PAGE_SIZE ||
+        stats.used_bytes != NEXUS_PAGE_SIZE ||
+        memory_page_is_allocated(reserved_test_page)) {
         fputs("allocator accounting did not recover after concurrent stress\n",
               stderr);
         return EXIT_FAILURE;
@@ -194,6 +204,6 @@ int main(void) {
         return EXIT_FAILURE;
     }
 
-    puts("PASS: SMP allocator stress plus out-of-memory exhaustion and recovery");
+    puts("PASS: SMP allocator stress, reserved page-table frame, and exhaustion recovery");
     return EXIT_SUCCESS;
 }

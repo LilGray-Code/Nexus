@@ -6,6 +6,9 @@ on:
       - nexus-original-kernel-roadmap
     paths:
       - "kernel/src/driver_manager.*"
+      - "kernel/src/memory.*"
+      - "kernel/src/paging.*"
+      - "kernel/tests/memory_smp_test.c"
       - "kernel/src/storage.c"
       - "kernel/src/ac97.*"
       - "kernel/src/xhci.*"
@@ -39,6 +42,13 @@ jobs:
     steps:
       - name: Check out Nexus
         uses: actions/checkout@v4
+      - name: Test physical allocator reservation and SMP exhaustion recovery
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -pthread \\
+            -DNEXUS_MEMORY_HOST_TEST -Ikernel/src -Ikernel/include \\
+            kernel/src/memory.c kernel/tests/memory_smp_test.c \\
+            -o /tmp/nexus-memory-smp-test
+          /tmp/nexus-memory-smp-test
       - name: Test modular driver registry
         run: |
           cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \

@@ -23,6 +23,58 @@
 
 static bool nx_enabled;
 
+
+#define BOOT_PAGE_TABLE_MAX_FRAMES 8192U
+static uint64_t boot_page_table_frames[BOOT_PAGE_TABLE_MAX_FRAMES];
+static size_t boot_page_table_frame_count;
+
+static bool paging_reserve_table_tree(uint64_t table_physical,
+                                      unsigned int level) {
+    if (level == 0U || (table_physical & 0xFFFULL) != 0U)
+        return false;
+    for (size_t i = 0U; i < boot_page_table_frame_count; ++i)
+        if (boot_page_table_frames[i] == table_physical) return true;
+    if (boot_page_table_frame_count >= BOOT_PAGE_TABLE_MAX_FRAMES)
+        return false;
+
+    if (!memory_reserve_page(table_physical)) return false;
+    boot_page_table_frames[boot_page_table_frame_count++] = table_physical;
+
+    volatile uint64_t *table = (volatile uint64_t *)
+        memory_phys_to_virt(table_physical);
+    if (table == NULL) return false;
+
+    for (size_t i = 0U; i < 512U; ++i) {
+        const uint64_t entry = table[i];
+        if ((entry & PAGE_PRESENT) == 0U || level == 1U) continue;
+        if ((entry & PAGE_LARGE) != 0U) {
+            if (level == 2U || level == 3U) continue;
+            return false;
+        }
+        const uint64_t child = entry & PAGE_ADDRESS_MASK;
+        if (child == 0U ||
+            !paging_reserve_table_tree(child, level - 1U)) return false;
+    }
+    return true;
+}
+
+bool paging_reserve_boot_page_tables(void) {
+    boot_page_table_frame_count = 0U;
+    uint64_t cr3 = 0U, cr4 = 0U;
+    __asm__ volatile ("mov %%cr3, %0" : "=r"(cr3));
+    __asm__ volatile ("mov %%cr4, %0" : "=r"(cr4));
+    const unsigned int levels = (cr4 & CR4_LA57) != 0U ? 5U : 4U;
+    const uint64_t root = cr3 & PAGE_ADDRESS_MASK;
+    if (!paging_reserve_table_tree(root, levels)) {
+        serial_write("PAGING: failed to pin active boot page-table frames\\r\\n");
+        return false;
+    }
+    serial_write("PAGING: active boot page-table frames pinned count=");
+    serial_write_hex(boot_page_table_frame_count);
+    serial_write("\\r\\n");
+    return true;
+}
+
 static bool allocate_table(uint64_t *physical,
                            volatile uint64_t **virtual_table) {
     if (physical == NULL || virtual_table == NULL) return false;

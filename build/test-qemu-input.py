@@ -273,7 +273,7 @@ def exercise_context_menu(qmp: QMP, serial_log: Path, mode: str) -> None:
     print(f"{expected_kind} right-click menu, keyboard navigation and Escape passed")
 
 
-def exercise_usb_inputs(qmp: QMP, serial_log: Path, topology: str) -> None:
+def exercise_usb_inputs(qmp: QMP, serial_log: Path, topology: str, mode: str) -> None:
     mice = qmp.command("query-mice")
     if not isinstance(mice, list):
         raise RuntimeError(f"QEMU query-mice returned unexpected data: {mice!r}")
@@ -371,7 +371,7 @@ def exercise_usb_inputs(qmp: QMP, serial_log: Path, topology: str) -> None:
         ),
         "USB mouse motion and left-button events in the desktop event dispatcher",
     )
-    exercise_context_menu(qmp, serial_log, args.mode)
+    exercise_context_menu(qmp, serial_log, mode)
 
     # QMP models a wheel notch as a wheel-up button press and release.
     qmp.input([
@@ -444,7 +444,7 @@ def exercise_usb_inputs(qmp: QMP, serial_log: Path, topology: str) -> None:
     print("USB keyboard and mouse hot-unplug/replug recovered")
 
 
-def exercise_ps2_inputs(qmp: QMP, serial_log: Path) -> None:
+def exercise_ps2_inputs(qmp: QMP, serial_log: Path, mode: str) -> None:
     """Exercise the i8042 keyboard and auxiliary PS/2 mouse end to end."""
     mice = qmp.command("query-mice")
     if not isinstance(mice, list):
@@ -662,9 +662,9 @@ def main() -> None:
                     timeout=args.timeout,
                 )
             if args.topology == "ps2":
-                exercise_ps2_inputs(qmp, serial_log)
+                exercise_ps2_inputs(qmp, serial_log, args.mode)
             else:
-                exercise_usb_inputs(qmp, serial_log, args.topology)
+                exercise_usb_inputs(qmp, serial_log, args.topology, args.mode)
             final_log = serial_log.read_text(encoding="utf-8", errors="replace")
             print(f"NEXUS {args.mode.upper()} INPUT INTEGRATION TEST PASSED (topology={args.topology})")
             print(final_log[-2500:])

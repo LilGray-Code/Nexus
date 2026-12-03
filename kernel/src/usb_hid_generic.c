@@ -104,8 +104,15 @@ static bool hid_record_input(
     bool in_target_application) {
     if (layout == NULL || global == NULL || local == NULL ||
         input_bit_offset == NULL || global->report_size == 0U ||
-        global->report_size > 32U || global->report_count == 0U ||
-        global->report_count > 64U) return false;
+        global->report_size > 32U || global->report_count == 0U)
+        return false;
+    const bool keyboard_bitmap_field = in_target_application &&
+        layout->kind == NEXUS_USB_HID_GENERIC_KEYBOARD &&
+        global->usage_page == HID_USAGE_PAGE_KEYBOARD &&
+        global->report_size == 1U && (flags & 0x02U) != 0U &&
+        global->report_count <= HID_MAX_REPORT_BITS;
+    if (global->report_count > 64U && !keyboard_bitmap_field)
+        return false;
 
     const uint64_t field_bits =
         (uint64_t)global->report_size * global->report_count;
@@ -129,6 +136,49 @@ static bool hid_record_input(
                         layout->modifier_bit_offset[modifier] =
                             (uint16_t)(*input_bit_offset + i);
                         layout->modifier_mask |= (uint8_t)(1U << modifier);
+                    }
+                }
+                if (layout->key_bitmap_count == 0U &&
+                    global->report_count <= 256U) {
+                    uint32_t minimum = 0U;
+                    bool contiguous = true;
+                    if (local->has_usage_range) {
+                        minimum = local->usage_minimum;
+                        if ((minimum >> 16) != HID_USAGE_PAGE_KEYBOARD ||
+                            (local->usage_maximum >> 16) !=
+                                HID_USAGE_PAGE_KEYBOARD ||
+                            local->usage_maximum < minimum ||
+                            local->usage_maximum - minimum + 1U <
+                                global->report_count)
+                            contiguous = false;
+                    } else if (local->usage_count >= global->report_count) {
+                        minimum = local->usages[0];
+                        for (uint32_t i = 0U; i < global->report_count; ++i) {
+                            if ((local->usages[i] >> 16) !=
+                                    HID_USAGE_PAGE_KEYBOARD ||
+                                local->usages[i] != minimum + i) {
+                                contiguous = false;
+                                break;
+                            }
+                        }
+                    } else {
+                        contiguous = false;
+                    }
+                    if (contiguous &&
+                        (minimum >> 16) == HID_USAGE_PAGE_KEYBOARD) {
+                        const uint32_t first = minimum & 0xFFFFU;
+                        const uint32_t last =
+                            first + global->report_count - 1U;
+                        const bool modifier_only =
+                            first >= 0xE0U && last <= 0xE7U;
+                        if (last <= 0xFFU && !modifier_only) {
+                            layout->key_bitmap_bit_offset =
+                                (uint16_t)*input_bit_offset;
+                            layout->key_bitmap_count =
+                                (uint16_t)global->report_count;
+                            layout->key_bitmap_usage_minimum =
+                                (uint8_t)first;
+                        }
                     }
                 }
             } else if (!variable && global->report_size == 8U &&
@@ -367,9 +417,9 @@ static bool usb_hid_generic_parse_descriptor_kind(
 
     if (collection_depth != 0U || global_depth != 0U) return false;
     if (layout->kind == NEXUS_USB_HID_GENERIC_KEYBOARD) {
-        if (layout->key_array_count == 0U ||
-            (layout->modifier_mask == 0U &&
-             layout->key_array_count == 0U)) return false;
+        if (layout->key_array_count == 0U &&
+            layout->key_bitmap_count == 0U &&
+            layout->modifier_mask == 0U) return false;
     } else if (layout->kind == NEXUS_USB_HID_GENERIC_MOUSE) {
         if (layout->x_size == 0U || layout->y_size == 0U ||
             layout->button_count == 0U ||
@@ -431,16 +481,17 @@ static bool hid_read_bits(const uint8_t *bytes, size_t length,
     return true;
 }
 
-bool usb_hid_generic_decode_keyboard(
+bool usb_hid_generic_decode_keyboard_full(
     const struct nexus_usb_hid_generic_layout *layout,
-    const uint8_t *report, size_t report_length, uint8_t boot_report[8]) {
+    const uint8_t *report, size_t report_length,
+    uint8_t *modifiers, uint8_t usage_bitmap[32]) {
     if (layout == NULL || layout->kind != NEXUS_USB_HID_GENERIC_KEYBOARD ||
-        boot_report == NULL) return false;
+        modifiers == NULL || usage_bitmap == NULL) return false;
     const uint8_t *payload = NULL;
     if (!hid_report_payload(layout, report, report_length, &payload))
         return false;
-    memset(boot_report, 0, 8U);
-
+    *modifiers = 0U;
+    memset(usage_bitmap, 0, 32U);
     for (uint8_t modifier = 0U; modifier < 8U; ++modifier) {
         if ((layout->modifier_mask & (uint8_t)(1U << modifier)) == 0U)
             continue;
@@ -448,20 +499,53 @@ bool usb_hid_generic_decode_keyboard(
         if (!hid_read_bits(payload, layout->input_bytes,
                 layout->modifier_bit_offset[modifier], 1U, &down))
             return false;
-        if (down != 0U) boot_report[0] |= (uint8_t)(1U << modifier);
+        if (down != 0U) *modifiers |= (uint8_t)(1U << modifier);
     }
-
-    for (uint8_t i = 0U; i < layout->key_array_count && i < 6U; ++i) {
+    for (uint16_t i = 0U; i < layout->key_bitmap_count; ++i) {
+        uint32_t down = 0U;
+        if (!hid_read_bits(payload, layout->input_bytes,
+                (uint16_t)(layout->key_bitmap_bit_offset + i), 1U, &down))
+            return false;
+        if (down == 0U) continue;
+        const uint16_t usage =
+            (uint16_t)layout->key_bitmap_usage_minimum + i;
+        if (usage >= 0xE0U && usage <= 0xE7U)
+            *modifiers |= (uint8_t)(1U << (usage - 0xE0U));
+        else if (usage >= 4U && usage <= 0xFFU)
+            usage_bitmap[usage / 8U] |= (uint8_t)(1U << (usage & 7U));
+    }
+    for (uint8_t i = 0U; i < layout->key_array_count; ++i) {
         uint32_t usage = 0U;
-        const uint16_t bit =
-            (uint16_t)(layout->key_array_bit_offset +
-                       (uint16_t)i * layout->key_array_size);
+        const uint16_t bit = (uint16_t)(layout->key_array_bit_offset +
+                                       (uint16_t)i * layout->key_array_size);
         if (!hid_read_bits(payload, layout->input_bytes, bit,
                 layout->key_array_size, &usage)) return false;
-        if (usage == 0U) continue;
-        if (usage < layout->key_usage_minimum ||
+        if (usage >= 1U && usage <= 3U) return false;
+        if (usage < 4U || usage > 0xFFU ||
+            usage < layout->key_usage_minimum ||
             usage > layout->key_usage_maximum) continue;
-        boot_report[2U + i] = (uint8_t)usage;
+        if (usage >= 0xE0U && usage <= 0xE7U)
+            *modifiers |= (uint8_t)(1U << (usage - 0xE0U));
+        else
+            usage_bitmap[usage / 8U] |= (uint8_t)(1U << (usage & 7U));
+    }
+    return true;
+}
+
+bool usb_hid_generic_decode_keyboard(
+    const struct nexus_usb_hid_generic_layout *layout,
+    const uint8_t *report, size_t report_length, uint8_t boot_report[8]) {
+    if (boot_report == NULL) return false;
+    uint8_t modifiers = 0U, bitmap[32];
+    if (!usb_hid_generic_decode_keyboard_full(
+            layout, report, report_length, &modifiers, bitmap)) return false;
+    memset(boot_report, 0, 8U);
+    boot_report[0] = modifiers;
+    uint8_t count = 0U;
+    for (uint16_t usage = 4U; usage <= 0xFFU && count < 6U; ++usage) {
+        if ((bitmap[usage / 8U] & (uint8_t)(1U << (usage & 7U))) == 0U)
+            continue;
+        boot_report[2U + count++] = (uint8_t)usage;
     }
     return true;
 }

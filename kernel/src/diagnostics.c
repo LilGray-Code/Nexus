@@ -312,7 +312,7 @@ static bool command_acpi(char *out, size_t cap, size_t *len) {
     append_u64(out, cap, len, tables->validated_root_table_count);
     append_text(out, cap, len, "/");
     append_u64(out, cap, len, tables->root_entry_count);
-    append_text(out, cap, len, " validated");
+    append_text(out, cap, len, " checksum-valid");
     append_acpi_flag(out, cap, len, tables->fadt_present, "FADT");
     append_acpi_flag(out, cap, len, tables->dsdt_present, "DSDT");
     append_acpi_flag(out, cap, len, tables->madt_present, "MADT");

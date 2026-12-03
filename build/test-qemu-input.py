@@ -142,6 +142,13 @@ def build_command(args: argparse.Namespace, qmp_socket: Path,
     # "ps2" deliberately leaves USB input devices unattached so QEMU's
     # i8042 keyboard and mouse are the only active input peripherals.
     if args.mode == "installer":
+        # An NVMe target makes the installer drive row and firmware controls
+        # real, visible hit targets during the mouse UI regression test.
+        if args.disk is not None:
+            command += [
+                "-drive", f"file={args.disk},if=none,id=installer-target,format=raw",
+                "-device", "nvme,drive=installer-target,serial=NEXUSINPUT0002",
+            ]
         command += ["-cdrom", str(args.iso), "-boot", "d"]
     else:
         command += [
@@ -298,8 +305,8 @@ def exercise_installer_mouse_controls(
         "cursor movement to the installer drive selector",
     )
 
-    # The target list is initially expanded. Click its header to close it,
-    # reopen it, and close it again before selecting a firmware mode.
+    # The target list is initially expanded. Close and reopen it, then
+    # select the first real NVMe target by clicking its visible row.
     click_left_mouse(qmp)
     wait_for_predicate(
         serial_log,
@@ -312,11 +319,23 @@ def exercise_installer_mouse_controls(
         lambda log: "NEXUS INSTALLER DROPDOWN OPEN BY MOUSE" in log,
         "installer drive selector reopened by left-click",
     )
+
+    first_drive_x = 8 + 32 + 70
+    first_drive_y = 8 + 48 + 96
+    move_cursor_to(
+        qmp, serial_log, first_drive_x, first_drive_y,
+        "cursor movement to the first installer target-drive row",
+    )
     click_left_mouse(qmp)
     wait_for_predicate(
         serial_log,
+        lambda log: "NEXUS INSTALLER DRIVE SELECTED BY MOUSE index=" in log,
+        "installer target drive selected by left-click",
+    )
+    wait_for_predicate(
+        serial_log,
         lambda log: log.count("NEXUS INSTALLER DROPDOWN CLOSED BY MOUSE") >= 2,
-        "installer drive selector closed again by left-click",
+        "installer drive selector closed after choosing a target",
     )
 
     firmware_x = 8 + 32 + 52
@@ -717,6 +736,8 @@ def main() -> None:
         parser.error("--iso is required for installer mode")
     if args.mode == "desktop" and (args.disk is None or not args.disk.is_file()):
         parser.error("--disk is required for desktop mode")
+    if args.disk is not None and not args.disk.is_file():
+        parser.error("--disk must refer to an existing raw image")
     if not args.firmware_code.is_file() or not args.firmware_vars.is_file():
         parser.error("OVMF firmware code/variables files must exist")
 

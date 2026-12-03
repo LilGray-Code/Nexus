@@ -3666,8 +3666,6 @@ static bool xhci_configure_secondary_hid_interface(
             primary_interface, wanted_boot_protocol, &selected_interface))
         return true; /* Receiver has no second input class. */
     const struct nexus_usb_hid_interface *selected = &selected_interface;
-    if (selected_interface_number != NULL)
-        *selected_interface_number = selected->number;
 
     struct xhci_hid_device endpoint = *device;
     endpoint.endpoint_id = 0U;
@@ -3737,6 +3735,8 @@ static bool xhci_configure_secondary_hid_interface(
     device->secondary_generic_report_protocol =
         endpoint.generic_report_protocol;
     device->secondary_generic_multi_layout = endpoint.generic_multi_layout;
+    if (selected_interface_number != NULL)
+        *selected_interface_number = selected->number;
     usb_hid_keyboard_state_reset(&device->secondary_keyboard_state);
 
     serial_write(wanted == XHCI_HID_KEYBOARD

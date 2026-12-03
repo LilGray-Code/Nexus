@@ -56,8 +56,9 @@ static void test_composite_collection(void) {
     assert(nexus_usb_hid_find_companion_interface(
         &set, 2U, 1U, &companion));
     assert(companion.number == 0U && companion.protocol == 1U);
-    assert(!nexus_usb_hid_find_companion_interface(
+    assert(nexus_usb_hid_find_companion_interface(
         &set, 0U, 1U, &companion));
+    assert(companion.number == 3U && companion.protocol == 0U);
 }
 
 static void test_large_composite_hid_collection(void) {

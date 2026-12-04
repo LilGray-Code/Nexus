@@ -830,6 +830,20 @@ bool virtio_gpu_start(uint64_t width, uint64_t height,
                       const struct nexus_graphics_surface *firmware_surface,
                       struct nexus_graphics_surface *render_surface) {
     active = false;
+    desktop_renderer_initialized = false;
+    desktop_renderer_scanout_bound = false;
+    desktop_renderer_target_resource = 0U;
+    desktop_renderer_texture_resource = 0U;
+    desktop_renderer_vertex_resource = 0U;
+    desktop_renderer_target_physical = 0U;
+    desktop_renderer_target_pages = 0U;
+    desktop_renderer_vertex_physical = 0U;
+    desktop_renderer_vertex_pages = 0U;
+    desktop_renderer_stream_dwords = 0U;
+    desktop_renderer_frames_presented = 0U;
+    desktop_renderer_frames_failed = 0U;
+    desktop_renderer_last_fence = 0U;
+    gpu_set_virtio_3d_rendering_active(false);
     virgl_feature_negotiated = false;
     virgl_context_created = false;
     virgl_command_submission_ready = false;
@@ -1582,6 +1596,92 @@ static bool gpu_attach_3d_backing(uint32_t resource_id,
     return submit_command(&request, sizeof(request));
 }
 
+
+static bool gpu_verify_desktop_readback(void) {
+    struct virtio_gpu_transfer_3d {
+        struct virtio_gpu_header header;
+        struct {
+            uint32_t x, y, z, width, height, depth;
+        } box;
+        uint64_t offset;
+        uint32_t resource_id;
+        uint32_t level;
+        uint32_t stride;
+        uint32_t layer_stride;
+    } __attribute__((packed));
+    _Static_assert(sizeof(struct virtio_gpu_transfer_3d) == 72U,
+                   "VirtIO GPU 3D readback command ABI");
+
+    if (desktop_renderer_target_physical == 0U ||
+        framebuffer_physical == 0U || width_pixels < 8U ||
+        height_pixels < 8U || pitch_bytes > UINT32_MAX)
+        return false;
+
+    /* TRANSFER_FROM_HOST_3D copies the rendered host resource back into the
+     * target's guest backing. This verifies pixels, not only queue fences.
+     */
+    const struct virtio_gpu_transfer_3d request = {
+        .header = {
+            .type = 0x0206U, /* VIRTIO_GPU_CMD_TRANSFER_FROM_HOST_3D */
+            .flags = 0U,
+            .fence_id = 0U,
+            .context_id = VIRTIO_GPU_CONTEXT_ID,
+            .padding = 0U
+        },
+        .box = {
+            .x = 0U,
+            .y = 0U,
+            .z = 0U,
+            .width = (uint32_t)width_pixels,
+            .height = (uint32_t)height_pixels,
+            .depth = 1U
+        },
+        .offset = 0U,
+        .resource_id = desktop_renderer_target_resource,
+        .level = 0U,
+        .stride = (uint32_t)pitch_bytes,
+        .layer_stride = 0U
+    };
+    if (!submit_command(&request, sizeof(request))) return false;
+
+    volatile const uint8_t *source = framebuffer_memory;
+    volatile const uint8_t *rendered =
+        (volatile const uint8_t *)memory_phys_to_virt(
+            desktop_renderer_target_physical);
+    if (source == NULL || rendered == NULL) return false;
+
+    bool source_has_variation = false;
+    uint8_t first_sample[3] = {0U, 0U, 0U};
+    bool first_sample_valid = false;
+    uint32_t samples_checked = 0U;
+    for (uint32_t row = 1U; row <= 5U; ++row) {
+        const uint64_t y = ((uint64_t)row * height_pixels) / 6U;
+        for (uint32_t column = 1U; column <= 5U; ++column) {
+            const uint64_t x = ((uint64_t)column * width_pixels) / 6U;
+            const uint64_t offset = y * pitch_bytes + x * 4U;
+            uint8_t expected[3];
+            for (size_t channel = 0U; channel < 3U; ++channel) {
+                expected[channel] = source[offset + channel];
+                const uint8_t actual = rendered[offset + channel];
+                const int difference = (int)actual - (int)expected[channel];
+                if (difference < -3 || difference > 3) return false;
+            }
+            if (!first_sample_valid) {
+                first_sample[0] = expected[0];
+                first_sample[1] = expected[1];
+                first_sample[2] = expected[2];
+                first_sample_valid = true;
+            } else if (expected[0] != first_sample[0] ||
+                       expected[1] != first_sample[1] ||
+                       expected[2] != first_sample[2]) {
+                source_has_variation = true;
+            }
+            ++samples_checked;
+        }
+    }
+    return samples_checked == 25U && source_has_variation;
+}
+
 static bool gpu_transfer_3d_region(uint32_t resource_id,
                                    uint64_t x, uint64_t y,
                                    uint64_t width, uint64_t height,
@@ -1915,10 +2015,17 @@ bool virtio_gpu_3d_desktop_present_regions(
             &fence))
         goto fail;
 
+    if (desktop_renderer_frames_presented == 0U &&
+        !gpu_verify_desktop_readback())
+        goto fail;
+
     if (!desktop_renderer_scanout_bound) {
+        /* Mark before the multi-scanout loop so stop() will restore every
+         * output if binding succeeds only for an initial subset.
+         */
+        desktop_renderer_scanout_bound = true;
         if (!gpu_desktop_bind_scanouts(desktop_renderer_target_resource))
             goto fail;
-        desktop_renderer_scanout_bound = true;
     }
     if (!gpu_desktop_flush_scanouts(desktop_renderer_target_resource))
         goto fail;
@@ -2035,6 +2142,8 @@ bool virtio_gpu_3d_get_info(struct nexus_virtio_gpu_3d_info *info) {
         .desktop_renderer_texture_resource = desktop_renderer_texture_resource,
         .desktop_frames_presented = desktop_renderer_frames_presented,
         .desktop_frames_failed = desktop_renderer_frames_failed,
+        .desktop_readback_verified =
+            desktop_renderer_frames_presented != 0U,
         .desktop_last_fence = desktop_renderer_last_fence
     };
     return true;

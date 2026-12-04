@@ -152,8 +152,24 @@ uint64_t timer_ticks(void) {
     return tick_count;
 }
 
+uint64_t timer_subticks(void) {
+    return subtick_count;
+}
+
+uint32_t timer_frequency_hz(void) {
+    return configured_frequency_hz;
+}
+
 void timer_interrupt_tick(void) {
-    ++tick_count;
+    ++subtick_count;
+    /* Keep existing scheduler, uptime, timeout and UI double-click semantics
+     * at 100 Hz while allowing the frame clock to use the faster PIT cadence.
+     */
+    legacy_tick_phase += 100U;
+    while (legacy_tick_phase >= configured_frequency_hz) {
+        legacy_tick_phase -= configured_frequency_hz;
+        ++tick_count;
+    }
 }
 
 void pic_irq_eoi(uint8_t irq) {

@@ -552,11 +552,13 @@ jobs:
             --firmware-code /usr/share/OVMF/OVMF_CODE_4M.fd \
             --firmware-vars /tmp/nexus-input-hub-installer-vars.fd
 
-      - name: Verify kernel ELF and ISO
+      - name: Verify kernel ELF, data placement, and ISO
         run: |
           file build/nexus-kernel.elf release/NexusOS-OriginalKernel-x86_64.iso
           readelf -h build/nexus-kernel.elf
           readelf -l build/nexus-kernel.elf
+          echo "Process manager and staging-buffer symbols:"
+          nm -S -n build/nexus-kernel.elf | grep -E 'processes|process_image|next_pid|wipe_process_image|clear_slot|process_init'
           (cd release && sha256sum --check SHA256SUMS.txt)
 
       - name: Boot test - UEFI (OVMF)

@@ -208,6 +208,24 @@ bool virtio_pci_open(const struct nexus_pci_device *pci,
     /* The VirtIO PCI specification permits a zero multiplier: every queue
      * then shares the same notification address. Do not reject it.
      */
+    serial_write("VIRTIO PCI: BAR/cap common=");
+    serial_write_hex(common_bar);
+    serial_write("/");
+    serial_write_hex(common_offset);
+    serial_write(" devcfg=");
+    serial_write_hex(device_bar);
+    serial_write("/");
+    serial_write_hex(device_offset);
+    serial_write(" notify=");
+    serial_write_hex(notify_bar);
+    serial_write("/");
+    serial_write_hex(notify_offset);
+    serial_write("/");
+    serial_write_hex(notify_length);
+    serial_write("/");
+    serial_write_hex(device->notify_multiplier);
+    serial_write("\r\n");
+
 
     if (!pci_enable_memory_bus_master(pci)) return false;
 
@@ -364,6 +382,15 @@ bool virtio_pci_queue_init(struct nexus_virtio_pci *device,
         return false;
     }
 
+    serial_write("VIRTIO PCI: queue DMA physical/desc/avail/used=");
+    serial_write_hex(physical);
+    serial_write("/");
+    serial_write_hex(physical);
+    serial_write("/");
+    serial_write_hex(physical + layout.available_offset);
+    serial_write("/");
+    serial_write_hex(physical + layout.used_offset);
+    serial_write("\r\n");
     serial_write("VIRTIO PCI: queue enabled index/count/size/pages=");
     serial_write_hex(queue_index);
     serial_write("/");
@@ -527,6 +554,17 @@ bool virtio_pci_queue_submit_pair(struct nexus_virtio_queue *queue,
             serial_write_hex(*queue->used_index_ptr);
             serial_write(" spins=");
             serial_write_hex(spins);
+            serial_write(" req/rsp DMA=");
+            serial_write_hex(queue->descriptors[0].address);
+            serial_write("/");
+            serial_write_hex(queue->descriptors[1].address);
+            serial_write(" len=");
+            serial_write_hex(queue->descriptors[0].length);
+            serial_write("/");
+            serial_write_hex(queue->descriptors[1].length);
+            serial_write(" avail-slot=");
+            serial_write_hex(queue->available_ring[
+                (uint16_t)(queue->available_index - 1U) % queue->size]);
             serial_write("\r\n");
             return false;
         }

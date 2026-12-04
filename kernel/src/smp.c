@@ -203,6 +203,13 @@ static void smp_ap_entry(struct limine_mp_info *info) {
         for (;;) __asm__ volatile ("cli; hlt" ::: "memory");
     }
 
+    /* Limine may give each AP a separate page-table root. Pin that
+     * root before this CPU becomes eligible for shared allocator work. */
+    if (!paging_reserve_boot_page_tables()) {
+        serial_write("SMP: AP could not reserve its active boot page tables\r\n");
+        for (;;) __asm__ volatile ("cli; hlt" ::: "memory");
+    }
+
     if (!nexus_cpu_get_local_topology(&cpu_topologies[slot])) {
         for (;;) __asm__ volatile ("cli; hlt" ::: "memory");
     }

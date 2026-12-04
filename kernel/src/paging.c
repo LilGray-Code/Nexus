@@ -27,6 +27,20 @@ static bool nx_enabled;
 #define BOOT_PAGE_TABLE_MAX_FRAMES 8192U
 static uint64_t boot_page_table_frames[BOOT_PAGE_TABLE_MAX_FRAMES];
 static size_t boot_page_table_frame_count;
+/* APs may enter this routine concurrently. Protect the shared visited set
+ * and reservation walk without depending on the scheduler or IDT. */
+static volatile uint32_t boot_page_table_reserve_lock;
+
+static void paging_boot_reserve_lock_acquire(void) {
+    while (__atomic_exchange_n(&boot_page_table_reserve_lock, 1U,
+                               __ATOMIC_ACQUIRE) != 0U)
+        __asm__ volatile ("pause" ::: "memory");
+}
+
+static void paging_boot_reserve_lock_release(void) {
+    __atomic_store_n(&boot_page_table_reserve_lock, 0U, __ATOMIC_RELEASE);
+}
+
 
 static bool paging_reserve_table_tree(uint64_t table_physical,
                                       unsigned int level) {
@@ -59,18 +73,30 @@ static bool paging_reserve_table_tree(uint64_t table_physical,
 }
 
 bool paging_reserve_boot_page_tables(void) {
-    boot_page_table_frame_count = 0U;
     uint64_t cr3 = 0U, cr4 = 0U;
     __asm__ volatile ("mov %%cr3, %0" : "=r"(cr3));
     __asm__ volatile ("mov %%cr4, %0" : "=r"(cr4));
     const unsigned int levels = (cr4 & CR4_LA57) != 0U ? 5U : 4U;
     const uint64_t root = cr3 & PAGE_ADDRESS_MASK;
-    if (!paging_reserve_table_tree(root, levels)) {
-        serial_write("PAGING: failed to pin active boot page-table frames\r\n");
+
+    paging_boot_reserve_lock_acquire();
+    const size_t previous_count = boot_page_table_frame_count;
+    const bool reserved = paging_reserve_table_tree(root, levels);
+    const size_t current_count = boot_page_table_frame_count;
+    paging_boot_reserve_lock_release();
+
+    if (!reserved) {
+        serial_write("PAGING: failed to pin active boot page-table frames for CR3=");
+        serial_write_hex(root);
+        serial_write("\r\n");
         return false;
     }
-    serial_write("PAGING: active boot page-table frames pinned count=");
-    serial_write_hex(boot_page_table_frame_count);
+    serial_write("PAGING: active boot page-table root=");
+    serial_write_hex(root);
+    serial_write(" new/total frames=");
+    serial_write_hex(current_count - previous_count);
+    serial_write("/");
+    serial_write_hex(current_count);
     serial_write("\r\n");
     return true;
 }

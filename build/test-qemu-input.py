@@ -59,8 +59,11 @@ class QMP:
         )
         return str(result or "")
 
-    def input(self, events: list[dict]) -> None:
-        self.command("input-send-event", {"events": events})
+    def input(self, events: list[dict], device: str | None = None) -> None:
+        arguments = {"events": events}
+        if device is not None:
+            arguments["device"] = device
+        self.command("input-send-event", arguments)
 
     def close(self) -> None:
         try:
@@ -344,11 +347,11 @@ def click_left_mouse(qmp: QMP) -> None:
     """
     qmp.input([
         {"type": "btn", "data": {"button": "left", "down": True}},
-    ])
+    ], device="nexus-usb-mouse")
     time.sleep(0.08)
     qmp.input([
         {"type": "btn", "data": {"button": "left", "down": False}},
-    ])
+    ], device="nexus-usb-mouse")
     time.sleep(0.08)
 
 

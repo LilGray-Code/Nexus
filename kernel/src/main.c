@@ -100,6 +100,8 @@ static volatile uint64_t requests_end[] = LIMINE_REQUESTS_END_MARKER;
 
 extern char __nexus_kernel_virtual_start[];
 extern char __nexus_kernel_virtual_end[];
+extern char __nexus_kernel_bss_start[];
+extern char __nexus_kernel_bss_end[];
 
 static volatile uint32_t scheduler_count_a;
 static volatile uint32_t scheduler_count_b;
@@ -574,6 +576,16 @@ void kmain(void) {
     } else {
         serial_write("WARNING: CPU does not support NX page protection\r\n");
     }
+
+    if (!paging_map_kernel_bss(
+            kernel_address->virtual_base,
+            kernel_address->physical_base,
+            (uint64_t)(uintptr_t)__nexus_kernel_bss_start,
+            (uint64_t)(uintptr_t)__nexus_kernel_bss_end)) {
+        serial_write("ERROR: kernel BSS page mappings are incomplete\r\n");
+        halt_forever();
+    }
+    serial_write("NEXUS KERNEL BSS MAPPING READY\r\n");
 
     if (!memory_allocator_selftest()) {
         serial_write("ERROR: physical page reclamation self-test failed\r\n");

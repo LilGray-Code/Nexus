@@ -296,7 +296,14 @@ static bool service_network_devices_start(void *c) {
     return true;
 }
 static bool service_storage_start(void *c) { (void)c; return storage_probe(); }
-static bool service_timer_start(void *c) { (void)c; timer_init(100U); return true; }
+static bool service_timer_start(void *c) {
+    (void)c;
+    /* 1 kHz PIT resolution supports a low-jitter software frame cadence.
+     * timer_ticks() remains scaled at 100 Hz for existing kernel consumers.
+     */
+    timer_init(1000U);
+    return true;
+}
 static bool service_network_start(void *c) { (void)c; return netdev_ready() && net_init(); }
 static bool service_input_start(void *c) {
     (void)c;

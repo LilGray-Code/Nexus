@@ -4500,6 +4500,10 @@ void desktop_set_installer_mode(bool enabled) {
     installer_session_mode = enabled;
 }
 
+uintptr_t desktop_browser_history_address(void) {
+    return (uintptr_t)&browser_history;
+}
+
 bool desktop_show(const struct limine_framebuffer *framebuffer) {
     desktop_ready = false;
     desktop_virtio_gpu_3d_active = false;

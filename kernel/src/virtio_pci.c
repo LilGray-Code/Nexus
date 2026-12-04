@@ -27,22 +27,28 @@
 #define VIRTIO_QUEUE_DEVICE 48U
 #define VIRTIO_DMA_LIMIT 0x100000000ULL
 
+/*
+ * VirtIO PCI common-config registers are width-sensitive MMIO fields. In
+ * particular, queue_size and queue_select are 16-bit registers and feature
+ * selectors/values are 32-bit registers. Do not split these into byte
+ * transactions: devices may ignore the partial access (which can make a
+ * valid queue appear to have size zero).
+ *
+ * Nexus currently targets little-endian x86-64, so naturally aligned native
+ * volatile accesses provide the exact register width and byte order required
+ * by the VirtIO PCI transport.
+ */
 static uint16_t read_le16(const volatile uint8_t *p) {
-    return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
+    return *(const volatile uint16_t *)(const volatile void *)p;
 }
 static uint32_t read_le32(const volatile uint8_t *p) {
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
-           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+    return *(const volatile uint32_t *)(const volatile void *)p;
 }
 static void write_le16(volatile uint8_t *p, uint16_t value) {
-    p[0] = (uint8_t)value;
-    p[1] = (uint8_t)(value >> 8);
+    *(volatile uint16_t *)(volatile void *)p = value;
 }
 static void write_le32(volatile uint8_t *p, uint32_t value) {
-    p[0] = (uint8_t)value;
-    p[1] = (uint8_t)(value >> 8);
-    p[2] = (uint8_t)(value >> 16);
-    p[3] = (uint8_t)(value >> 24);
+    *(volatile uint32_t *)(volatile void *)p = value;
 }
 static void write_le64(volatile uint8_t *p, uint64_t value) {
     write_le32(p, (uint32_t)value);

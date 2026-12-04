@@ -7,7 +7,9 @@ on:
     paths:
       - "kernel/src/graphics.c"
       - "kernel/src/graphics.h"
+      - "kernel/src/desktop.c"
       - "kernel/tests/graphics_test.c"
+      - "kernel/tests/graphics_backbuffer_test.c"
       - ".github/workflows/nexus-graphics-tests.yml"
   pull_request:
     branches:

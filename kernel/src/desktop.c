@@ -378,6 +378,11 @@ static int64_t pointer_x;
 static int64_t pointer_y;
 static int64_t pointer_remainder_x;
 static int64_t pointer_remainder_y;
+#ifdef NEXUS_POINTER_TRACE
+static int64_t desktop_cursor_trace_x;
+static int64_t desktop_cursor_trace_y;
+static bool desktop_cursor_trace_valid;
+#endif
 #define DESKTOP_CURSOR_SAVE_MAX 64U
 static uint32_t desktop_cursor_saved_pixels[
     DESKTOP_CURSOR_SAVE_MAX * DESKTOP_CURSOR_SAVE_MAX];
@@ -4663,6 +4668,11 @@ bool desktop_show(const struct limine_framebuffer *framebuffer) {
     mouse_middle_was_down = false;
     mouse_back_was_down = false;
     mouse_forward_was_down = false;
+#ifdef NEXUS_POINTER_TRACE
+    desktop_cursor_trace_x = 0;
+    desktop_cursor_trace_y = 0;
+    desktop_cursor_trace_valid = false;
+#endif
     files_last_click_valid = false;
     desktop_context_menu_kind = DESKTOP_CONTEXT_NONE;
     desktop_context_menu_selected = 0U;
@@ -4761,6 +4771,33 @@ static void desktop_paint_pointer(void) {
     /* The pointer only paints the composed backbuffer. Scanout is deferred
      * to desktop_present_pending() and paced at the monitor's refresh target.
      */
+#ifdef NEXUS_POINTER_TRACE
+    /* CI-only cursor telemetry lets QEMU assert real pointer motion. Release
+     * builds omit this path so the mouse renderer never blocks on serial I/O.
+     */
+    const uint64_t trace_dx = !desktop_cursor_trace_valid ? 8U :
+        (pointer_x >= desktop_cursor_trace_x
+            ? (uint64_t)(pointer_x - desktop_cursor_trace_x)
+            : (uint64_t)(desktop_cursor_trace_x - pointer_x));
+    const uint64_t trace_dy = !desktop_cursor_trace_valid ? 8U :
+        (pointer_y >= desktop_cursor_trace_y
+            ? (uint64_t)(pointer_y - desktop_cursor_trace_y)
+            : (uint64_t)(desktop_cursor_trace_y - pointer_y));
+    if (!desktop_cursor_trace_valid || trace_dx >= 8U || trace_dy >= 8U) {
+        serial_write("NEXUS CURSOR PAINTED x=");
+        serial_write_hex((uint64_t)pointer_x);
+        serial_write(" y=");
+        serial_write_hex((uint64_t)pointer_y);
+        serial_write(" screen-width=");
+        serial_write_hex(screen_width);
+        serial_write(" screen-height=");
+        serial_write_hex(screen_height);
+        serial_write(" shape=dot\r\n");
+        desktop_cursor_trace_x = pointer_x;
+        desktop_cursor_trace_y = pointer_y;
+        desktop_cursor_trace_valid = true;
+    }
+#endif
 }
 
 /* If a full shell compose is pending, the frame presenter will paint the

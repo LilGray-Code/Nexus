@@ -290,6 +290,7 @@ static uint64_t desktop_renderer_vertex_physical;
 static uint64_t desktop_renderer_vertex_pages;
 static uint64_t desktop_renderer_frames_presented;
 static uint64_t desktop_renderer_frames_failed;
+static bool desktop_renderer_readback_verified;
 static uint64_t desktop_renderer_last_fence;
 static uint32_t desktop_renderer_stream[
     NEXUS_VIRGL_TEXTURED_QUAD_MAX_DWORDS];
@@ -842,6 +843,7 @@ bool virtio_gpu_start(uint64_t width, uint64_t height,
     desktop_renderer_stream_dwords = 0U;
     desktop_renderer_frames_presented = 0U;
     desktop_renderer_frames_failed = 0U;
+    desktop_renderer_readback_verified = false;
     desktop_renderer_last_fence = 0U;
     gpu_set_virtio_3d_rendering_active(false);
     virgl_feature_negotiated = false;
@@ -1860,6 +1862,7 @@ bool virtio_gpu_3d_desktop_renderer_start(void) {
     desktop_renderer_vertex_pages = 0U;
     desktop_renderer_frames_presented = 0U;
     desktop_renderer_frames_failed = 0U;
+    desktop_renderer_readback_verified = false;
     gpu_desktop_reset_state();
 
     const struct nexus_virtio_gpu_3d_resource_desc target_description = {
@@ -2015,9 +2018,11 @@ bool virtio_gpu_3d_desktop_present_regions(
             &fence))
         goto fail;
 
-    if (desktop_renderer_frames_presented == 0U &&
-        !gpu_verify_desktop_readback())
-        goto fail;
+    if (!desktop_renderer_readback_verified) {
+        if (!gpu_verify_desktop_readback()) goto fail;
+        desktop_renderer_readback_verified = true;
+        serial_write("VIRTIO GPU: Virgl desktop render-target pixel readback passed\\r\\n");
+    }
 
     if (!desktop_renderer_scanout_bound) {
         /* Mark before the multi-scanout loop so stop() will restore every
@@ -2142,8 +2147,7 @@ bool virtio_gpu_3d_get_info(struct nexus_virtio_gpu_3d_info *info) {
         .desktop_renderer_texture_resource = desktop_renderer_texture_resource,
         .desktop_frames_presented = desktop_renderer_frames_presented,
         .desktop_frames_failed = desktop_renderer_frames_failed,
-        .desktop_readback_verified =
-            desktop_renderer_frames_presented != 0U,
+        .desktop_readback_verified = desktop_renderer_readback_verified,
         .desktop_last_fence = desktop_renderer_last_fence
     };
     return true;

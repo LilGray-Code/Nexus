@@ -1,5 +1,7 @@
 #include "diagnostics.h"
 #include "frame_clock.h"
+#include "gpu.h"
+#include "virtio_gpu.h"
 
 #include "acpi.h"
 #include "firmware.h"
@@ -59,6 +61,30 @@ static struct nexus_acpi_topology mock_acpi = {
         .iort_present = true
     }
 };
+static struct nexus_virtio_gpu_3d_info mock_gpu_3d = {
+    .virgl_feature_negotiated = true,
+    .context_created = true,
+    .command_submission_ready = true,
+    .capset_id = 1U,
+    .desktop_renderer_initialized = true,
+    .desktop_renderer_scanout_bound = true,
+    .desktop_renderer_target_resource = 2U,
+    .desktop_renderer_texture_resource = 3U,
+    .desktop_frames_presented = 42U,
+    .desktop_frames_failed = 1U,
+    .desktop_readback_verified = true,
+    .desktop_last_fence = 43U
+};
+const char *gpu_primary_name(void) { return "VIRTIO GPU"; }
+const char *gpu_render_path_name(void) {
+    return "GPU: VIRTIO VIRGL 3D TEXTURED DESKTOP COMPOSITOR ACTIVE";
+}
+bool virtio_gpu_3d_get_info(struct nexus_virtio_gpu_3d_info *info) {
+    if (info == NULL) return false;
+    *info = mock_gpu_3d;
+    return true;
+}
+
 const struct nexus_firmware_info *nexus_firmware_get_info(void) {
     return &mock_firmware;
 }
@@ -216,6 +242,15 @@ int main(void) {
     char output[256];
 
     nexus_frame_clock_reset();
+    assert(nexus_diagnostics_command("gpu", output, sizeof(output)));
+    assert(has(output, "VIRTIO GPU"));
+    assert(has(output, "VIRGL 3D TEXTURED DESKTOP COMPOSITOR ACTIVE"));
+    assert(has(output, "Virgl queue ready"));
+    assert(has(output, "desktop draw initialized"));
+    assert(has(output, "pixel readback verified"));
+    assert(has(output, "frames presented/failed 42/1"));
+    assert(has(output, "last fence 43"));
+
     assert(nexus_diagnostics_command("performance", output, sizeof(output)));
     assert(has(output, "frame pacing not active"));
 

@@ -33,41 +33,30 @@ framebuffer desktop; it is not a Linux, Debian, or FreeBSD distribution.
   or modifying them. This is discovery/resource inventory only: Intel, AMD,
   and NVIDIA command engines are not initialized, no native 3D driver is
   shipped for those devices, and their 2D/3D acceleration flags remain false.
-- VirtIO GPU continues to provide a real 2D resource/scanout/transfer command
-  path, but the desktop pixels are still rasterized by the CPU and uploaded
-  through TRANSFER_TO_HOST_2D; this is host scanout, not accelerated desktop
-  rendering. When a VirtIO GPU advertises VIRGL and returns a supported Virgl
-  capset, the driver now negotiates optional VIRGL/CONTEXT_INIT features,
-  creates a Virgl context, and exposes a bounded 64 KiB command-stream submit
-  path. Every submit requests a fence and waits for the matching completion
-  response. The driver also supports a bounded set of 64 host-side 3D
-  resources using RESOURCE_CREATE_3D, context attach/detach, and RESOURCE_UNREF,
-  with tracked handles and cleanup retries. For a tracked 2D render-target
-  resource it can encode and submit a real Virgl surface-create, framebuffer
-  bind, color-clear, unbind, and surface-destroy command stream; it increments
-  its fenced-clear counter only after the matching completion fence returns.
-  The command stream encoder has host-side layout/bounds regression coverage.
-  This is a first device-rendering workload, not an accelerated desktop: Nexus
-  does not read pixels back to verify the clear result, and a Virgl host may
-  execute through either a physical GPU or a software renderer. Consequently
-  the kernel still does not label this as verified hardware acceleration.
-  The driver also queries the
-  VirtIO-GPU display-info table (up to 16 virtual scanouts), prefers an enabled
-  output matching the firmware surface size, and selects an enabled fallback
-  output when the exact mode is unavailable. The desktop still binds one
-  scanout and does not yet provide independent per-monitor framebuffers,
-  hotplug mode management, HDR, VRR, or hardware composition. These resources
-  are not yet exposed as guest-mapped VRAM and are not used as render targets
-  by the desktop. This proves only context/queue/resource protocol operations,
-  not successful 3D
-  drawing: the kernel still does not compile shaders, execute a draw workload,
-  or present GPU-rendered frames. The 2D/3D acceleration flags therefore remain
-  false. There is no Vulkan ICD, OpenGL/Mesa Gallium frontend,
-  shader compiler, userspace graphics ABI, asynchronous GPU scheduler, or
-  general GPU memory manager yet. The driver records advertised Venus and
-  gfxstream capsets when present, but does not create those context types or
-  implement their Vulkan/GLES streaming protocols; capset detection is not
-  Vulkan compatibility or Vulkan API support.
+- VirtIO GPU has two desktop paths. The compatible 2D backend continues to
+  provide scanout and a safe upload fallback. When a device advertises VIRGL
+  and a compatible capset, Nexus now also creates a persistent Virgl context,
+  allocates tracked target/texture/vertex resources, uploads the CPU-built UI
+  surface as a texture, and submits a TGSI-shader textured full-screen quad
+  through DRAW_VBO. The host GPU renderer rasterizes that quad into a Virgl
+  render target, which is then bound and flushed to the display scanout. Every
+  draw is fence-backed; the GPU Terminal command exposes renderer state,
+  presented/failed frame counts, and the last completion fence. The renderer is
+  enabled only after a real fenced draw and scanout flush succeeds. A failed
+  3D path attempts to return to the existing VirtIO 2D presentation path, then
+  to the firmware framebuffer. The CPU still rasterizes the UI widgets and
+  glyphs into the source surface; the GPU performs the final textured
+  composition/draw, not yet every primitive in the UI. A Virgl host may execute
+  through a physical GPU or a software renderer, so guest-side fence success
+  does not establish which host device did the work. The QEMU Virgl test uses
+  the host's Virgl renderer and is distinct from physical-GPU certification.
+  This is not yet a general OpenGL/Vulkan API: there is no guest OpenGL/Mesa
+  frontend, Vulkan ICD, reusable shader compiler, asynchronous GPU scheduler,
+  complete GPU memory manager, or native Intel/AMD/NVIDIA command-engine driver.
+  The driver also queries up to 16 VirtIO scanouts, but independent
+  per-monitor framebuffers, hotplug mode recovery, HDR and VRR remain future
+  work. Advertised Venus/gfxstream capsets are discovery only, not Vulkan/GLES
+  compatibility.
 - A framebuffer desktop with Home, Files, Browser, Settings, Terminal, and
   Installer views, plus keyboard and mouse input. The shell supports movable,
   resizable app windows, left/right edge snapping, top-edge maximize, minimize,

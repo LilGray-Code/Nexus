@@ -391,6 +391,7 @@ static bool desktop_cursor_save_valid;
 static struct nexus_graphics_surface desktop_firmware_surface;
 static struct nexus_graphics_surface desktop_render_surface;
 static bool desktop_virtio_gpu_active;
+static bool desktop_virtio_gpu_3d_active;
 static uint64_t desktop_virtio_backing_width;
 static uint64_t desktop_virtio_backing_height;
 static bool desktop_ready;
@@ -4501,6 +4502,7 @@ void desktop_set_installer_mode(bool enabled) {
 
 bool desktop_show(const struct limine_framebuffer *framebuffer) {
     desktop_ready = false;
+    desktop_virtio_gpu_3d_active = false;
     if (framebuffer == NULL || framebuffer->address == NULL ||
         framebuffer->memory_model != LIMINE_FRAMEBUFFER_RGB) {
         serial_write("DESKTOP: no compatible RGB framebuffer; keeping serial console\r\n");
@@ -4591,8 +4593,15 @@ bool desktop_show(const struct limine_framebuffer *framebuffer) {
         return false;
     }
     serial_write("DESKTOP: graphics surface validated\r\n");
-    if (!desktop_virtio_gpu_active)
+    if (!desktop_virtio_gpu_active) {
         gpu_set_firmware_framebuffer_active(true);
+    } else if (virtio_gpu_3d_desktop_renderer_start()) {
+        desktop_virtio_gpu_3d_active = true;
+        serial_write("DESKTOP: Virgl 3D textured GPU compositor enabled\r\n");
+    } else {
+        desktop_virtio_gpu_3d_active = false;
+        serial_write("DESKTOP: Virgl draw path unavailable; using VirtIO 2D presentation\r\n");
+    }
     const struct nexus_display_info *display_config =
         nexus_display_get_info();
     if (display_config != NULL) {
@@ -4826,12 +4835,26 @@ bool desktop_present_pending(void) {
         const size_t region_count = graphics_take_damage_regions(
             regions, NEXUS_GRAPHICS_MAX_DAMAGE_REGIONS);
         if (region_count == 0U) return false;
-        if (virtio_gpu_present_regions(regions, region_count)) {
+
+        bool gpu_presented = false;
+        bool two_d_fallback_safe = true;
+        if (desktop_virtio_gpu_3d_active) {
+            gpu_presented = virtio_gpu_3d_desktop_present_regions(
+                regions, region_count);
+            if (!gpu_presented) {
+                two_d_fallback_safe =
+                    virtio_gpu_3d_desktop_renderer_stop();
+                desktop_virtio_gpu_3d_active = false;
+                serial_write("DESKTOP: Virgl draw failed; restoring VirtIO 2D path\\r\\n");
+            }
+        }
+        if (!gpu_presented && two_d_fallback_safe)
+            gpu_presented = virtio_gpu_present_regions(regions, region_count);
+
+        if (gpu_presented) {
             presented = true;
         } else {
-            /* One complete firmware scanout copy recovers a failed VirtIO
-             * present. Subsequent frames return to the normal RAM backbuffer.
-             */
+            /* Preserve the CPU-built frame if both VirtIO paths fail. */
             const volatile uint8_t *source =
                 (const volatile uint8_t *)desktop_render_surface.address;
             volatile uint8_t *destination =
@@ -4849,16 +4872,18 @@ bool desktop_present_pending(void) {
                 for (uint64_t column = 0U; column < copy_bytes; ++column)
                     dst[column] = src[column];
             }
+            (void)virtio_gpu_3d_desktop_renderer_stop();
+            desktop_virtio_gpu_3d_active = false;
             virtio_gpu_stop();
             desktop_virtio_gpu_active = false;
             gpu_set_virtio_display_active(false);
             gpu_set_firmware_framebuffer_active(true);
             graphics_set_backbuffer_enabled(true);
             (void)graphics_init(&desktop_firmware_surface);
-            serial_write("DESKTOP: VirtIO present failed; firmware framebuffer fallback selected\r\n");
+            serial_write("DESKTOP: VirtIO present failed; firmware framebuffer fallback selected\\r\\n");
             presented = true;
         }
-    } else {
+    }else {
         struct nexus_graphics_damage damage;
         presented = graphics_present(&damage);
     }
@@ -7171,7 +7196,7 @@ static void terminal_execute(void) {
     if (terminal_input[0] == 'h' && terminal_input[1] == 'e' &&
         terminal_input[2] == 'l' && terminal_input[3] == 'p' &&
         terminal_input[4] == '\0') {
-        const char *s = "help about diag firmware acpi cpu pci drivers driverlist drivererrors driverrescan driverload NAME driverunload NAME netdiag storage logs trace performance perf debug sdk mem uptime net dns HOST http HOST ls cat FILE run FILE ps touch write save rm clear";
+        const char *s = "help about diag firmware acpi cpu pci drivers driverlist drivererrors driverrescan driverload NAME driverunload NAME netdiag storage gpu logs trace performance perf debug sdk mem uptime net dns HOST http HOST ls cat FILE run FILE ps touch write save rm clear";
         size_t i = 0; while (s[i] != '\0' && i < sizeof(terminal_output)-1U) { terminal_output[i]=s[i]; ++i; }
         terminal_output[i]='\0';
     } else if (terminal_input[0]=='a' && terminal_input[1]=='b' &&

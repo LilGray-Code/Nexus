@@ -82,6 +82,14 @@ struct nexus_virtio_gpu_3d_info {
     uint32_t resources_created_total;
     uint32_t clear_commands_fenced;
     uint32_t last_clear_resource_id;
+    bool desktop_renderer_initialized;
+    bool desktop_renderer_scanout_bound;
+    uint32_t desktop_renderer_target_resource;
+    uint32_t desktop_renderer_texture_resource;
+    uint64_t desktop_frames_presented;
+    uint64_t desktop_frames_failed;
+    bool desktop_readback_verified;
+    uint64_t desktop_last_fence;
 };
 
 bool virtio_gpu_display_get_info(
@@ -101,6 +109,15 @@ bool virtio_gpu_display_set_mode(uint32_t scanout_id,
 bool virtio_gpu_display_verify_mode(uint32_t scanout_id,
                                     uint32_t width, uint32_t height);
 bool virtio_gpu_3d_get_info(struct nexus_virtio_gpu_3d_info *info);
+/* Initialize the persistent Virgl textured-quad desktop compositor. The
+ * source is Nexus's CPU UI framebuffer; Virgl samples it and rasterizes the
+ * final full-screen frame into a GPU render-target resource.
+ */
+bool virtio_gpu_3d_desktop_renderer_start(void);
+bool virtio_gpu_3d_desktop_present_regions(
+    const struct nexus_graphics_damage *regions, size_t count);
+bool virtio_gpu_3d_desktop_renderer_stop(void);
+bool virtio_gpu_3d_desktop_renderer_active(void);
 /* Allocate a host-side Virgl resource and attach it to the active context. */
 bool virtio_gpu_3d_resource_create(
     const struct nexus_virtio_gpu_3d_resource_desc *description,

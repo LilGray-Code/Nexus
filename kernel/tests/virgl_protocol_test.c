@@ -48,6 +48,67 @@ static void test_clear_stream_layout(void) {
     assert(stream[23] == 7U);
 }
 
+
+static void test_textured_quad_stream(void) {
+    uint32_t stream[NEXUS_VIRGL_TEXTURED_QUAD_MAX_DWORDS] = {0U};
+    size_t dwords = 0U;
+    assert(nexus_virgl_encode_textured_quad(
+        stream, NEXUS_VIRGL_TEXTURED_QUAD_MAX_DWORDS,
+        10U, 2U, 4U, 3U, 1920U, 1080U, &dwords));
+    assert(dwords > 80U && dwords < NEXUS_VIRGL_TEXTURED_QUAD_MAX_DWORDS);
+
+    /* The builder emits a dword-aligned, length-delimited stream. */
+    size_t cursor = 0U;
+    size_t commands = 0U;
+    bool found_vertex_shader = false;
+    bool found_fragment_shader = false;
+    bool found_texture_view = false;
+    bool found_draw = false;
+    while (cursor < dwords) {
+        const uint32_t header = stream[cursor];
+        const uint32_t command = header & 0xFFU;
+        const uint32_t object = (header >> 8) & 0xFFU;
+        const uint32_t payload = header >> 16;
+        assert((uint64_t)cursor + 1U + payload <= dwords);
+        if (command == 1U && object == 4U) {
+            assert(payload >= 6U);
+            const uint32_t shader_type = stream[cursor + 2U];
+            if (shader_type == 0U) found_vertex_shader = true;
+            if (shader_type == 1U) found_fragment_shader = true;
+        }
+        if (command == 1U && object == 6U) {
+            assert(payload == 6U);
+            assert(stream[cursor + 2U] == 3U);
+            assert(stream[cursor + 3U] == 1U);
+            found_texture_view = true;
+        }
+        if (command == 8U) {
+            assert(object == 0U && payload == 12U);
+            assert(stream[cursor + 2U] == 6U);
+            assert(stream[cursor + 3U] == 4U);
+            found_draw = true;
+        }
+        cursor += 1U + payload;
+        ++commands;
+    }
+    assert(cursor == dwords);
+    assert(commands >= 16U);
+    assert(found_vertex_shader && found_fragment_shader);
+    assert(found_texture_view && found_draw);
+
+    /* Capacity and invalid arguments must fail without changing the result. */
+    size_t unchanged = 77U;
+    assert(!nexus_virgl_encode_textured_quad(
+        stream, 8U, 10U, 2U, 4U, 3U, 1920U, 1080U, &unchanged));
+    assert(unchanged == 77U);
+    assert(!nexus_virgl_encode_textured_quad(
+        stream, NEXUS_VIRGL_TEXTURED_QUAD_MAX_DWORDS,
+        0U, 2U, 4U, 3U, 1920U, 1080U, &unchanged));
+    assert(!nexus_virgl_encode_textured_quad(
+        stream, NEXUS_VIRGL_TEXTURED_QUAD_MAX_DWORDS,
+        10U, 2U, 4U, 3U, 0U, 1080U, &unchanged));
+}
+
 static void test_bounds_and_invalid_arguments(void) {
     uint32_t stream[NEXUS_VIRGL_CLEAR_SEQUENCE_DWORDS] = {0U};
     const uint32_t rgba[4] = {0U, 0U, 0U, 0x3F800000U};
@@ -72,6 +133,7 @@ static void test_bounds_and_invalid_arguments(void) {
 
 int main(void) {
     test_clear_stream_layout();
+    test_textured_quad_stream();
     test_bounds_and_invalid_arguments();
     puts("NEXUS VIRGL CLEAR PROTOCOL TESTS PASSED");
     return 0;

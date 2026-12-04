@@ -200,7 +200,7 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x ./build/build-iso.sh
-          EXTRA_CFLAGS="-DNEXUS_INSTALLER_ENABLE_DESTRUCTIVE_WRITES" \
+          EXTRA_CFLAGS="-DNEXUS_INSTALLER_ENABLE_DESTRUCTIVE_WRITES -DNEXUS_POINTER_TRACE" \
             timeout -k 10s 90m ./build/build-iso.sh
           test -s release/NexusOS-OriginalKernel-x86_64.iso
           (cd release && sha256sum --check SHA256SUMS.txt)
@@ -383,6 +383,19 @@ jobs:
           cat installed-bios-serial.log
           grep -q "INSTALLER: verified kernel, UEFI loader, BIOS stage-2, and system-pack payloads available" installed-bios-serial.log
           grep -q "NEXUS K0 BOOT COMPLETE" installed-bios-serial.log
+
+      - name: Rebuild production ISO without CI-only pointer tracing
+        shell: bash
+        run: |
+          set -euo pipefail
+          EXTRA_CFLAGS="-DNEXUS_INSTALLER_ENABLE_DESTRUCTIVE_WRITES" \
+            timeout -k 10s 90m ./build/build-iso.sh
+          python3 build/release.py verify \
+            --iso release/NexusOS-OriginalKernel-x86_64.iso \
+            --kernel build/nexus-kernel.elf \
+            --system-pack build/system-pack/NEXUS-SYSTEM.NXP
+          (cd release && sha256sum --check SHA256SUMS.txt)
+          echo "Final release build excludes NEXUS_POINTER_TRACE."
 
       - name: Boot-check the distributable ISO with UEFI
         shell: bash

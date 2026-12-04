@@ -4595,6 +4595,21 @@ bool desktop_show(const struct limine_framebuffer *framebuffer) {
     }
     screen_width = graphics_width();
     screen_height = graphics_height();
+    uint32_t refresh_target_hz = 60U;
+    if (display_config != NULL &&
+        display_config->current_refresh_hz >= 30U &&
+        display_config->current_refresh_hz <= NEXUS_FRAME_CLOCK_MAX_HZ)
+        refresh_target_hz = display_config->current_refresh_hz;
+    if (!nexus_frame_clock_init(timer_frequency_hz(), refresh_target_hz,
+                                timer_subticks())) {
+        serial_write("DESKTOP: frame clock unavailable; presentation remains event-driven\\r\\n");
+    } else {
+        serial_write("DESKTOP: frame pacing target Hz=");
+        serial_write_hex(refresh_target_hz);
+        serial_write(" timer Hz=");
+        serial_write_hex(timer_frequency_hz());
+        serial_write("\\r\\n");
+    }
     active_view = installer_session_mode ? DESKTOP_INSTALLER : DESKTOP_HOME;
     nexus_browser_history_init(&browser_history);
     browser_address_length = 0U;

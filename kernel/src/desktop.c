@@ -4604,13 +4604,13 @@ bool desktop_show(const struct limine_framebuffer *framebuffer) {
     desktop_frame_clock_active = nexus_frame_clock_init(
         timer_frequency_hz(), refresh_target_hz, timer_subticks());
     if (!desktop_frame_clock_active) {
-        serial_write("DESKTOP: frame clock unavailable; presentation remains event-driven\\r\\n");
+        serial_write("DESKTOP: frame clock unavailable; presentation remains event-driven\r\n");
     } else {
         serial_write("DESKTOP: frame pacing target Hz=");
         serial_write_hex(refresh_target_hz);
         serial_write(" timer Hz=");
         serial_write_hex(timer_frequency_hz());
-        serial_write("\\r\\n");
+        serial_write("\r\n");
     }
     active_view = installer_session_mode ? DESKTOP_INSTALLER : DESKTOP_HOME;
     nexus_browser_history_init(&browser_history);

@@ -88,6 +88,7 @@ struct nexus_virtio_gpu_3d_info {
     uint32_t desktop_renderer_texture_resource;
     uint64_t desktop_frames_presented;
     uint64_t desktop_frames_failed;
+    bool desktop_readback_verified;
     uint64_t desktop_last_fence;
 };
 

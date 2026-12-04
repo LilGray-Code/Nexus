@@ -103,6 +103,17 @@ extern char __nexus_kernel_virtual_end[];
 extern char __nexus_kernel_bss_start[];
 extern char __nexus_kernel_bss_end[];
 
+static bool probe_browser_history_mapping(const char *stage) {
+    const uint64_t address = (uint64_t)desktop_browser_history_address();
+    const bool present = paging_kernel_mapping_present(address);
+    serial_write("PAGING: browser-history BSS probe ");
+    if (stage != NULL) serial_write(stage);
+    serial_write(" address=");
+    serial_write_hex(address);
+    serial_write(present ? " present\r\n" : " NOT PRESENT\r\n");
+    return present;
+}
+
 static volatile uint32_t scheduler_count_a;
 static volatile uint32_t scheduler_count_b;
 static volatile uint32_t scheduler_recycle_count;
@@ -586,18 +597,21 @@ void kmain(void) {
         halt_forever();
     }
     serial_write("NEXUS KERNEL BSS MAPPING READY\r\n");
+    (void)probe_browser_history_mapping("after-map");
 
     if (!memory_allocator_selftest()) {
         serial_write("ERROR: physical page reclamation self-test failed\r\n");
         halt_forever();
     }
     serial_write("NEXUS PAGE RECLAIM READY\r\n");
+    (void)probe_browser_history_mapping("after-memory-test");
 
     if (!paging_user_address_space_selftest()) {
         serial_write("ERROR: user address-space isolation self-test failed\r\n");
         halt_forever();
     }
     serial_write("NEXUS USER ADDRESS-SPACE ISOLATION READY\r\n");
+    (void)probe_browser_history_mapping("after-address-space-test");
 
     /* ELF loading tests allocate and map real pages; run only after memory and
        paging initialization, never before memory_init(). */
@@ -606,6 +620,7 @@ void kmain(void) {
         halt_forever();
     }
     serial_write("NEXUS ELF64 STATIC-PIE VALIDATION READY\r\n");
+    (void)probe_browser_history_mapping("after-elf-test");
 
     uint64_t first_page = 0;
     if (!memory_alloc_page(&first_page) ||
@@ -1117,6 +1132,7 @@ void kmain(void) {
         serial_write("WARNING: input service did not initialize\r\n");
     if (!nexus_service_manager_start("audio"))
         serial_write("AUDIO: service unavailable; continuing without audio\r\n");
+    (void)probe_browser_history_mapping("before-desktop-service");
     if (!nexus_service_manager_start("desktop"))
         serial_write("WARNING: desktop service did not initialize\r\n");
     const size_t newly_bound_drivers = nexus_driver_manager_rescan();

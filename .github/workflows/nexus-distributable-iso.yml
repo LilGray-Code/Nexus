@@ -40,7 +40,8 @@ jobs:
           set -euo pipefail
           timeout -k 10s 5m sudo apt-get update
           timeout -k 10s 8m sudo apt-get install -y --no-install-recommends \
-            build-essential binutils curl git xorriso qemu-system-x86 ovmf \
+            build-essential binutils curl git xorriso qemu-system-x86 \
+            qemu-system-modules-opengl ovmf \
             file dosfstools mtools libvirglrenderer1 libegl1 \
             libgl1-mesa-dri libgbm1
 

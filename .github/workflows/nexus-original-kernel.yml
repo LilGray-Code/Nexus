@@ -460,7 +460,7 @@ jobs:
       - name: Build dual-mode ISO
         run: |
           chmod +x build/build-iso.sh
-          EXTRA_CFLAGS="-DNEXUS_STORAGE_SELFTEST -DNEXUS_INSTALLER_ENABLE_DESTRUCTIVE_WRITES" ./build/build-iso.sh
+          EXTRA_CFLAGS="-DNEXUS_STORAGE_SELFTEST -DNEXUS_INSTALLER_ENABLE_DESTRUCTIVE_WRITES -DNEXUS_POINTER_TRACE" ./build/build-iso.sh
 
       - name: Install boot payloads to a disposable disk and boot installed UEFI target via USB mass storage
         shell: bash

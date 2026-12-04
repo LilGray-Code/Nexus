@@ -35,6 +35,12 @@ uint64_t graphics_width(void);
 uint64_t graphics_height(void);
 /* Returns and clears the union of all modified pixels since the last call. */
 bool graphics_take_damage(struct nexus_graphics_damage *damage);
+#define NEXUS_GRAPHICS_MAX_DAMAGE_REGIONS 16U
+/* Returns sparse dirty rectangles; falls back to one safe union if capacity
+ * is smaller than the current region count.
+ */
+size_t graphics_take_damage_regions(
+    struct nexus_graphics_damage *regions, size_t capacity);
 /* Optional RAM render target. Present copies only accumulated damage to scanout.
  * Disabled by default so standalone renderer tests retain immediate-write semantics.
  */

@@ -58,6 +58,9 @@ static uint64_t backbuffer_pages;
 static void *backbuffer_memory;
 static struct nexus_graphics_damage pending_damage;
 static bool pending_damage_valid;
+static struct nexus_graphics_damage pending_regions[
+    NEXUS_GRAPHICS_MAX_DAMAGE_REGIONS];
+static size_t pending_region_count;
 static uint32_t output_rotation;
 static uint8_t output_scale_percent = 100U;
 static uint8_t output_brightness_percent = 100U;
@@ -137,6 +140,67 @@ static bool graphics_direct_mapping(void) {
     return output_rotation == 0U && output_scale_percent == 100U;
 }
 
+static struct nexus_graphics_damage graphics_damage_union(
+    const struct nexus_graphics_damage *a,
+    const struct nexus_graphics_damage *b) {
+    const uint64_t left = a->x < b->x ? a->x : b->x;
+    const uint64_t top = a->y < b->y ? a->y : b->y;
+    const uint64_t right_a = a->x + a->width;
+    const uint64_t right_b = b->x + b->width;
+    const uint64_t bottom_a = a->y + a->height;
+    const uint64_t bottom_b = b->y + b->height;
+    const uint64_t right = right_a > right_b ? right_a : right_b;
+    const uint64_t bottom = bottom_a > bottom_b ? bottom_a : bottom_b;
+    return (struct nexus_graphics_damage){
+        left, top, right - left, bottom - top
+    };
+}
+
+static bool graphics_damage_touches(
+    const struct nexus_graphics_damage *a,
+    const struct nexus_graphics_damage *b) {
+    const uint64_t ar = a->x + a->width;
+    const uint64_t ab = a->y + a->height;
+    const uint64_t br = b->x + b->width;
+    const uint64_t bb = b->y + b->height;
+    return a->x <= br + 1U && b->x <= ar + 1U &&
+           a->y <= bb + 1U && b->y <= ab + 1U;
+}
+
+static void graphics_reset_damage(void) {
+    pending_damage = (struct nexus_graphics_damage){0};
+    pending_damage_valid = false;
+    pending_region_count = 0U;
+}
+
+static void graphics_append_damage_region(
+    const struct nexus_graphics_damage *region) {
+    struct nexus_graphics_damage merged = *region;
+    bool changed;
+    do {
+        changed = false;
+        for (size_t i = 0U; i < pending_region_count; ++i) {
+            if (!graphics_damage_touches(&pending_regions[i], &merged))
+                continue;
+            merged = graphics_damage_union(&pending_regions[i], &merged);
+            for (size_t j = i + 1U; j < pending_region_count; ++j)
+                pending_regions[j - 1U] = pending_regions[j];
+            --pending_region_count;
+            changed = true;
+            break;
+        }
+    } while (changed);
+
+    if (pending_region_count < NEXUS_GRAPHICS_MAX_DAMAGE_REGIONS) {
+        pending_regions[pending_region_count++] = merged;
+        return;
+    }
+
+    /* Keep bounded metadata. The conservative union preserves correctness. */
+    pending_regions[0] = pending_damage;
+    pending_region_count = 1U;
+}
+
 static void graphics_mark_damage(uint64_t x, uint64_t y,
                                  uint64_t width, uint64_t height) {
     if (!initialized || x >= graphics_logical_width() ||
@@ -147,6 +211,8 @@ static void graphics_mark_damage(uint64_t x, uint64_t y,
             0U, 0U, active_surface.width, active_surface.height
         };
         pending_damage_valid = true;
+        pending_regions[0] = pending_damage;
+        pending_region_count = 1U;
         return;
     }
     if (width > graphics_logical_width() - x)
@@ -154,22 +220,11 @@ static void graphics_mark_damage(uint64_t x, uint64_t y,
     if (height > graphics_logical_height() - y)
         height = graphics_logical_height() - y;
 
-    if (!pending_damage_valid) {
-        pending_damage = (struct nexus_graphics_damage){x, y, width, height};
-        pending_damage_valid = true;
-        return;
-    }
-    const uint64_t left = x < pending_damage.x ? x : pending_damage.x;
-    const uint64_t top = y < pending_damage.y ? y : pending_damage.y;
-    const uint64_t right_a = x + width;
-    const uint64_t right_b = pending_damage.x + pending_damage.width;
-    const uint64_t bottom_a = y + height;
-    const uint64_t bottom_b = pending_damage.y + pending_damage.height;
-    const uint64_t right = right_a > right_b ? right_a : right_b;
-    const uint64_t bottom = bottom_a > bottom_b ? bottom_a : bottom_b;
-    pending_damage = (struct nexus_graphics_damage){
-        left, top, right - left, bottom - top
-    };
+    const struct nexus_graphics_damage current = {x, y, width, height};
+    pending_damage = pending_damage_valid
+        ? graphics_damage_union(&pending_damage, &current) : current;
+    pending_damage_valid = true;
+    graphics_append_damage_region(&current);
 }
 
 static bool mask_valid(uint8_t size, uint8_t shift) {
@@ -282,8 +337,7 @@ bool graphics_init(const struct nexus_graphics_surface *surface) {
     output_scale_percent = 100U;
     output_brightness_percent = 100U;
     output_color_temperature_kelvin = 6500U;
-    pending_damage_valid = false;
-    pending_damage = (struct nexus_graphics_damage){0};
+    graphics_reset_damage();
 
     /* Prefer cached RAM for CPU rasterization. If memory is fragmented or
      * unavailable, preserve the direct firmware-framebuffer fallback.
@@ -361,6 +415,8 @@ bool graphics_set_rotation(uint32_t rotation) {
         0U, 0U, active_surface.width, active_surface.height
     };
     pending_damage_valid = true;
+    pending_regions[0] = pending_damage;
+    pending_region_count = 1U;
     return true;
 }
 
@@ -371,6 +427,8 @@ bool graphics_set_scale_percent(uint8_t percent) {
         0U, 0U, active_surface.width, active_surface.height
     };
     pending_damage_valid = true;
+    pending_regions[0] = pending_damage;
+    pending_region_count = 1U;
     return true;
 }
 
@@ -385,15 +443,32 @@ bool graphics_set_color_effects(uint8_t brightness_percent,
         0U, 0U, active_surface.width, active_surface.height
     };
     pending_damage_valid = true;
+    pending_regions[0] = pending_damage;
+    pending_region_count = 1U;
     return true;
 }
 
 bool graphics_take_damage(struct nexus_graphics_damage *damage) {
     if (damage == NULL || !pending_damage_valid) return false;
     *damage = pending_damage;
-    pending_damage = (struct nexus_graphics_damage){0};
-    pending_damage_valid = false;
+    graphics_reset_damage();
     return true;
+}
+
+size_t graphics_take_damage_regions(
+    struct nexus_graphics_damage *regions, size_t capacity) {
+    if (regions == NULL || capacity == 0U || !pending_damage_valid ||
+        pending_region_count == 0U) return 0U;
+    size_t copied = pending_region_count;
+    if (copied > capacity) {
+        regions[0] = pending_damage;
+        copied = 1U;
+    } else {
+        for (size_t i = 0U; i < copied; ++i)
+            regions[i] = pending_regions[i];
+    }
+    graphics_reset_damage();
+    return copied;
 }
 
 void graphics_set_backbuffer_enabled(bool enabled) {
@@ -441,34 +516,43 @@ bool graphics_read_xrgb8888(uint64_t x, uint64_t y,
  * surface this defers firmware framebuffer writes until the frame is complete.
  */
 bool graphics_present(struct nexus_graphics_damage *damage) {
-    if (!graphics_take_damage(damage)) return false;
-    if (!backbuffer_active) return true;
+    struct nexus_graphics_damage regions[NEXUS_GRAPHICS_MAX_DAMAGE_REGIONS];
+    const size_t count = graphics_take_damage_regions(
+        regions, NEXUS_GRAPHICS_MAX_DAMAGE_REGIONS);
+    if (damage == NULL || count == 0U) return false;
 
-    if (damage->x >= output_surface.width ||
-        damage->y >= output_surface.height) return false;
-    uint64_t width = damage->width;
-    uint64_t height = damage->height;
-    if (width > output_surface.width - damage->x)
-        width = output_surface.width - damage->x;
-    if (height > output_surface.height - damage->y)
-        height = output_surface.height - damage->y;
-    if (width == 0U || height == 0U) return false;
+    *damage = regions[0];
+    for (size_t i = 1U; i < count; ++i)
+        *damage = graphics_damage_union(damage, &regions[i]);
+    if (!backbuffer_active) return true;
 
     volatile uint8_t *destination =
         (volatile uint8_t *)output_surface.address;
     const uint8_t *source = (const uint8_t *)active_surface.address;
-    for (uint64_t row = 0U; row < height; ++row) {
-        const uint32_t *src = (const uint32_t *)(const void *)(
-            source + (damage->y + row) * active_surface.pitch +
-            damage->x * 4U);
-        uint32_t *dst = (uint32_t *)(uintptr_t)(
-            destination + (damage->y + row) * output_surface.pitch +
-            damage->x * 4U);
-        size_t remaining = (size_t)width;
-        __asm__ volatile ("cld; rep movsl"
-                          : "+D"(dst), "+S"(src), "+c"(remaining)
-                          :
-                          : "memory", "cc");
+    for (size_t i = 0U; i < count; ++i) {
+        const struct nexus_graphics_damage *region = &regions[i];
+        if (region->x >= output_surface.width ||
+            region->y >= output_surface.height) continue;
+        uint64_t width = region->width;
+        uint64_t height = region->height;
+        if (width > output_surface.width - region->x)
+            width = output_surface.width - region->x;
+        if (height > output_surface.height - region->y)
+            height = output_surface.height - region->y;
+        if (width == 0U || height == 0U) continue;
+        for (uint64_t row = 0U; row < height; ++row) {
+            const uint32_t *src = (const uint32_t *)(const void *)(
+                source + (region->y + row) * active_surface.pitch +
+                region->x * 4U);
+            uint32_t *dst = (uint32_t *)(uintptr_t)(
+                destination + (region->y + row) * output_surface.pitch +
+                region->x * 4U);
+            size_t remaining = (size_t)width;
+            __asm__ volatile ("cld; rep movsl"
+                              : "+D"(dst), "+S"(src), "+c"(remaining)
+                              :
+                              : "memory", "cc");
+        }
     }
     return true;
 }

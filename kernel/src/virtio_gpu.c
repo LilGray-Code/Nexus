@@ -958,6 +958,11 @@ bool virtio_gpu_start(uint64_t width, uint64_t height,
         virtio_pci_fail(&transport);
         return false;
     }
+    serial_write("VIRTIO GPU: command pool physical/pages=");
+    serial_write_hex(command_physical);
+    serial_write("/");
+    serial_write_hex(command_pages);
+    serial_write("\r\n");
     zero_bytes(command_memory,
                VIRTIO_GPU_RESPONSE_OFFSET + VIRTIO_GPU_RESPONSE_CAPACITY);
 
@@ -969,6 +974,11 @@ bool virtio_gpu_start(uint64_t width, uint64_t height,
                                     &desktop_width, &desktop_height)) {
         active = false;
         virtio_pci_fail(&transport);
+        serial_write("VIRTIO GPU: freeing command pool physical/pages=");
+        serial_write_hex(command_physical);
+        serial_write("/");
+        serial_write_hex(command_pages);
+        serial_write("\r\n");
         (void)memory_free_contiguous_pages(command_physical, command_pages);
         command_physical = 0U;
         command_pages = 0U;
@@ -998,6 +1008,11 @@ bool virtio_gpu_start(uint64_t width, uint64_t height,
     framebuffer_memory =
         (volatile uint8_t *)memory_phys_to_virt(framebuffer_physical);
     if (framebuffer_memory == NULL) {
+        serial_write("VIRTIO GPU: freeing framebuffer physical/pages=");
+        serial_write_hex(framebuffer_physical);
+        serial_write("/");
+        serial_write_hex(framebuffer_pages);
+        serial_write("\r\n");
         (void)memory_free_contiguous_pages(framebuffer_physical,
                                            framebuffer_pages);
         framebuffer_pages = 0U;
@@ -1009,6 +1024,13 @@ bool virtio_gpu_start(uint64_t width, uint64_t height,
         virtio_pci_fail(&transport);
         return false;
     }
+    serial_write("VIRTIO GPU: framebuffer physical/pages/bytes=");
+    serial_write_hex(framebuffer_physical);
+    serial_write("/");
+    serial_write_hex(framebuffer_pages);
+    serial_write("/");
+    serial_write_hex(total_bytes);
+    serial_write("\r\n");
     for (uint64_t i = 0U; i < framebuffer_pages * NEXUS_PAGE_SIZE; ++i)
         framebuffer_memory[i] = 0U;
 

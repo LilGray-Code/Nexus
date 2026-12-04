@@ -136,7 +136,6 @@ bool nexus_virgl_encode_textured_quad(
     const uint32_t format_b8g8r8a8_unorm = 1U;
     const uint32_t format_r32g32b32_float = 30U;
     const uint32_t format_r32g32_float = 29U;
-    const uint32_t format_r8g8b8a8_unorm = 67U;
     const uint32_t pipe_prim_triangles = 4U;
     const uint32_t pipe_texture_2d = 2U;
     (void)pipe_texture_2d;

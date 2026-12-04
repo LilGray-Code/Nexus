@@ -23,6 +23,7 @@
 #include "nxfs.h"
 
 #include "graphics.h"
+#include "disk_inventory.h"
 #include "settings.h"
 #include "display.h"
 #include "ac97.h"
@@ -755,10 +756,14 @@ static bool files_run_output_truncated;
 static char terminal_input[64];
 static size_t terminal_input_length;
 static enum nexus_firmware_mode installer_firmware = NEXUS_FIRMWARE_UEFI;
+#define INSTALLER_DRIVE_LIST_ROWS 5U
 static size_t installer_selected_device;
+static size_t installer_drive_list_first_index;
 static bool installer_drive_dropdown_open;
 static struct nexus_partition_plan installer_plan;
 static bool installer_plan_valid;
+static struct nexus_disk_inventory installer_disk_inventory;
+static bool installer_disk_inventory_valid;
 static char terminal_output[256];
 
 enum installer_ui_state {
@@ -1668,17 +1673,56 @@ static void installer_refresh_plan(void) {
     const size_t count = blockdev_count();
     if (count == 0U) {
         installer_selected_device = 0U;
+        installer_drive_list_first_index = 0U;
+        installer_disk_inventory = (struct nexus_disk_inventory){0};
+        installer_disk_inventory_valid = false;
         return;
     }
     if (installer_selected_device >= count) installer_selected_device = 0U;
     const struct nexus_block_device *device =
         blockdev_at(installer_selected_device);
     if (device == NULL) return;
+    installer_disk_inventory_valid =
+        disk_inventory_scan(device, &installer_disk_inventory);
     const enum nexus_firmware_mode layout =
         installer_firmware == NEXUS_FIRMWARE_LEGACY_BIOS
             ? NEXUS_FIRMWARE_DUAL : installer_firmware;
     installer_plan_valid = nexus_partition_plan_create(
         device->block_count, device->block_size, layout, &installer_plan);
+}
+
+static void installer_build_disk_content_summary(char output[96]) {
+    if (output == NULL) return;
+    size_t used = 0U;
+    output[0] = '\0';
+    hardware_append_text(output, 96U, &used, "DISK CONTENT: ");
+    if (!installer_disk_inventory_valid) {
+        hardware_append_text(output, 96U, &used, "SCAN UNAVAILABLE");
+        return;
+    }
+    hardware_append_text(output, 96U, &used,
+        disk_inventory_layout_label(installer_disk_inventory.layout));
+    if (installer_disk_inventory.partition_count != 0U) {
+        char count_text[21];
+        format_u64(installer_disk_inventory.partition_count, count_text);
+        hardware_append_text(output, 96U, &used, " / ");
+        hardware_append_text(output, 96U, &used, count_text);
+        hardware_append_text(output, 96U, &used, " PARTITIONS");
+        for (size_t i = 0U;
+             i < installer_disk_inventory.partition_count; ++i) {
+            const enum nexus_disk_filesystem fs =
+                installer_disk_inventory.partitions[i].filesystem;
+            if (fs == NEXUS_DISK_FS_UNKNOWN) continue;
+            hardware_append_text(output, 96U, &used, " / ");
+            hardware_append_text(output, 96U, &used,
+                disk_inventory_filesystem_label(fs));
+            break;
+        }
+    } else if (installer_disk_inventory.has_existing_data) {
+        hardware_append_text(output, 96U, &used, " / DATA PRESENT");
+    } else {
+        hardware_append_text(output, 96U, &used, " / NO PARTITIONS");
+    }
 }
 
 /* Record the exact target whenever the user changes the drive selection.
@@ -2435,6 +2479,16 @@ static void draw_shell(void) {
                                    installer_drive_dropdown_open ? "^" : "v",
                                    1U, 119U, 229U, 211U);
                 if (device != NULL) {
+                    char disk_summary[96];
+                    installer_build_disk_content_summary(disk_summary);
+                    graphics_draw_text(text_x, text_y + 132U,
+                        disk_summary, 1U,
+                        installer_disk_inventory.has_existing_data
+                            ? 239U : 170U,
+                        installer_disk_inventory.has_existing_data
+                            ? 207U : 225U,
+                        installer_disk_inventory.has_existing_data
+                            ? 155U : 190U);
                     graphics_draw_text(text_x, text_y + 76U,
                                        device->model, 1U, 170U, 225U, 190U);
                     graphics_draw_text(text_x, text_y + 94U,
@@ -2522,7 +2576,7 @@ static void draw_shell(void) {
                                       "CONTINUE", false, false);
             }
             graphics_draw_text(text_x, text_y + 348U,
-                               "CHOOSE A DRIVE FROM THE OPEN LIST  |  UP/DOWN + ENTER",
+                               "ALL DETECTED DRIVES STAY LISTED, EVEN WITH EXISTING DATA",
                                1U, 170U, 191U, 211U);
             graphics_draw_text(text_x, text_y + 370U,
                                "Your existing disks are not changed during this preview.",
@@ -2843,9 +2897,14 @@ static void draw_shell(void) {
             const size_t count = blockdev_count();
             const uint64_t popup_y = text_y + 82U;
             const uint64_t row_height = 28U;
+            if (installer_drive_list_first_index >= count)
+                installer_drive_list_first_index =
+                    count > INSTALLER_DRIVE_LIST_ROWS
+                        ? count - INSTALLER_DRIVE_LIST_ROWS : 0U;
+            const size_t remaining = count - installer_drive_list_first_index;
             const size_t visible_count =
-                count < NEXUS_BLOCKDEV_MAX_DEVICES
-                    ? count : NEXUS_BLOCKDEV_MAX_DEVICES;
+                remaining < INSTALLER_DRIVE_LIST_ROWS
+                    ? remaining : INSTALLER_DRIVE_LIST_ROWS;
             if (visible_count != 0U) {
                 graphics_fill_rect(text_x, popup_y, 520U,
                                    (uint64_t)visible_count * row_height + 2U,
@@ -2855,11 +2914,13 @@ static void draw_shell(void) {
                                    78U, 111U, 140U);
             }
             for (size_t i = 0U; i < visible_count; ++i) {
-                const struct nexus_block_device *candidate = blockdev_at(i);
+                const size_t device_index = installer_drive_list_first_index + i;
+                const struct nexus_block_device *candidate =
+                    blockdev_at(device_index);
                 if (candidate == NULL) continue;
                 const uint64_t row_y = popup_y + 1U +
                                        (uint64_t)i * row_height;
-                const bool selected = i == installer_selected_device;
+                const bool selected = device_index == installer_selected_device;
                 const bool hovered = desktop_pointer_inside(
                     text_x + 1U, row_y, 518U, 27U);
                 graphics_fill_rect(text_x + 1U, row_y, 518U, 27U,
@@ -3852,8 +3913,8 @@ static void draw_shell(void) {
                 storage_controller_count(), line);
             graphics_draw_text(text_x, content_y + 88U, line,
                                1U, 171U, 191U, 211U);
-            const size_t drives = blockdev_count() < 4U
-                ? blockdev_count() : 4U;
+            const size_t drives = blockdev_count() < 6U
+                ? blockdev_count() : 6U;
             for (size_t i = 0U; i < drives; ++i) {
                 const struct nexus_block_device *drive = blockdev_at(i);
                 if (drive == NULL) continue;
@@ -3879,6 +3940,10 @@ static void draw_shell(void) {
                 graphics_draw_text(text_x, content_y + 126U,
                     "NO STORAGE DEVICES REGISTERED",
                     1U, 231U, 183U, 127U);
+            if (blockdev_count() > drives)
+                graphics_draw_text(text_x, content_y + 378U,
+                    "MORE DRIVES ARE AVAILABLE IN THE INSTALLER TARGET LIST.",
+                    1U, 171U, 191U, 211U);
         } else if (settings_page == SETTINGS_POWER) {
             desktop_settings_draw_heading(text_x, content_y,
                 "POWER", "Power-management capabilities currently detected.");
@@ -4649,9 +4714,24 @@ static void draw_pointer(void) {
     graphics_fill_circle(x, y, radius, 249U, 251U, 255U);
 
     struct nexus_graphics_damage damage;
-    if (graphics_present(&damage) && desktop_virtio_gpu_active &&
-        !virtio_gpu_present_region(damage.x, damage.y,
-                                   damage.width, damage.height)) {
+    bool present_failed = false;
+    if (desktop_virtio_gpu_active) {
+        struct nexus_graphics_damage regions[
+            NEXUS_GRAPHICS_MAX_DAMAGE_REGIONS];
+        const size_t region_count = graphics_take_damage_regions(
+            regions, NEXUS_GRAPHICS_MAX_DAMAGE_REGIONS);
+        for (size_t i = 0U; i < region_count; ++i) {
+            if (!virtio_gpu_present_region(regions[i].x, regions[i].y,
+                                           regions[i].width,
+                                           regions[i].height)) {
+                present_failed = true;
+                break;
+            }
+        }
+    } else {
+        (void)graphics_present(&damage);
+    }
+    if (present_failed) {
         const volatile uint8_t *source =
             (const volatile uint8_t *)desktop_render_surface.address;
         volatile uint8_t *destination =
@@ -7490,6 +7570,12 @@ static void installer_select_device(size_t index) {
     if (index >= blockdev_count() || index == installer_selected_device)
         return;
     installer_selected_device = index;
+    if (index < installer_drive_list_first_index)
+        installer_drive_list_first_index = index;
+    else if (index >= installer_drive_list_first_index +
+                      INSTALLER_DRIVE_LIST_ROWS)
+        installer_drive_list_first_index =
+            index - INSTALLER_DRIVE_LIST_ROWS + 1U;
     installer_refresh_plan();
     installer_log_selected_target();
 }
@@ -8792,12 +8878,18 @@ void desktop_handle_input(const struct nexus_input_event *event) {
                 if (installer_ui_state == INSTALLER_UI_SELECT) {
                     if (installer_drive_dropdown_open) {
                         const size_t count = blockdev_count();
+                        const size_t remaining = count >
+                            installer_drive_list_first_index
+                                ? count - installer_drive_list_first_index : 0U;
+                        const size_t visible = remaining <
+                            INSTALLER_DRIVE_LIST_ROWS
+                                ? remaining : INSTALLER_DRIVE_LIST_ROWS;
                         const uint64_t popup_bottom =
-                            82U + (uint64_t)(count < NEXUS_BLOCKDEV_MAX_DEVICES
-                                ? count : NEXUS_BLOCKDEV_MAX_DEVICES) * 28U;
+                            82U + (uint64_t)visible * 28U;
                         if (relative_x < 520 && relative_y >= 82 &&
                             (uint64_t)relative_y < popup_bottom) {
                             const size_t selected =
+                                installer_drive_list_first_index +
                                 (size_t)((uint64_t)relative_y - 82U) / 28U;
                             if (selected < count) {
                                 installer_select_device(selected);

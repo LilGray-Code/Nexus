@@ -43,7 +43,7 @@ jobs:
             build-essential binutils curl git xorriso qemu-system-x86 \
             qemu-system-modules-opengl qemu-system-gui ovmf xvfb \
             file dosfstools mtools libvirglrenderer1 libegl1 \
-            libgl1-mesa-dri libgbm1
+            libgl1-mesa-dri libgbm1 mesa-utils
 
       - name: Test bundled native and web Store entries
         shell: bash
@@ -423,10 +423,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          rm -f virgl-desktop-serial.log /tmp/nexus-virgl-qemu.log
+          rm -f virgl-desktop-serial.log virgl-host-gl.log /tmp/nexus-virgl-qemu.log
+          # GitHub's headless runner must expose a real GLX context to GTK;
+          # Xvfb defaults vary, so explicitly enable GLX and Mesa software GL.
+          LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+            xvfb-run -a -s "-screen 0 1280x720x24 +extension GLX +render -noreset" \
+            glxinfo -B | tee virgl-host-gl.log
+          grep -qi llvmpipe virgl-host-gl.log
           set +e
           LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
-            xvfb-run -a timeout -k 2s 40s qemu-system-x86_64 \
+            xvfb-run -a -s "-screen 0 1280x720x24 +extension GLX +render -noreset" \
+            timeout -k 2s 40s qemu-system-x86_64 \
               -machine q35 -cpu qemu64 -m 1024M \
               -device virtio-gpu-gl-pci,id=virgl0 \
               -cdrom release/NexusOS-OriginalKernel-x86_64.iso \
@@ -485,6 +492,7 @@ jobs:
             build/system-pack/NEXUS-SYSTEM.NXP
             distributable-uefi.log
             distributable-bios.log
+            virgl-host-gl.log
             installed-uefi-serial.log
             installed-bios-serial.log
           if-no-files-found: error

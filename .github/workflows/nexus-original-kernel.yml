@@ -559,6 +559,8 @@ jobs:
           readelf -l build/nexus-kernel.elf
           echo "Process manager and staging-buffer symbols:"
           nm -S -n build/nexus-kernel.elf | grep -E 'processes|process_image|next_pid|wipe_process_image|clear_slot|process_init'
+          echo "Compiled process-image wipe routine:"
+          objdump -d -Mintel --disassemble=wipe_process_image build/nexus-kernel.elf
           (cd release && sha256sum --check SHA256SUMS.txt)
 
       - name: Boot test - UEFI (OVMF)

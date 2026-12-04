@@ -185,6 +185,34 @@ static bool mmio_window_initialized;
 static uint64_t mmio_window_base;
 static volatile uint64_t *mmio_leaf_table;
 
+/* The MMIO window and its leaf-slot cache are shared by every CPU. Mapping
+ * must be serialized, with local interrupts disabled while holding the lock,
+ * so a preempting interrupt cannot recursively wait on its own CPU's lock. */
+static volatile uint32_t mmio_lock_next_ticket;
+static volatile uint32_t mmio_lock_serving_ticket;
+
+static bool mmio_lock_acquire(void) {
+    uint64_t flags = 0U;
+    __asm__ volatile ("pushfq; popq %0" : "=r"(flags));
+    __asm__ volatile ("cli" : : : "memory");
+    const uint32_t ticket = __atomic_fetch_add(
+        &mmio_lock_next_ticket, 1U, __ATOMIC_RELAXED);
+    while (__atomic_load_n(&mmio_lock_serving_ticket, __ATOMIC_ACQUIRE)
+           != ticket) {
+        __asm__ volatile ("pause" ::: "memory");
+    }
+    return (flags & (1ULL << 9)) != 0U;
+}
+
+static void mmio_lock_release(bool restore_interrupts) {
+    const uint32_t serving = __atomic_load_n(
+        &mmio_lock_serving_ticket, __ATOMIC_RELAXED);
+    __atomic_store_n(&mmio_lock_serving_ticket, serving + 1U,
+                     __ATOMIC_RELEASE);
+    if (restore_interrupts)
+        __asm__ volatile ("sti" : : : "memory");
+}
+
 static bool mmio_window_init(void) {
     if (mmio_window_initialized) return true;
 
@@ -249,8 +277,8 @@ static bool mmio_window_init(void) {
     return true;
 }
 
-bool paging_map_mmio_page(uint64_t physical_address,
-                          volatile uint32_t **virtual_address) {
+static bool paging_map_mmio_page_unlocked(
+    uint64_t physical_address, volatile uint32_t **virtual_address) {
     if (virtual_address == NULL) return false;
     *virtual_address = NULL;
     if ((physical_address & ~(PAGE_ADDRESS_MASK | 0xFFFULL)) != 0U) {
@@ -302,7 +330,7 @@ bool paging_map_mmio_page(uint64_t physical_address,
     return true;
 }
 
-bool paging_map_mmio_page_temporary(
+static bool paging_map_mmio_page_temporary_unlocked(
     uint64_t physical_address, volatile uint32_t **virtual_address) {
     if (virtual_address == NULL) return false;
     *virtual_address = NULL;
@@ -326,6 +354,24 @@ bool paging_map_mmio_page_temporary(
                       : : "r"(mapped_address) : "memory");
     *virtual_address = (volatile uint32_t *)mapped_address;
     return true;
+}
+
+bool paging_map_mmio_page(uint64_t physical_address,
+                          volatile uint32_t **virtual_address) {
+    const bool restore_interrupts = mmio_lock_acquire();
+    const bool mapped = paging_map_mmio_page_unlocked(
+        physical_address, virtual_address);
+    mmio_lock_release(restore_interrupts);
+    return mapped;
+}
+
+bool paging_map_mmio_page_temporary(
+    uint64_t physical_address, volatile uint32_t **virtual_address) {
+    const bool restore_interrupts = mmio_lock_acquire();
+    const bool mapped = paging_map_mmio_page_temporary_unlocked(
+        physical_address, virtual_address);
+    mmio_lock_release(restore_interrupts);
+    return mapped;
 }
 
 /*

@@ -1,4 +1,5 @@
 #include "diagnostics.h"
+#include "frame_clock.h"
 
 #include "acpi.h"
 #include "firmware.h"
@@ -213,6 +214,27 @@ int main(void) {
                     NEXUS_CPU_FEATURE_AVX512F) == 0U,
                    "CPU feature masks must remain distinct");
     char output[256];
+
+    nexus_frame_clock_reset();
+    assert(nexus_diagnostics_command("performance", output, sizeof(output)));
+    assert(has(output, "frame pacing not active"));
+
+    assert(nexus_frame_clock_init(1000U, 60U, 100U));
+    assert(nexus_frame_clock_due(100U));
+    nexus_frame_clock_record_present(100U);
+    assert(nexus_frame_clock_due(116U));
+    nexus_frame_clock_record_present(118U);
+    struct nexus_frame_clock_stats frame_stats;
+    assert(nexus_frame_clock_get_stats(&frame_stats));
+    assert(frame_stats.frames_presented == 2U);
+    assert(frame_stats.last_lateness_ticks == 2U);
+    assert(nexus_diagnostics_command("performance", output, sizeof(output)));
+    assert(has(output, "target 60 Hz") && has(output, "timer 1000 Hz"));
+    assert(has(output, "completed frames 2"));
+    assert(has(output, "missed deadlines 0"));
+    assert(has(output, "lateness last/max 2/2 ticks"));
+    assert(nexus_diagnostics_command("perf", output, sizeof(output)));
+    nexus_frame_clock_reset();
 
     assert(nexus_diagnostics_command("cpu", output, sizeof(output)));
     assert(has(output, "GenuineIntel") && has(output, "AVX2-hw yes"));

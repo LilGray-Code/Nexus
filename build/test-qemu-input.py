@@ -224,6 +224,8 @@ def initialize_cursor_state(log: str) -> None:
     if traced:
         _fallback_cursor_position = None
         return
+    if _fallback_cursor_position is not None:
+        return
     match = re.search(
         r"NEXUS FRAMEBUFFER SIZE width=(0x[0-9a-fA-F]+|[0-9]+) "
         r"height=(0x[0-9a-fA-F]+|[0-9]+)",
@@ -272,16 +274,21 @@ def wait_for_cursor_motion(
     baseline_positions: list[tuple[int, int, int, int]],
     description: str,
     fallback_delta: tuple[int, int] | None = None,
+    baseline_trace_count: int = 0,
+    baseline_dispatch_count: int = 0,
 ) -> tuple[int, int, int, int]:
     """Require cursor motion through the real input dispatcher and on-screen."""
     if not baseline_positions:
         raise RuntimeError("Nexus has no framebuffer cursor baseline")
     baseline = baseline_positions[-1]
-    before = serial_log.read_text(encoding="utf-8", errors="replace")
-    baseline_trace = _trace_cursor_positions(before)
 
-    if baseline_trace:
-        baseline_count = len(baseline_trace)
+    # Diagnostic builds prove the exact rasterized cursor coordinates. The
+    # production ISO omits per-frame serial tracing, so it instead requires a
+    # new mouse event at the shared desktop dispatcher and advances the
+    # expected cursor by the QMP relative delta.
+    initial_log = serial_log.read_text(encoding="utf-8", errors="replace")
+    if _trace_cursor_positions(initial_log):
+        baseline_count = baseline_trace_count
 
         def moved(log: str) -> bool:
             current = _trace_cursor_positions(log)
@@ -290,10 +297,11 @@ def wait_for_cursor_motion(
                 for x, y, _width, _height in current[baseline_count:]
             )
 
-        log = wait_for_predicate(serial_log, moved, description, timeout=8)
-        current = _trace_cursor_positions(log)
+        log = wait_for_predicate(
+            serial_log, moved, description, timeout=8
+        )
         moved_positions = [
-            position for position in current[baseline_count:]
+            position for position in _trace_cursor_positions(log)[baseline_count:]
             if position[0] > baseline[0] and position[1] > baseline[1]
         ]
         if not moved_positions:
@@ -304,10 +312,9 @@ def wait_for_cursor_motion(
             raise RuntimeError(
                 "release cursor tracking requires the expected relative motion"
             )
-        dispatch_count = mouse_dispatch_count(before)
         log = wait_for_predicate(
             serial_log,
-            lambda text: mouse_dispatch_count(text) > dispatch_count,
+            lambda text: mouse_dispatch_count(text) > baseline_dispatch_count,
             description,
             timeout=8,
         )
@@ -686,14 +693,17 @@ def exercise_usb_inputs(
     # Move the device and require the cursor to be repainted at new X/Y
     # framebuffer coordinates. This tests the complete HID -> input queue ->
     # desktop pointer state -> rasterized cursor path.
-    before_cursor = cursor_positions(
-        serial_log.read_text(encoding="utf-8", errors="replace")
-    )
+    before_log = serial_log.read_text(encoding="utf-8", errors="replace")
+    before_cursor = cursor_positions(before_log)
+    before_trace_count = len(_trace_cursor_positions(before_log))
+    before_dispatch_count = mouse_dispatch_count(before_log)
     qmp.hmp("mouse_move 48 24")
     cursor = wait_for_cursor_motion(
         serial_log, before_cursor,
         "USB mouse movement to reach the shared input dispatcher",
         fallback_delta=(48, 24),
+        baseline_trace_count=before_trace_count,
+        baseline_dispatch_count=before_dispatch_count,
     )
     print(
         "USB cursor moved to framebuffer position "
@@ -849,14 +859,17 @@ def exercise_ps2_inputs(qmp: QMP, serial_log: Path, mode: str) -> None:
     initialize_cursor_state(
         serial_log.read_text(encoding="utf-8", errors="replace")
     )
-    before_cursor = cursor_positions(
-        serial_log.read_text(encoding="utf-8", errors="replace")
-    )
+    before_log = serial_log.read_text(encoding="utf-8", errors="replace")
+    before_cursor = cursor_positions(before_log)
+    before_trace_count = len(_trace_cursor_positions(before_log))
+    before_dispatch_count = mouse_dispatch_count(before_log)
     qmp.hmp("mouse_move 48 24")
     cursor = wait_for_cursor_motion(
         serial_log, before_cursor,
         "PS/2 mouse movement to reach the shared input dispatcher",
         fallback_delta=(48, 24),
+        baseline_trace_count=before_trace_count,
+        baseline_dispatch_count=before_dispatch_count,
     )
     print(
         "PS/2 cursor moved to framebuffer position "

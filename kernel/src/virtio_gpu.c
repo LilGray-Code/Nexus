@@ -30,6 +30,8 @@
 #define VIRTIO_GPU_CMD_CTX_ATTACH_RESOURCE 0x0202U
 #define VIRTIO_GPU_CMD_CTX_DETACH_RESOURCE 0x0203U
 #define VIRTIO_GPU_CMD_RESOURCE_CREATE_3D 0x0204U
+#define VIRTIO_GPU_CMD_TRANSFER_TO_HOST_3D 0x0205U
+#define VIRTIO_GPU_CMD_TRANSFER_FROM_HOST_3D 0x0206U
 #define VIRTIO_GPU_CMD_SUBMIT_3D 0x0207U
 #define VIRTIO_GPU_RESP_OK_NODATA 0x1100U
 #define VIRTIO_GPU_RESP_OK_DISPLAY_INFO 0x1101U
@@ -1624,7 +1626,7 @@ static bool gpu_verify_desktop_readback(void) {
      */
     const struct virtio_gpu_transfer_3d request = {
         .header = {
-            .type = 0x0206U, /* VIRTIO_GPU_CMD_TRANSFER_FROM_HOST_3D */
+            .type = VIRTIO_GPU_CMD_TRANSFER_FROM_HOST_3D,
             .flags = 0U,
             .fence_id = 0U,
             .context_id = VIRTIO_GPU_CONTEXT_ID,

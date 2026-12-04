@@ -100,6 +100,20 @@ bool virtio_gpu_display_set_mode(uint32_t scanout_id,
                                  uint32_t width, uint32_t height);
 bool virtio_gpu_display_verify_mode(uint32_t scanout_id,
                                     uint32_t width, uint32_t height);
+
+/* Start/stop a Virgl-backed 3D scanout compositor. It is available only
+ * when the selected VirtIO GPU advertises and successfully initializes a
+ * compatible Virgl context. The CPU framebuffer remains the recovery shadow.
+ */
+bool virtio_gpu_3d_renderer_start(uint32_t width, uint32_t height);
+bool virtio_gpu_3d_renderer_active(void);
+bool virtio_gpu_3d_renderer_fill_rect(uint32_t x, uint32_t y,
+                                      uint32_t width, uint32_t height,
+                                      uint8_t red, uint8_t green,
+                                      uint8_t blue, uint8_t alpha);
+bool virtio_gpu_3d_renderer_present(void);
+void virtio_gpu_3d_renderer_stop(void);
+
 bool virtio_gpu_3d_get_info(struct nexus_virtio_gpu_3d_info *info);
 /* Allocate a host-side Virgl resource and attach it to the active context. */
 bool virtio_gpu_3d_resource_create(

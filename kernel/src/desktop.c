@@ -378,9 +378,11 @@ static int64_t pointer_x;
 static int64_t pointer_y;
 static int64_t pointer_remainder_x;
 static int64_t pointer_remainder_y;
+#ifdef NEXUS_POINTER_TRACE
 static int64_t desktop_cursor_trace_x;
 static int64_t desktop_cursor_trace_y;
 static bool desktop_cursor_trace_valid;
+#endif
 #define DESKTOP_CURSOR_SAVE_MAX 64U
 static uint32_t desktop_cursor_saved_pixels[
     DESKTOP_CURSOR_SAVE_MAX * DESKTOP_CURSOR_SAVE_MAX];
@@ -389,6 +391,7 @@ static bool desktop_cursor_save_valid;
 static struct nexus_graphics_surface desktop_firmware_surface;
 static struct nexus_graphics_surface desktop_render_surface;
 static bool desktop_virtio_gpu_active;
+static bool desktop_virtio_gpu_3d_active;
 static uint64_t desktop_virtio_backing_width;
 static uint64_t desktop_virtio_backing_height;
 static bool desktop_ready;
@@ -1402,16 +1405,19 @@ static void desktop_draw_hardware_overview(uint64_t x, uint64_t y) {
         row += 16U;
         graphics_draw_text(x + 10U, row,
             gpu->hardware_2d_acceleration
-                ? "2D ENGINE: ACTIVE" : "2D ENGINE: NOT ENABLED",
+                ? "NATIVE 2D: ACTIVE" : "NATIVE 2D: NOT ENABLED",
             1U, gpu->hardware_2d_acceleration ? 108U : 239U,
             gpu->hardware_2d_acceleration ? 216U : 177U,
             gpu->hardware_2d_acceleration ? 229U : 119U);
+        const bool virtio_3d_active = gpu->virtio_3d_rendering_active;
+        const bool native_3d_active = gpu->hardware_3d_acceleration;
         graphics_draw_text(x + 178U, row,
-            gpu->hardware_3d_acceleration
-                ? "3D ENGINE: ACTIVE" : "3D ENGINE: NOT ENABLED",
-            1U, gpu->hardware_3d_acceleration ? 108U : 239U,
-            gpu->hardware_3d_acceleration ? 216U : 177U,
-            gpu->hardware_3d_acceleration ? 229U : 119U);
+            virtio_3d_active ? "VIRGL 3D: ACTIVE" :
+            native_3d_active ? "NATIVE 3D: ACTIVE" :
+                               "NATIVE 3D: NOT ENABLED",
+            1U, (virtio_3d_active || native_3d_active) ? 108U : 239U,
+            (virtio_3d_active || native_3d_active) ? 216U : 177U,
+            (virtio_3d_active || native_3d_active) ? 229U : 119U);
         row += 18U;
     }
     if (gpu_count > gpu_visible) {
@@ -4499,6 +4505,7 @@ void desktop_set_installer_mode(bool enabled) {
 
 bool desktop_show(const struct limine_framebuffer *framebuffer) {
     desktop_ready = false;
+    desktop_virtio_gpu_3d_active = false;
     if (framebuffer == NULL || framebuffer->address == NULL ||
         framebuffer->memory_model != LIMINE_FRAMEBUFFER_RGB) {
         serial_write("DESKTOP: no compatible RGB framebuffer; keeping serial console\r\n");
@@ -4589,8 +4596,15 @@ bool desktop_show(const struct limine_framebuffer *framebuffer) {
         return false;
     }
     serial_write("DESKTOP: graphics surface validated\r\n");
-    if (!desktop_virtio_gpu_active)
+    if (!desktop_virtio_gpu_active) {
         gpu_set_firmware_framebuffer_active(true);
+    } else if (virtio_gpu_3d_desktop_renderer_start()) {
+        desktop_virtio_gpu_3d_active = true;
+        serial_write("DESKTOP: Virgl 3D textured GPU compositor enabled\r\n");
+    } else {
+        desktop_virtio_gpu_3d_active = false;
+        serial_write("DESKTOP: Virgl draw path unavailable; using VirtIO 2D presentation\r\n");
+    }
     const struct nexus_display_info *display_config =
         nexus_display_get_info();
     if (display_config != NULL) {
@@ -4666,12 +4680,14 @@ bool desktop_show(const struct limine_framebuffer *framebuffer) {
     mouse_middle_was_down = false;
     mouse_back_was_down = false;
     mouse_forward_was_down = false;
-    files_last_click_valid = false;
-    desktop_context_menu_kind = DESKTOP_CONTEXT_NONE;
-    desktop_context_menu_selected = 0U;
+#ifdef NEXUS_POINTER_TRACE
     desktop_cursor_trace_x = 0;
     desktop_cursor_trace_y = 0;
     desktop_cursor_trace_valid = false;
+#endif
+    files_last_click_valid = false;
+    desktop_context_menu_kind = DESKTOP_CONTEXT_NONE;
+    desktop_context_menu_selected = 0U;
     keyboard_left_shift = false;
     keyboard_right_shift = false;
     keyboard_left_control = false;
@@ -4767,7 +4783,10 @@ static void desktop_paint_pointer(void) {
     /* The pointer only paints the composed backbuffer. Scanout is deferred
      * to desktop_present_pending() and paced at the monitor's refresh target.
      */
-    /* Keep serial diagnostics out of the high-frequency pointer path. */
+#ifdef NEXUS_POINTER_TRACE
+    /* CI-only cursor telemetry lets QEMU assert real pointer motion. Release
+     * builds omit this path so the mouse renderer never blocks on serial I/O.
+     */
     const uint64_t trace_dx = !desktop_cursor_trace_valid ? 8U :
         (pointer_x >= desktop_cursor_trace_x
             ? (uint64_t)(pointer_x - desktop_cursor_trace_x)
@@ -4790,6 +4809,7 @@ static void desktop_paint_pointer(void) {
         desktop_cursor_trace_y = pointer_y;
         desktop_cursor_trace_valid = true;
     }
+#endif
 }
 
 /* If a full shell compose is pending, the frame presenter will paint the
@@ -4818,12 +4838,26 @@ bool desktop_present_pending(void) {
         const size_t region_count = graphics_take_damage_regions(
             regions, NEXUS_GRAPHICS_MAX_DAMAGE_REGIONS);
         if (region_count == 0U) return false;
-        if (virtio_gpu_present_regions(regions, region_count)) {
+
+        bool gpu_presented = false;
+        bool two_d_fallback_safe = true;
+        if (desktop_virtio_gpu_3d_active) {
+            gpu_presented = virtio_gpu_3d_desktop_present_regions(
+                regions, region_count);
+            if (!gpu_presented) {
+                two_d_fallback_safe =
+                    virtio_gpu_3d_desktop_renderer_stop();
+                desktop_virtio_gpu_3d_active = false;
+                serial_write("DESKTOP: Virgl draw failed; restoring VirtIO 2D path\\r\\n");
+            }
+        }
+        if (!gpu_presented && two_d_fallback_safe)
+            gpu_presented = virtio_gpu_present_regions(regions, region_count);
+
+        if (gpu_presented) {
             presented = true;
         } else {
-            /* One complete firmware scanout copy recovers a failed VirtIO
-             * present. Subsequent frames return to the normal RAM backbuffer.
-             */
+            /* Preserve the CPU-built frame if both VirtIO paths fail. */
             const volatile uint8_t *source =
                 (const volatile uint8_t *)desktop_render_surface.address;
             volatile uint8_t *destination =
@@ -4841,16 +4875,18 @@ bool desktop_present_pending(void) {
                 for (uint64_t column = 0U; column < copy_bytes; ++column)
                     dst[column] = src[column];
             }
+            (void)virtio_gpu_3d_desktop_renderer_stop();
+            desktop_virtio_gpu_3d_active = false;
             virtio_gpu_stop();
             desktop_virtio_gpu_active = false;
             gpu_set_virtio_display_active(false);
             gpu_set_firmware_framebuffer_active(true);
             graphics_set_backbuffer_enabled(true);
             (void)graphics_init(&desktop_firmware_surface);
-            serial_write("DESKTOP: VirtIO present failed; firmware framebuffer fallback selected\r\n");
+            serial_write("DESKTOP: VirtIO present failed; firmware framebuffer fallback selected\\r\\n");
             presented = true;
         }
-    } else {
+    }else {
         struct nexus_graphics_damage damage;
         presented = graphics_present(&damage);
     }
@@ -7163,7 +7199,7 @@ static void terminal_execute(void) {
     if (terminal_input[0] == 'h' && terminal_input[1] == 'e' &&
         terminal_input[2] == 'l' && terminal_input[3] == 'p' &&
         terminal_input[4] == '\0') {
-        const char *s = "help about diag firmware acpi cpu pci drivers driverlist drivererrors driverrescan driverload NAME driverunload NAME netdiag storage logs trace debug sdk mem uptime net dns HOST http HOST ls cat FILE run FILE ps touch write save rm clear";
+        const char *s = "help about diag firmware acpi cpu pci drivers driverlist drivererrors driverrescan driverload NAME driverunload NAME netdiag storage gpu logs trace performance perf debug sdk mem uptime net dns HOST http HOST ls cat FILE run FILE ps touch write save rm clear";
         size_t i = 0; while (s[i] != '\0' && i < sizeof(terminal_output)-1U) { terminal_output[i]=s[i]; ++i; }
         terminal_output[i]='\0';
     } else if (terminal_input[0]=='a' && terminal_input[1]=='b' &&

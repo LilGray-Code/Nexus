@@ -460,7 +460,7 @@ jobs:
       - name: Build dual-mode ISO
         run: |
           chmod +x build/build-iso.sh
-          EXTRA_CFLAGS="-DNEXUS_STORAGE_SELFTEST -DNEXUS_INSTALLER_ENABLE_DESTRUCTIVE_WRITES" ./build/build-iso.sh
+          EXTRA_CFLAGS="-DNEXUS_STORAGE_SELFTEST -DNEXUS_INSTALLER_ENABLE_DESTRUCTIVE_WRITES -DNEXUS_POINTER_TRACE" ./build/build-iso.sh
 
       - name: Install boot payloads to a disposable disk and boot installed UEFI target via USB mass storage
         shell: bash
@@ -885,7 +885,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          EXTRA_CFLAGS="-DNEXUS_INSTALLER_ENABLE_DESTRUCTIVE_WRITES" ./build/build-iso.sh
+          EXTRA_CFLAGS="-DNEXUS_INSTALLER_ENABLE_DESTRUCTIVE_WRITES -DNEXUS_POINTER_TRACE" ./build/build-iso.sh
           truncate -s 16G /tmp/nexus-ui-target.img
           cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/nexus-ui-vars.fd
           rm -f /tmp/nexus-installer-qmp.sock installer-ui-serial.log
@@ -1081,7 +1081,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          EXTRA_CFLAGS="-DNEXUS_INSTALLER_ENABLE_DESTRUCTIVE_WRITES" ./build/build-iso.sh
+          EXTRA_CFLAGS="-DNEXUS_INSTALLER_ENABLE_DESTRUCTIVE_WRITES -DNEXUS_POINTER_TRACE" ./build/build-iso.sh
           truncate -s 16G /tmp/nexus-sata-target.img /tmp/nexus-sata-decoy.img
           cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/nexus-sata-vars.fd
           rm -f /tmp/nexus-sata-installer-qmp.sock installer-sata-serial.log

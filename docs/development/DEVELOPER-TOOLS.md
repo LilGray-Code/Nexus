@@ -21,8 +21,10 @@ Built-in commands currently include:
 | `dns HOST` | Bounded IPv4 DNS lookup |
 | `http HOST` | Bounded HTTP/1.0 test on TCP port 80; this is not an HTTPS test |
 | `storage` | Registered block-device/controller inventory and read-only/mounted flags |
+| `gpu` | Active GPU render path, Virgl queue state, desktop compositor state, presented/failed frames, and last completion fence |
 | `logs`, `dmesg` | Recent captured serial/kernel output |
 | `trace` | Recent scheduler trace state |
+| `performance`, `perf` | Frame-pacing target, timer rate, completed presentations, missed deadlines, and presentation lateness |
 | `debug` | Explain the available debug channels |
 | `sdk`, `build` | Show native SDK build-tool entry points |
 | `ls`, `cat FILE` | Read the mounted VFS namespace |
@@ -54,6 +56,8 @@ The diagnostics commands query existing kernel inventories and do not reprogram 
 - **Drivers:** `drivers` shows PnP state counts; `driverlist` shows registered descriptors, versions, load state and bind/failure counters; `drivererrors` shows recent failed/blocked candidates. `driverrescan` retries retained records. `driverload NAME` requires a known descriptor and loaded dependencies. `driverunload NAME` refuses while a driver has active bindings or loaded dependents. These commands manage statically linked in-tree descriptors; they do not install an external binary driver package.
 - **Network:** registered interface count, first interface name, medium, and link status. `net` separately reports configured IPv4 and gateway values. `dns HOST` checks IPv4 DNS resolution. The current tools do not yet provide ping, packet capture, Wi-Fi RF survey, throughput testing, or TLS certificate-chain analysis.
 - **Storage:** controller/device counts, first device name, read-only capability and mounted state. It does not issue writes, benchmarks, SMART/NVMe health commands, or filesystem repair.
+- **GPU:** `gpu` reports the active render path and the live Virgl compositor counters. `desktop draw initialized` means the resources were allocated; the path is labelled 3D active only after a fenced draw has been presented and flushed. A VirtIO/Virgl host may use a physical GPU or a software renderer, so the guest-side status does not identify the host's actual GPU backend.
+- **Frame pacing:** `performance` reads the active desktop frame clock and reports its configured target refresh, timer frequency, completed frame count, skipped presentation deadlines, and latest/maximum lateness in timer ticks. These are pacing counters, not a measured FPS benchmark, GPU-utilization reading, or proof of hardware acceleration.
 
 Settings remains the graphical configuration surface. The existing categories include Personalization, Display, Input, Accessibility, System, Devices, Network, Storage, Power, Security, Applications, and About. Persistent desktop preferences use the Nexus Data configuration path; without a writable Data volume, settings that require persistence may remain session-only or unavailable.
 

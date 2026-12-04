@@ -13,6 +13,9 @@ on:
       - "installer/**"
       - "toolchain/**"
       - ".github/workflows/nexus-distributable-iso.yml"
+  pull_request:
+    branches:
+      - nexus-original-kernel-roadmap
   workflow_dispatch:
 
 permissions:
@@ -35,9 +38,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Refresh the hosted-runner package index so the Ubuntu mirror
+          # does not serve stale package versions from its mirror list.
+          timeout -k 10s 8m sudo apt-get update
           timeout -k 10s 8m sudo apt-get install -y --no-install-recommends \
             build-essential binutils curl git xorriso qemu-system-x86 ovmf \
-            file dosfstools mtools
+            file dosfstools mtools libvirglrenderer1 libegl1 \
+            libgl1-mesa-dri libglx-mesa0 libgbm1 qemu-system-modules-opengl \
+            qemu-system-gui xvfb xauth mesa-utils
 
       - name: Test bundled native and web Store entries
         shell: bash
@@ -167,6 +175,16 @@ jobs:
             -o /tmp/nexus-bluetooth-uart-host-test
           /tmp/nexus-bluetooth-uart-host-test
 
+      - name: Test bounded Virgl textured-quad command encoder
+        shell: bash
+        run: |
+          set -euo pipefail
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/virgl_protocol.c \
+            kernel/tests/virgl_protocol_test.c \
+            -o /tmp/nexus-virgl-protocol-test
+          /tmp/nexus-virgl-protocol-test
+
       - name: Test signed package and catalog parser contracts
         shell: bash
         run: |
@@ -186,7 +204,7 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x ./build/build-iso.sh
-          EXTRA_CFLAGS="-DNEXUS_INSTALLER_ENABLE_DESTRUCTIVE_WRITES" \
+          EXTRA_CFLAGS="-DNEXUS_INSTALLER_ENABLE_DESTRUCTIVE_WRITES -DNEXUS_POINTER_TRACE" \
             timeout -k 10s 90m ./build/build-iso.sh
           test -s release/NexusOS-OriginalKernel-x86_64.iso
           (cd release && sha256sum --check SHA256SUMS.txt)
@@ -370,6 +388,19 @@ jobs:
           grep -q "INSTALLER: verified kernel, UEFI loader, BIOS stage-2, and system-pack payloads available" installed-bios-serial.log
           grep -q "NEXUS K0 BOOT COMPLETE" installed-bios-serial.log
 
+      - name: Rebuild production ISO without CI-only pointer tracing
+        shell: bash
+        run: |
+          set -euo pipefail
+          EXTRA_CFLAGS="-DNEXUS_INSTALLER_ENABLE_DESTRUCTIVE_WRITES" \
+            timeout -k 10s 90m ./build/build-iso.sh
+          python3 build/release.py verify \
+            --iso release/NexusOS-OriginalKernel-x86_64.iso \
+            --kernel build/nexus-kernel.elf \
+            --system-pack build/system-pack/NEXUS-SYSTEM.NXP
+          (cd release && sha256sum --check SHA256SUMS.txt)
+          echo "Final release build excludes NEXUS_POINTER_TRACE."
+
       - name: Boot-check the distributable ISO with UEFI
         shell: bash
         run: |
@@ -402,6 +433,52 @@ jobs:
             grep -q "DESKTOP: using firmware framebuffer backend" distributable-uefi.log
             echo "UEFI boot succeeded with firmware-framebuffer fallback; VirtIO-GPU acceleration was not initialized."
           fi
+
+      - name: Verify Virgl 3D desktop composition and GPU pixel readback
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f virgl-desktop-serial.log /tmp/nexus-virgl-qemu.log
+          set +e
+          # GitHub-hosted runners do not expose a DRM render node. Use a
+          # software Mesa OpenGL context through Xvfb/GTK instead of QEMU's
+          # EGL-GBM headless backend, which requires /dev/dri/renderD*.
+          # Bound the OpenGL probe independently so a broken X/GL
+          # setup fails with a useful status instead of hanging the job.
+          timeout -k 2s 15s xvfb-run -a \
+            -s "-screen 0 1280x1024x24 +extension GLX +render -noreset" \
+            env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+            glxinfo -B | tee /tmp/nexus-virgl-glxinfo.log
+          grep -Eq "OpenGL renderer string: (llvmpipe|softpipe)" \
+            /tmp/nexus-virgl-glxinfo.log
+          # Time-bound the complete Xvfb + GTK + QEMU process tree, not only
+          # QEMU, so a stuck display wrapper cannot stall the release job.
+          timeout -k 2s 45s xvfb-run -a \
+            -s "-screen 0 1280x1024x24 +extension GLX +render -noreset" \
+            env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+            qemu-system-x86_64 \
+              -machine q35 -cpu qemu64 -m 1024M \
+              -device virtio-gpu-gl-pci,id=virgl0,disable-legacy=on \
+              -cdrom release/NexusOS-OriginalKernel-x86_64.iso \
+              -boot d -display gtk,gl=on \
+              -serial file:virgl-desktop-serial.log \
+              -monitor none -no-reboot -no-shutdown \
+              >/tmp/nexus-virgl-qemu.log 2>&1
+          status=$?
+          set -e
+          if [[ "$status" -ne 124 && "$status" -ne 137 && "$status" -ne 0 ]]; then
+            cat /tmp/nexus-virgl-qemu.log
+            echo "Virgl QEMU exited unexpectedly: $status"
+            exit "$status"
+          fi
+          cat /tmp/nexus-virgl-qemu.log
+          cat virgl-desktop-serial.log
+          grep -q "VIRTIO GPU: Virgl context and fence-backed command queue ready" virgl-desktop-serial.log
+          grep -q "VIRTIO GPU: persistent Virgl textured desktop renderer initialized" virgl-desktop-serial.log
+          grep -q "VIRTIO GPU: Virgl desktop render-target pixel readback passed" virgl-desktop-serial.log
+          grep -q "VIRTIO GPU: desktop Virgl frame presented after fenced textured draw" virgl-desktop-serial.log
+          grep -q "DESKTOP: Virgl 3D textured GPU compositor enabled" virgl-desktop-serial.log
+          ! grep -q "NEXUS CPU EXCEPTION" virgl-desktop-serial.log
 
       - name: Boot-check the distributable ISO with legacy BIOS
         shell: bash

@@ -14,10 +14,13 @@ struct nexus_pci_device;
  * The CPU rasterizer draws to that resource; present uploads modified
  * rectangles through TRANSFER_TO_HOST_2D and RESOURCE_FLUSH.
  *
- * The optional Virgl path exposes a bounded, synchronous 3D command-stream
- * submission interface only when the device advertises a compatible capset,
- * creates a Virgl context, and completes a fence-backed protocol smoke test.
- * This is not a Vulkan/OpenGL API or proof of hardware-rendered draw calls.
+ * When a compatible Virgl capset is available, the desktop also builds a
+ * persistent 3D compositor: it uploads the CPU-composed UI as a texture,
+ * submits a TGSI-shader DRAW_VBO workload into a 3D render target, waits for
+ * its completion fence, verifies target pixels by readback, then binds that
+ * target to scanout. This is a real guest-side 3D draw path, not a generic
+ * OpenGL/Vulkan application API. The host Virgl renderer may use a physical
+ * GPU or a software renderer, which the guest cannot distinguish.
  */
 bool virtio_gpu_start(uint64_t width, uint64_t height,
                       const struct nexus_graphics_surface *firmware_surface,
@@ -82,6 +85,14 @@ struct nexus_virtio_gpu_3d_info {
     uint32_t resources_created_total;
     uint32_t clear_commands_fenced;
     uint32_t last_clear_resource_id;
+    bool desktop_renderer_initialized;
+    bool desktop_renderer_scanout_bound;
+    uint32_t desktop_renderer_target_resource;
+    uint32_t desktop_renderer_texture_resource;
+    uint64_t desktop_frames_presented;
+    uint64_t desktop_frames_failed;
+    bool desktop_readback_verified;
+    uint64_t desktop_last_fence;
 };
 
 bool virtio_gpu_display_get_info(
@@ -101,6 +112,15 @@ bool virtio_gpu_display_set_mode(uint32_t scanout_id,
 bool virtio_gpu_display_verify_mode(uint32_t scanout_id,
                                     uint32_t width, uint32_t height);
 bool virtio_gpu_3d_get_info(struct nexus_virtio_gpu_3d_info *info);
+/* Initialize the persistent Virgl textured-quad desktop compositor. The
+ * source is Nexus's CPU UI framebuffer; Virgl samples it and rasterizes the
+ * final full-screen frame into a GPU render-target resource.
+ */
+bool virtio_gpu_3d_desktop_renderer_start(void);
+bool virtio_gpu_3d_desktop_present_regions(
+    const struct nexus_graphics_damage *regions, size_t count);
+bool virtio_gpu_3d_desktop_renderer_stop(void);
+bool virtio_gpu_3d_desktop_renderer_active(void);
 /* Allocate a host-side Virgl resource and attach it to the active context. */
 bool virtio_gpu_3d_resource_create(
     const struct nexus_virtio_gpu_3d_resource_desc *description,

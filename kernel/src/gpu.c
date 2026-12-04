@@ -8,6 +8,7 @@ static uint32_t adapter_count;
 static bool firmware_framebuffer_active;
 static bool virtio_display_active;
 static bool virtio_3d_submission_ready;
+static bool virtio_3d_renderer_active;
 static uint32_t virtio_3d_capset_id;
 
 static enum nexus_gpu_vendor identify_vendor(uint16_t vendor_id) {
@@ -148,6 +149,7 @@ bool gpu_init(void) {
     firmware_framebuffer_active = false;
     virtio_display_active = false;
     virtio_3d_submission_ready = false;
+    virtio_3d_renderer_active = false;
     virtio_3d_capset_id = 0U;
     for (uint32_t i = 0U; i < NEXUS_GPU_MAX_ADAPTERS; ++i)
         adapters[i] = (struct nexus_gpu_info){0};
@@ -257,10 +259,12 @@ const char *gpu_primary_name(void) {
 }
 
 const char *gpu_render_path_name(void) {
+    if (virtio_display_active && virtio_3d_renderer_active)
+        return "GPU: VIRTIO VIRGL 3D TEXTURED DESKTOP COMPOSITOR ACTIVE";
     if (virtio_display_active && virtio_3d_submission_ready)
-        return "GPU: VIRTIO HOST SCANOUT / CPU RASTER / VIRGL QUEUE READY";
+        return "GPU: VIRTIO 2D SCANOUT / CPU UI RASTER / VIRGL QUEUE READY";
     if (virtio_display_active)
-        return "GPU: VIRTIO HOST SCANOUT / CPU RASTER";
+        return "GPU: VIRTIO 2D SCANOUT / CPU UI RASTER";
     return firmware_framebuffer_active
         ? "GPU: FIRMWARE SCANOUT / CPU RASTER"
         : "GPU: CPU RASTER / FRAMEBUFFER PENDING";
@@ -290,5 +294,16 @@ void gpu_set_virtio_3d_submission_ready(bool ready, uint32_t capset_id) {
         if (adapters[i].vendor != NEXUS_GPU_VENDOR_VIRTIO) continue;
         adapters[i].virgl_command_submission_ready = ready;
         adapters[i].virgl_capset_id = virtio_3d_capset_id;
+    }
+}
+
+void gpu_set_virtio_3d_rendering_active(bool active) {
+    virtio_3d_renderer_active = active;
+    for (uint32_t i = 0U; i < adapter_count; ++i) {
+        if (adapters[i].vendor != NEXUS_GPU_VENDOR_VIRTIO) continue;
+        /* Do not infer physical host GPU hardware from a Virgl guest draw.
+         * The active virtual 3D compositor has its own explicit status bit.
+         */
+        adapters[i].virtio_3d_rendering_active = active;
     }
 }

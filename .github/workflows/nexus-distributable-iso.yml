@@ -13,6 +13,9 @@ on:
       - "installer/**"
       - "toolchain/**"
       - ".github/workflows/nexus-distributable-iso.yml"
+  pull_request:
+    branches:
+      - nexus-original-kernel-roadmap
   workflow_dispatch:
 
 permissions:

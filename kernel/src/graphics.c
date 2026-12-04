@@ -739,11 +739,6 @@ bool graphics_blit_xrgb8888(uint64_t x, uint64_t y, uint64_t width,
         return false;
     }
 
-    /* Native application image uploads are still CPU-backed. Rebind the
-     * 2D scanout before accepting one, rather than silently omitting pixels
-     * from a 3D-only display target.
-     */
-    graphics_gpu_renderer_stop();
     const uint64_t copy_width = width < graphics_logical_width() - x
         ? width : graphics_logical_width() - x;
     const uint64_t copy_height = height < graphics_logical_height() - y
@@ -753,6 +748,35 @@ bool graphics_blit_xrgb8888(uint64_t x, uint64_t y, uint64_t width,
 
     graphics_mark_damage(x, y, copy_width, copy_height);
     volatile uint8_t *base = (volatile uint8_t *)active_surface.address;
+    const bool gpu_small_native_blit = graphics_gpu_renderer_ready() &&
+        graphics_direct_mapping() && copy_width <= 64U &&
+        copy_height <= 64U && active_surface.red_mask_size == 8U &&
+        active_surface.red_mask_shift == 16U &&
+        active_surface.green_mask_size == 8U &&
+        active_surface.green_mask_shift == 8U &&
+        active_surface.blue_mask_size == 8U &&
+        active_surface.blue_mask_shift == 0U;
+    if (graphics_gpu_renderer_ready() && !gpu_small_native_blit)
+        graphics_gpu_renderer_stop();
+    if (gpu_small_native_blit) {
+        bool gpu_blit_ok = true;
+        for (uint64_t row = 0U; row < copy_height && gpu_blit_ok; ++row) {
+            const uint32_t *source = pixels + (size_t)row * stride_pixels;
+            uint64_t run = 0U;
+            while (run < copy_width) {
+                const uint32_t color = source[run];
+                uint64_t end = run + 1U;
+                while (end < copy_width && source[end] == color) ++end;
+                if (!graphics_gpu_draw_rect(
+                        x + run, y + row, end - run, 1U, color, 255U)) {
+                    gpu_blit_ok = false;
+                    break;
+                }
+                run = end;
+            }
+        }
+        if (!gpu_blit_ok) graphics_gpu_renderer_stop();
+    }
     const bool native_xrgb = graphics_direct_mapping() &&
         output_brightness_percent == 100U &&
         output_color_temperature_kelvin == 6500U &&

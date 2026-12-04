@@ -336,8 +336,12 @@ def move_cursor_to(qmp: QMP, serial_log: Path, target_x: int,
 
 
 def click_left_mouse(qmp: QMP) -> None:
-    """Inject a complete left-button edge through QMP's input-event path."""
-    select_usb_mouse(qmp)
+    """Click the USB mouse selected by the preceding move_cursor_to call.
+
+    Do not call select_usb_mouse here: it issues mouse_set, which changes
+    QEMU's active pointer backend after the cursor has already been placed.
+    Keep the backend stable between relative movement and the button edge.
+    """
     qmp.input([
         {"type": "btn", "data": {"button": "left", "down": True}},
     ])

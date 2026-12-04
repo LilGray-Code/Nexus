@@ -437,6 +437,9 @@ bool graphics_read_xrgb8888(uint64_t x, uint64_t y,
     return true;
 }
 
+/* Commit one coherent dirty region to the scanout target. With a RAM render
+ * surface this defers firmware framebuffer writes until the frame is complete.
+ */
 bool graphics_present(struct nexus_graphics_damage *damage) {
     if (!graphics_take_damage(damage)) return false;
     if (!backbuffer_active) return true;

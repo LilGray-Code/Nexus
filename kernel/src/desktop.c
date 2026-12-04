@@ -392,6 +392,7 @@ static bool desktop_virtio_gpu_active;
 static uint64_t desktop_virtio_backing_width;
 static uint64_t desktop_virtio_backing_height;
 static bool desktop_ready;
+static bool desktop_frame_clock_active;
 static bool installer_session_mode;
 static uint32_t desktop_display_monitor_selection;
 
@@ -4600,8 +4601,9 @@ bool desktop_show(const struct limine_framebuffer *framebuffer) {
         display_config->current_refresh_hz >= 30U &&
         display_config->current_refresh_hz <= NEXUS_FRAME_CLOCK_MAX_HZ)
         refresh_target_hz = display_config->current_refresh_hz;
-    if (!nexus_frame_clock_init(timer_frequency_hz(), refresh_target_hz,
-                                timer_subticks())) {
+    desktop_frame_clock_active = nexus_frame_clock_init(
+        timer_frequency_hz(), refresh_target_hz, timer_subticks());
+    if (!desktop_frame_clock_active) {
         serial_write("DESKTOP: frame clock unavailable; presentation remains event-driven\\r\\n");
     } else {
         serial_write("DESKTOP: frame pacing target Hz=");
@@ -4783,7 +4785,8 @@ static void draw_pointer(void) {
 }
 
 bool desktop_present_pending(void) {
-    if (!desktop_ready ||
+    if (!desktop_ready) return false;
+    if (desktop_frame_clock_active &&
         !nexus_frame_clock_due(timer_subticks())) return false;
 
     bool presented = false;
@@ -4830,7 +4833,7 @@ bool desktop_present_pending(void) {
         presented = graphics_present(&damage);
     }
 
-    if (presented)
+    if (presented && desktop_frame_clock_active)
         nexus_frame_clock_record_present(timer_subticks());
     return presented;
 }

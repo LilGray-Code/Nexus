@@ -4720,14 +4720,9 @@ static void draw_pointer(void) {
             NEXUS_GRAPHICS_MAX_DAMAGE_REGIONS];
         const size_t region_count = graphics_take_damage_regions(
             regions, NEXUS_GRAPHICS_MAX_DAMAGE_REGIONS);
-        for (size_t i = 0U; i < region_count; ++i) {
-            if (!virtio_gpu_present_region(regions[i].x, regions[i].y,
-                                           regions[i].width,
-                                           regions[i].height)) {
-                present_failed = true;
-                break;
-            }
-        }
+        if (region_count != 0U &&
+            !virtio_gpu_present_regions(regions, region_count))
+            present_failed = true;
     } else {
         (void)graphics_present(&damage);
     }

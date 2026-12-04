@@ -66,6 +66,7 @@ static uint8_t output_scale_percent = 100U;
 static uint8_t output_brightness_percent = 100U;
 static uint16_t output_color_temperature_kelvin = 6500U;
 static uint32_t graphics_unfilter_pixel(uint32_t pixel);
+static uint8_t unpack_channel(uint32_t pixel, uint8_t size, uint8_t shift);
 
 /* Optional Virgl renderer hooks. They are weak so the software framebuffer
  * tests remain independent of the VirtIO device implementation.
@@ -108,8 +109,6 @@ static bool graphics_gpu_draw_rect(uint64_t x, uint64_t y,
         alpha);
 }
 
-
-static uint8_t unpack_channel(uint32_t pixel, uint8_t size, uint8_t shift);
 
 static uint64_t graphics_logical_width(void) {
     if (!initialized || output_scale_percent == 0U) return 0U;

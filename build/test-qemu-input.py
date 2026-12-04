@@ -336,10 +336,15 @@ def move_cursor_to(qmp: QMP, serial_log: Path, target_x: int,
 
 
 def click_left_mouse(qmp: QMP) -> None:
+    """Inject a complete left-button edge through QMP's input-event path."""
     select_usb_mouse(qmp)
-    qmp.hmp("mouse_button 1")
+    qmp.input([
+        {"type": "btn", "data": {"button": "left", "down": True}},
+    ])
     time.sleep(0.08)
-    qmp.hmp("mouse_button 0")
+    qmp.input([
+        {"type": "btn", "data": {"button": "left", "down": False}},
+    ])
     time.sleep(0.08)
 
 

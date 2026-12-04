@@ -85,5 +85,7 @@ bool gpu_hardware_acceleration_available(void);
 void gpu_set_firmware_framebuffer_active(bool active);
 void gpu_set_virtio_display_active(bool active);
 void gpu_set_virtio_3d_submission_ready(bool ready, uint32_t capset_id);
+/* True only after a fenced GPU draw has been presented to a scanout. */
+void gpu_set_virtio_3d_rendering_active(bool active);
 
 #endif

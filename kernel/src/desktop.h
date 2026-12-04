@@ -17,5 +17,7 @@ enum nexus_desktop_process_test_result desktop_run_process_selftest(void);
 void desktop_set_installer_mode(bool enabled);
 bool desktop_show(const struct limine_framebuffer *framebuffer);
 void desktop_handle_input(const struct nexus_input_event *event);
+/* Present accumulated desktop damage at the configured frame cadence. */
+bool desktop_present_pending(void);
 
 #endif

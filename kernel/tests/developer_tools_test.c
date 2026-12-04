@@ -222,7 +222,7 @@ int main(void) {
     assert(has(output, "driver bindings 4"));
 
     assert(nexus_diagnostics_command("pci", output, sizeof(output)));
-    assert(has(output, "PCI functions 12") && has(output, "stored 12/128"));
+    assert(has(output, "PCI functions 12") && has(output, "stored 12/512"));
 
     assert(nexus_diagnostics_command("drivers", output, sizeof(output)));
     assert(has(output, "drivers 3") && has(output, "2/1/2"));

@@ -2443,23 +2443,30 @@ static void draw_shell(void) {
             graphics_draw_text_aa(text_x, text_y,
                 "INSTALL NEXUS - CHOOSE A DRIVE", 98304U,
                 245U, 250U, 255U);
-            graphics_draw_text(text_x, text_y + 28U,
-                "Scroll or use Page Up / Page Down to browse drives.",
-                1U, 121U, 208U, 228U);
             const size_t device_count = blockdev_count();
+            graphics_draw_text(text_x, text_y + 28U,
+                device_count == 0U
+                    ? "No supported storage drives were detected."
+                    : "Scroll or use Page Up / Page Down to browse drives.",
+                1U, 121U, 208U, 228U);
             char drive_counter[48] = {0};
-            char selected_number[21], total_number[21];
-            format_u64(installer_selected_device + 1U, selected_number);
-            format_u64(device_count, total_number);
             size_t counter_length = 0U;
-            hardware_append_text(drive_counter, sizeof(drive_counter),
-                                 &counter_length, "DRIVE ");
-            hardware_append_text(drive_counter, sizeof(drive_counter),
-                                 &counter_length, selected_number);
-            hardware_append_text(drive_counter, sizeof(drive_counter),
-                                 &counter_length, " OF ");
-            hardware_append_text(drive_counter, sizeof(drive_counter),
-                                 &counter_length, total_number);
+            if (device_count == 0U) {
+                hardware_append_text(drive_counter, sizeof(drive_counter),
+                                     &counter_length, "NO DRIVES");
+            } else {
+                char selected_number[21], total_number[21];
+                format_u64(installer_selected_device + 1U, selected_number);
+                format_u64(device_count, total_number);
+                hardware_append_text(drive_counter, sizeof(drive_counter),
+                                     &counter_length, "DRIVE ");
+                hardware_append_text(drive_counter, sizeof(drive_counter),
+                                     &counter_length, selected_number);
+                hardware_append_text(drive_counter, sizeof(drive_counter),
+                                     &counter_length, " OF ");
+                hardware_append_text(drive_counter, sizeof(drive_counter),
+                                     &counter_length, total_number);
+            }
             graphics_blend_round_rect(text_x + 386U, text_y + 22U,
                 134U, 20U, 6U, 25U, 78U, 98U, 242U);
             graphics_draw_text(text_x + 394U, text_y + 29U,

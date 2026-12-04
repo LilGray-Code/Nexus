@@ -82,6 +82,9 @@ struct nexus_virtio_gpu_3d_info {
     uint32_t resources_created_total;
     uint32_t clear_commands_fenced;
     uint32_t last_clear_resource_id;
+    bool desktop_renderer_active;
+    uint64_t desktop_blits_completed;
+    uint64_t desktop_frames_presented;
 };
 
 bool virtio_gpu_display_get_info(

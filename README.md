@@ -38,18 +38,22 @@ framebuffer desktop; it is not a Linux, Debian, or FreeBSD distribution.
   and a compatible capset, Nexus now also creates a persistent Virgl context,
   allocates tracked target/texture/vertex resources, uploads the CPU-built UI
   surface as a texture, and submits a TGSI-shader textured full-screen quad
-  through DRAW_VBO. The host GPU renderer rasterizes that quad into a Virgl
+  through DRAW_VBO. The host Virgl renderer rasterizes that quad into a 3D
   render target, which is then bound and flushed to the display scanout. Every
-  draw is fence-backed; the GPU Terminal command exposes renderer state,
-  presented/failed frame counts, and the last completion fence. The renderer is
-  enabled only after a real fenced draw and scanout flush succeeds. A failed
-  3D path attempts to return to the existing VirtIO 2D presentation path, then
-  to the firmware framebuffer. The CPU still rasterizes the UI widgets and
-  glyphs into the source surface; the GPU performs the final textured
-  composition/draw, not yet every primitive in the UI. A Virgl host may execute
-  through a physical GPU or a software renderer, so guest-side fence success
-  does not establish which host device did the work. The QEMU Virgl test uses
-  the host's Virgl renderer and is distinct from physical-GPU certification.
+  draw is fence-backed; the first frame is additionally read back from the
+  render target and sampled against the CPU source surface before the 3D path
+  is declared active. The GPU Terminal command exposes renderer state,
+  verified presented/failed frame counts, and the last completion fence. A
+  failed 3D path attempts to return to the existing VirtIO 2D presentation
+  path, then to the firmware framebuffer. The CPU still rasterizes the UI
+  widgets and glyphs into the source surface; the GPU performs the final
+  textured composition/draw, not yet every primitive in the UI. A Virgl host
+  may execute through a physical GPU or a software renderer, so guest-side
+  fence success does not establish which host device did the work. The QEMU
+  CI test now exercises the complete guest shader/draw/fence/readback path using
+  Mesa llvmpipe through an Xvfb OpenGL context; this verifies the Virgl
+  protocol path, not native Intel/AMD/NVIDIA hardware acceleration or
+  physical-GPU certification.
   This is not yet a general OpenGL/Vulkan API: there is no guest OpenGL/Mesa
   frontend, Vulkan ICD, reusable shader compiler, asynchronous GPU scheduler,
   complete GPU memory manager, or native Intel/AMD/NVIDIA command-engine driver.

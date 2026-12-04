@@ -274,9 +274,8 @@ def wait_for_cursor_motion(
     baseline = baseline_positions[-1]
 
     # Diagnostic builds prove the exact rasterized cursor coordinates. The
-    # production ISO omits per-frame serial tracing, so it instead requires a
-    # new mouse event at the shared desktop dispatcher and advances the
-    # expected cursor by the QMP relative delta.
+    # production ISO omits per-frame serial tracing, so track the commanded
+    # relative movement and verify it with subsequent real UI click actions.
     initial_log = serial_log.read_text(encoding="utf-8", errors="replace")
     if _trace_cursor_positions(initial_log):
         baseline_count = baseline_trace_count

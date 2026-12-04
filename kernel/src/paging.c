@@ -187,6 +187,34 @@ static bool paging_map_kernel_bss_page(
     return true;
 }
 
+
+bool paging_kernel_mapping_present(uint64_t virtual_address) {
+    uint64_t cr3 = 0U, cr4 = 0U;
+    __asm__ volatile ("mov %%cr3, %0" : "=r"(cr3));
+    __asm__ volatile ("mov %%cr4, %0" : "=r"(cr4));
+    const unsigned int levels = (cr4 & CR4_LA57) != 0U ? 5U : 4U;
+    volatile uint64_t *table = (volatile uint64_t *)
+        memory_phys_to_virt(cr3 & PAGE_ADDRESS_MASK);
+    if (table == NULL) return false;
+
+    for (unsigned int level = levels; level > 1U; --level) {
+        const unsigned int shift = 12U + 9U * (level - 1U);
+        const size_t index =
+            (size_t)((virtual_address >> shift) & 0x1FFU);
+        const uint64_t entry = table[index];
+        if ((entry & PAGE_PRESENT) == 0U) return false;
+        if ((entry & PAGE_LARGE) != 0U)
+            return level == 2U || level == 3U;
+        table = (volatile uint64_t *)
+            memory_phys_to_virt(entry & PAGE_ADDRESS_MASK);
+        if (table == NULL) return false;
+    }
+
+    const size_t leaf_index =
+        (size_t)((virtual_address >> 12) & 0x1FFU);
+    return (table[leaf_index] & PAGE_PRESENT) != 0U;
+}
+
 bool paging_map_kernel_bss(uint64_t virtual_base, uint64_t physical_base,
                            uint64_t bss_start, uint64_t bss_end) {
     if (bss_start < virtual_base || bss_end <= bss_start ||

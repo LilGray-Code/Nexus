@@ -443,14 +443,20 @@ jobs:
           # GitHub-hosted runners do not expose a DRM render node. Use a
           # software Mesa OpenGL context through Xvfb/GTK instead of QEMU's
           # EGL-GBM headless backend, which requires /dev/dri/renderD*.
-          xvfb-run -a -s "-screen 0 1280x1024x24 +extension GLX +render -noreset" \
+          # Bound the OpenGL probe independently so a broken X/GL
+          # setup fails with a useful status instead of hanging the job.
+          timeout -k 2s 15s xvfb-run -a \
+            -s "-screen 0 1280x1024x24 +extension GLX +render -noreset" \
             env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
             glxinfo -B | tee /tmp/nexus-virgl-glxinfo.log
           grep -Eq "OpenGL renderer string: (llvmpipe|softpipe)" \
             /tmp/nexus-virgl-glxinfo.log
-          xvfb-run -a -s "-screen 0 1280x1024x24 +extension GLX +render -noreset" \
+          # Time-bound the complete Xvfb + GTK + QEMU process tree, not only
+          # QEMU, so a stuck display wrapper cannot stall the release job.
+          timeout -k 2s 45s xvfb-run -a \
+            -s "-screen 0 1280x1024x24 +extension GLX +render -noreset" \
             env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
-            timeout -k 2s 40s qemu-system-x86_64 \
+            qemu-system-x86_64 \
               -machine q35 -cpu qemu64 -m 1024M \
               -device virtio-gpu-gl-pci,id=virgl0 \
               -cdrom release/NexusOS-OriginalKernel-x86_64.iso \

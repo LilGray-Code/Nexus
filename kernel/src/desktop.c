@@ -38,6 +38,7 @@
 #include "input.h"
 #include "serial.h"
 #include "memory.h"
+#include "paging.h"
 #include "timer.h"
 #include "text_buffer.h"
 #include "partition_plan.h"
@@ -4641,6 +4642,9 @@ bool desktop_show(const struct limine_framebuffer *framebuffer) {
         serial_write("\r\n");
     }
     active_view = installer_session_mode ? DESKTOP_INSTALLER : DESKTOP_HOME;
+    serial_write(paging_kernel_mapping_present((uint64_t)(uintptr_t)&browser_history)
+        ? "PAGING: browser-history BSS mapped at desktop initialization\r\n"
+        : "PAGING: browser-history BSS MISSING at desktop initialization\r\n");
     nexus_browser_history_init(&browser_history);
     browser_address_length = 0U;
     browser_address[0] = '\0';

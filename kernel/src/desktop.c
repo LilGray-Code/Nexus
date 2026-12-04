@@ -9389,6 +9389,14 @@ void desktop_handle_input(const struct nexus_input_event *event) {
                 installer_select_delta(false);
             } else if (event->scancode == 0x50U && blockdev_count() > 0U) {
                 installer_select_delta(true);
+            } else if (event->scancode == 0x49U && blockdev_count() > 0U) {
+                installer_select_page(false);
+            } else if (event->scancode == 0x51U && blockdev_count() > 0U) {
+                installer_select_page(true);
+            } else if (event->scancode == 0x47U && blockdev_count() > 0U) {
+                installer_select_device(0U);
+            } else if (event->scancode == 0x4FU && blockdev_count() > 0U) {
+                installer_select_device(blockdev_count() - 1U);
             } else if (event->scancode == 0x1CU) {
                 if (installer_drive_dropdown_open) {
                     installer_drive_dropdown_open = false;

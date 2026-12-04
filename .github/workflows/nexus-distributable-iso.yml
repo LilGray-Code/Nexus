@@ -41,7 +41,7 @@ jobs:
           timeout -k 10s 5m sudo apt-get update
           timeout -k 10s 8m sudo apt-get install -y --no-install-recommends \
             build-essential binutils curl git xorriso qemu-system-x86 \
-            qemu-system-modules-opengl ovmf \
+            qemu-system-modules-opengl qemu-system-gui ovmf xvfb \
             file dosfstools mtools libvirglrenderer1 libegl1 \
             libgl1-mesa-dri libgbm1
 
@@ -425,12 +425,12 @@ jobs:
           set -euo pipefail
           rm -f virgl-desktop-serial.log /tmp/nexus-virgl-qemu.log
           set +e
-          LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless \
-            timeout -k 2s 40s qemu-system-x86_64 \
+          LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+            xvfb-run -a timeout -k 2s 40s qemu-system-x86_64 \
               -machine q35 -cpu qemu64 -m 1024M \
               -device virtio-gpu-gl-pci,id=virgl0 \
               -cdrom release/NexusOS-OriginalKernel-x86_64.iso \
-              -boot d -display egl-headless \
+              -boot d -display gtk,gl=on \
               -serial file:virgl-desktop-serial.log \
               -monitor none -no-reboot -no-shutdown \
               >/tmp/nexus-virgl-qemu.log 2>&1

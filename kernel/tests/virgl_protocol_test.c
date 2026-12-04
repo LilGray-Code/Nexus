@@ -82,6 +82,14 @@ static void test_textured_quad_stream(void) {
             assert(stream[cursor + 3U] == 1U);
             found_texture_view = true;
         }
+        if (command == 4U) {
+            assert(object == 0U && payload == 7U);
+            assert(stream[cursor + 1U] == 0U);
+            /* 1920x1080 produces exact 960x540 binary32 viewport halves. */
+            assert(stream[cursor + 2U] == 0x44700000U);
+            assert(stream[cursor + 3U] == 0x44070000U);
+            assert(stream[cursor + 4U] == 0x3F000000U);
+        }
         if (command == 8U) {
             assert(object == 0U && payload == 12U);
             assert(stream[cursor + 2U] == 6U);

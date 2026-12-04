@@ -1405,16 +1405,19 @@ static void desktop_draw_hardware_overview(uint64_t x, uint64_t y) {
         row += 16U;
         graphics_draw_text(x + 10U, row,
             gpu->hardware_2d_acceleration
-                ? "2D ENGINE: ACTIVE" : "2D ENGINE: NOT ENABLED",
+                ? "NATIVE 2D: ACTIVE" : "NATIVE 2D: NOT ENABLED",
             1U, gpu->hardware_2d_acceleration ? 108U : 239U,
             gpu->hardware_2d_acceleration ? 216U : 177U,
             gpu->hardware_2d_acceleration ? 229U : 119U);
+        const bool virtio_3d_active = gpu->virtio_3d_rendering_active;
+        const bool native_3d_active = gpu->hardware_3d_acceleration;
         graphics_draw_text(x + 178U, row,
-            gpu->hardware_3d_acceleration
-                ? "3D ENGINE: ACTIVE" : "3D ENGINE: NOT ENABLED",
-            1U, gpu->hardware_3d_acceleration ? 108U : 239U,
-            gpu->hardware_3d_acceleration ? 216U : 177U,
-            gpu->hardware_3d_acceleration ? 229U : 119U);
+            virtio_3d_active ? "VIRGL 3D: ACTIVE" :
+            native_3d_active ? "NATIVE 3D: ACTIVE" :
+                               "NATIVE 3D: NOT ENABLED",
+            1U, (virtio_3d_active || native_3d_active) ? 108U : 239U,
+            (virtio_3d_active || native_3d_active) ? 216U : 177U,
+            (virtio_3d_active || native_3d_active) ? 229U : 119U);
         row += 18U;
     }
     if (gpu_count > gpu_visible) {

@@ -7612,13 +7612,9 @@ static void installer_select_page(bool next) {
     size_t target = installer_selected_device;
     if (next) {
         const size_t last = count - 1U;
-        target = target > last - (target < last ? target : last)
-            ? last : target;
-        if (target < last) {
-            const size_t remaining = last - target;
-            target += remaining < INSTALLER_DRIVE_LIST_ROWS
-                ? remaining : INSTALLER_DRIVE_LIST_ROWS;
-        }
+        const size_t remaining = last - target;
+        target += remaining < INSTALLER_DRIVE_LIST_ROWS
+            ? remaining : INSTALLER_DRIVE_LIST_ROWS;
     } else {
         target = target > INSTALLER_DRIVE_LIST_ROWS
             ? target - INSTALLER_DRIVE_LIST_ROWS : 0U;

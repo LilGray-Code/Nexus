@@ -40,9 +40,20 @@ static bool virgl_bind_object(struct virgl_builder *builder,
            virgl_push(builder, handle);
 }
 
-static uint32_t virgl_float_bits(float value) {
-    union { float f; uint32_t u; } bits = { .f = value };
-    return bits.u;
+/*
+ * Encode value / 2 as an IEEE-754 binary32 value using integer arithmetic.
+ * The freestanding kernel disables SSE, so command construction must not
+ * rely on the floating-point calling convention or emit FP instructions.
+ */
+static uint32_t virgl_half_integer_bits(uint32_t value) {
+    if (value == 0U) return 0U;
+    uint32_t exponent = 0U;
+    for (uint32_t scan = value; scan > 1U; scan >>= 1U)
+        ++exponent;
+    const uint32_t leading_bit = 1U << exponent;
+    const uint32_t fraction = (uint32_t)(
+        ((uint64_t)(value - leading_bit) << 23) / leading_bit);
+    return ((exponent + 126U) << 23) | fraction;
 }
 
 static size_t virgl_string_length(const char *value) {
@@ -186,12 +197,12 @@ bool nexus_virgl_encode_textured_quad(
     if (!virgl_command(&builder, 1U, (uint8_t)object_rasterizer, 9U) ||
         !virgl_push(&builder, rasterizer_handle) ||
         !virgl_push(&builder, (1U << 1) | (1U << 29)) ||
-        !virgl_push(&builder, virgl_float_bits(1.0F)) ||
+        !virgl_push(&builder, 0x3F800000U) ||
         !virgl_push(&builder, 0U) || !virgl_push(&builder, 0U) ||
-        !virgl_push(&builder, virgl_float_bits(1.0F)) ||
-        !virgl_push(&builder, virgl_float_bits(0.0F)) ||
-        !virgl_push(&builder, virgl_float_bits(0.0F)) ||
-        !virgl_push(&builder, virgl_float_bits(0.0F)) ||
+        !virgl_push(&builder, 0x3F800000U) ||
+        !virgl_push(&builder, 0U) ||
+        !virgl_push(&builder, 0U) ||
+        !virgl_push(&builder, 0U) ||
         !virgl_bind_object(&builder, (uint8_t)object_rasterizer,
                            rasterizer_handle))
         return false;
@@ -234,9 +245,9 @@ bool nexus_virgl_encode_textured_quad(
         wrap | (wrap << 3) | (wrap << 6) |
         (linear << 9) | (mip_none << 11) | (linear << 13);
     if (!virgl_push(&builder, sampler_s0) ||
-        !virgl_push(&builder, virgl_float_bits(0.0F)) ||
-        !virgl_push(&builder, virgl_float_bits(0.0F)) ||
-        !virgl_push(&builder, virgl_float_bits(0.0F)) ||
+        !virgl_push(&builder, 0U) ||
+        !virgl_push(&builder, 0U) ||
+        !virgl_push(&builder, 0U) ||
         !virgl_push(&builder, 0U) || !virgl_push(&builder, 0U) ||
         !virgl_push(&builder, 0U) || !virgl_push(&builder, 0U) ||
         !virgl_command(&builder, 10U, 0U, 3U) ||
@@ -256,14 +267,14 @@ bool nexus_virgl_encode_textured_quad(
         !virgl_command(&builder, 4U, 0U, 7U) ||
         !virgl_push(&builder, 0U))
         return false;
-    const float half_width = (float)width / 2.0F;
-    const float half_height = (float)height / 2.0F;
-    if (!virgl_push(&builder, virgl_float_bits(half_width)) ||
-        !virgl_push(&builder, virgl_float_bits(half_height)) ||
-        !virgl_push(&builder, virgl_float_bits(0.5F)) ||
-        !virgl_push(&builder, virgl_float_bits(half_width)) ||
-        !virgl_push(&builder, virgl_float_bits(half_height)) ||
-        !virgl_push(&builder, virgl_float_bits(0.5F)) ||
+    const uint32_t half_width_bits = virgl_half_integer_bits(width);
+    const uint32_t half_height_bits = virgl_half_integer_bits(height);
+    if (!virgl_push(&builder, half_width_bits) ||
+        !virgl_push(&builder, half_height_bits) ||
+        !virgl_push(&builder, 0x3F000000U) ||
+        !virgl_push(&builder, half_width_bits) ||
+        !virgl_push(&builder, half_height_bits) ||
+        !virgl_push(&builder, 0x3F000000U) ||
         !virgl_command(&builder, 6U, 0U, 3U) ||
         !virgl_push(&builder, 20U) || !virgl_push(&builder, 0U) ||
         !virgl_push(&builder, vertex_buffer_id))

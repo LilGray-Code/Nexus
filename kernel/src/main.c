@@ -362,6 +362,40 @@ static bool register_boot_services(void) {
 }
 
 
+static int16_t main_take_mouse_delta_chunk(int32_t *remaining) {
+    if (remaining == NULL || *remaining == 0) return 0;
+    if (*remaining > INT16_MAX) {
+        *remaining -= INT16_MAX;
+        return INT16_MAX;
+    }
+    if (*remaining < INT16_MIN) {
+        *remaining -= INT16_MIN;
+        return INT16_MIN;
+    }
+    const int16_t chunk = (int16_t)*remaining;
+    *remaining = 0;
+    return chunk;
+}
+
+/* Coalesce a burst of relative pointer reports into one render update.
+ * Large accumulated motion is emitted in bounded int16 chunks; clicks and
+ * wheel input are dispatched separately by the event loop to preserve order.
+ */
+static void main_dispatch_mouse_motion(uint32_t buttons,
+                                       int32_t dx, int32_t dy) {
+    while (dx != 0 || dy != 0) {
+        const struct nexus_input_event combined = {
+            .type = NEXUS_INPUT_MOUSE,
+            .mouse_buttons = buttons,
+            .mouse_dx = main_take_mouse_delta_chunk(&dx),
+            .mouse_dy = main_take_mouse_delta_chunk(&dy),
+            .mouse_wheel = 0,
+            .mouse_horizontal_wheel = 0
+        };
+        desktop_handle_input(&combined);
+    }
+}
+
 void kmain(void) {
     __asm__ volatile ("cli" : : : "memory");
     serial_init();
@@ -1135,8 +1169,38 @@ void kmain(void) {
         xhci_poll();
         ac97_poll();
         struct nexus_input_event event;
+        bool pending_mouse_motion = false;
+        int32_t pending_mouse_dx = 0;
+        int32_t pending_mouse_dy = 0;
+        uint32_t pending_mouse_buttons = 0U;
         while (input_pop_event(&event)) {
-            desktop_handle_input(&event);
+            const bool plain_mouse_motion =
+                event.type == NEXUS_INPUT_MOUSE &&
+                event.mouse_wheel == 0 &&
+                event.mouse_horizontal_wheel == 0 &&
+                (!pending_mouse_motion ||
+                 event.mouse_buttons == pending_mouse_buttons);
+            if (plain_mouse_motion) {
+                if (!pending_mouse_motion) {
+                    pending_mouse_motion = true;
+                    pending_mouse_buttons = event.mouse_buttons;
+                }
+                pending_mouse_dx += event.mouse_dx;
+                pending_mouse_dy += event.mouse_dy;
+            } else {
+                /* Flush motion before any click, wheel or keyboard action so
+                 * pointer hit testing and event ordering remain deterministic.
+                 */
+                if (pending_mouse_motion) {
+                    main_dispatch_mouse_motion(pending_mouse_buttons,
+                        pending_mouse_dx, pending_mouse_dy);
+                    pending_mouse_motion = false;
+                    pending_mouse_dx = 0;
+                    pending_mouse_dy = 0;
+                }
+                desktop_handle_input(&event);
+            }
+
             if (event.type == NEXUS_INPUT_KEYBOARD) {
                 serial_write("INPUT: keyboard scancode=");
                 serial_write_hex(event.scancode);
@@ -1162,6 +1226,9 @@ void kmain(void) {
                 }
             }
         }
+        if (pending_mouse_motion)
+            main_dispatch_mouse_motion(pending_mouse_buttons,
+                pending_mouse_dx, pending_mouse_dy);
         __asm__ volatile ("sti; hlt" : : : "memory");
     }
 }

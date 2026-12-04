@@ -53,6 +53,13 @@ static bool paging_reserve_table_tree(uint64_t table_physical,
 
     if (!memory_reserve_page(table_physical)) return false;
     boot_page_table_frames[boot_page_table_frame_count++] = table_physical;
+    serial_write("PAGING TABLE FRAME physical/reserved/allocated=");
+    serial_write_hex(table_physical);
+    serial_write("/");
+    serial_write(memory_page_is_reserved(table_physical) ? "yes" : "no");
+    serial_write("/");
+    serial_write(memory_page_is_allocated(table_physical) ? "yes" : "no");
+    serial_write("\r\n");
 
     volatile uint64_t *table = (volatile uint64_t *)
         memory_phys_to_virt(table_physical);

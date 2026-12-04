@@ -45,7 +45,12 @@ struct nexus_gpu_info {
     bool present;
     bool firmware_framebuffer_active;
     bool hardware_2d_acceleration;
+    /* These flags mean a directly driven hardware engine is initialized.
+     * A virtual Virgl draw is reported separately because its host may use
+     * physical GPU acceleration or a software renderer.
+     */
     bool hardware_3d_acceleration;
+    bool virtio_3d_rendering_active;
     bool virgl_command_submission_ready;
     uint32_t virgl_capset_id;
     enum nexus_gpu_vendor vendor;
@@ -85,7 +90,7 @@ bool gpu_hardware_acceleration_available(void);
 void gpu_set_firmware_framebuffer_active(bool active);
 void gpu_set_virtio_display_active(bool active);
 void gpu_set_virtio_3d_submission_ready(bool ready, uint32_t capset_id);
-/* True only after a fenced GPU draw has been presented to a scanout. */
+/* True only after a fenced Virgl draw and verified scanout presentation. */
 void gpu_set_virtio_3d_rendering_active(bool active);
 
 #endif

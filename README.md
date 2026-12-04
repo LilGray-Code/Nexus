@@ -398,7 +398,7 @@ the latest run attached to the current branch.
   in progress. There is no PE/COFF loader, Win32 subsystem, DirectX runtime, or
   general Windows application support yet; the existing ELF test is a Nexus
   native-process proof, not Windows compatibility.
-- Native Intel/AMD/NVIDIA GPU acceleration, broad modern audio support, native
+- Native Intel/AMD/NVIDIA GPU drivers, broad modern audio support, native
   Wi-Fi chipset drivers, complete platform power management, and arbitrary
   third-party hardware compatibility are not claimed. Bluetooth input support
   is experimental and adapter-dependent; physical radio/controller validation,

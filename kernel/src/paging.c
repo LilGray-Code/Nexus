@@ -176,9 +176,11 @@ bool paging_map_kernel_data_range(uint64_t virtual_start,
             uint64_t entry = table[index];
 
             if ((entry & PAGE_PRESENT) != 0U &&
+                (level == 3U || level == 2U) &&
                 (entry & PAGE_LARGE) != 0U) {
                 const uint64_t large_bytes = 1ULL << shift;
-                const uint64_t mapped_base = entry & ~(large_bytes - 1U);
+                const uint64_t mapped_base =
+                    (entry & PAGE_ADDRESS_MASK) & ~(large_bytes - 1U);
                 if ((physical_page & ~(large_bytes - 1U)) != mapped_base ||
                     (entry & PAGE_WRITABLE) == 0U ||
                     (nx_enabled && (entry & PAGE_NO_EXECUTE) == 0U))

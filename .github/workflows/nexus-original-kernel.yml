@@ -35,7 +35,7 @@ jobs:
       - name: Install build and emulator dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential binutils curl git xorriso qemu-system-x86 ovmf file dosfstools mtools
+          sudo apt-get install -y build-essential binutils curl git xorriso qemu-system-x86 ovmf file dosfstools mtools libegl1 libgl1-mesa-dri libvirglrenderer1
 
       - name: Test durable installer recovery journal (host-only mock disk)
         run: |
@@ -85,6 +85,14 @@ jobs:
             installer/tests/installer_storage_test.c \
             -o /tmp/nexus-installer-storage-test
           /tmp/nexus-installer-storage-test
+
+      - name: Test Virgl BLIT command encoding and bounds
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/virgl_protocol.c \
+            kernel/tests/virgl_protocol_test.c \
+            -o /tmp/nexus-virgl-protocol-test
+          /tmp/nexus-virgl-protocol-test
 
       - name: Test installer-only ISO boot selection
         run: |

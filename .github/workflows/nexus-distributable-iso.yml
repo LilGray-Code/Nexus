@@ -41,7 +41,8 @@ jobs:
           timeout -k 10s 8m sudo apt-get install -y --no-install-recommends \
             build-essential binutils curl git xorriso qemu-system-x86 ovmf \
             file dosfstools mtools libvirglrenderer1 libegl1 \
-            libgl1-mesa-dri libgbm1 qemu-system-modules-opengl
+            libgl1-mesa-dri libglx-mesa0 libgbm1 qemu-system-modules-opengl \
+            qemu-system-gui xvfb xauth mesa-utils
 
       - name: Test bundled native and web Store entries
         shell: bash
@@ -436,12 +437,21 @@ jobs:
           set -euo pipefail
           rm -f virgl-desktop-serial.log /tmp/nexus-virgl-qemu.log
           set +e
-          LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless \
+          # GitHub-hosted runners do not expose a DRM render node. Use a
+          # software Mesa OpenGL context through Xvfb/GTK instead of QEMU's
+          # EGL-GBM headless backend, which requires /dev/dri/renderD*.
+          xvfb-run -a -s "-screen 0 1280x1024x24 +extension GLX +render -noreset" \
+            env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+            glxinfo -B | tee /tmp/nexus-virgl-glxinfo.log
+          grep -Eq "OpenGL renderer string: (llvmpipe|softpipe)" \
+            /tmp/nexus-virgl-glxinfo.log
+          xvfb-run -a -s "-screen 0 1280x1024x24 +extension GLX +render -noreset" \
+            env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
             timeout -k 2s 40s qemu-system-x86_64 \
               -machine q35 -cpu qemu64 -m 1024M \
               -device virtio-gpu-gl-pci,id=virgl0 \
               -cdrom release/NexusOS-OriginalKernel-x86_64.iso \
-              -boot d -display egl-headless \
+              -boot d -display gtk,gl=on \
               -serial file:virgl-desktop-serial.log \
               -monitor none -no-reboot -no-shutdown \
               >/tmp/nexus-virgl-qemu.log 2>&1

@@ -88,6 +88,30 @@ int main(void) {
     assert(scanout[4U * WIDTH + 7U] == underlay[0]);
     assert(scanout[5U * WIDTH + 8U] == underlay[3]);
 
+    /* Separate cursor-old and cursor-new rectangles stay independent rather
+     * than expanding into one large bounding box across the screen.
+     */
+    graphics_fill_rect(0U, 0U, 1U, 1U, 255U, 0U, 0U);
+    graphics_fill_rect(15U, 9U, 1U, 1U, 0U, 0U, 255U);
+    struct nexus_graphics_damage sparse[
+        NEXUS_GRAPHICS_MAX_DAMAGE_REGIONS];
+    const size_t sparse_count = graphics_take_damage_regions(
+        sparse, NEXUS_GRAPHICS_MAX_DAMAGE_REGIONS);
+    assert(sparse_count == 2U);
+    assert(sparse[0].width == 1U && sparse[0].height == 1U);
+    assert(sparse[1].width == 1U && sparse[1].height == 1U);
+    assert((sparse[0].x == 0U && sparse[1].x == 15U) ||
+           (sparse[0].x == 15U && sparse[1].x == 0U));
+
+    /* Repaint and commit them through the backbuffer presentation path. */
+    graphics_fill_rect(0U, 0U, 1U, 1U, 255U, 0U, 0U);
+    graphics_fill_rect(15U, 9U, 1U, 1U, 0U, 0U, 255U);
+    assert(graphics_present(&damage));
+    assert(damage.x == 0U && damage.y == 0U &&
+           damage.width == WIDTH && damage.height == HEIGHT);
+    assert(scanout[0U] == 0x00FF0000U);
+    assert(scanout[9U * WIDTH + 15U] == 0x000000FFU);
+
     /* A larger display that cannot obtain a contiguous render buffer falls
      * back safely to immediate scanout writes instead of leaving a blank UI.
      */

@@ -516,10 +516,11 @@ bool graphics_read_xrgb8888(uint64_t x, uint64_t y,
  * surface this defers firmware framebuffer writes until the frame is complete.
  */
 bool graphics_present(struct nexus_graphics_damage *damage) {
+    if (damage == NULL) return false;
     struct nexus_graphics_damage regions[NEXUS_GRAPHICS_MAX_DAMAGE_REGIONS];
     const size_t count = graphics_take_damage_regions(
         regions, NEXUS_GRAPHICS_MAX_DAMAGE_REGIONS);
-    if (damage == NULL || count == 0U) return false;
+    if (count == 0U) return false;
 
     *damage = regions[0];
     for (size_t i = 1U; i < count; ++i)

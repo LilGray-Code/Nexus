@@ -37,7 +37,8 @@ jobs:
           set -euo pipefail
           timeout -k 10s 8m sudo apt-get install -y --no-install-recommends \
             build-essential binutils curl git xorriso qemu-system-x86 ovmf \
-            file dosfstools mtools
+            file dosfstools mtools libvirglrenderer1 libegl1-mesa0 \
+            libgl1-mesa-dri libgbm1
 
       - name: Test bundled native and web Store entries
         shell: bash
@@ -402,6 +403,37 @@ jobs:
             grep -q "DESKTOP: using firmware framebuffer backend" distributable-uefi.log
             echo "UEFI boot succeeded with firmware-framebuffer fallback; VirtIO-GPU acceleration was not initialized."
           fi
+
+      - name: Verify Virgl 3D desktop composition and GPU pixel readback
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f virgl-desktop-serial.log /tmp/nexus-virgl-qemu.log
+          set +e
+          LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless \
+            timeout -k 2s 40s qemu-system-x86_64 \
+              -machine q35 -cpu qemu64 -m 1024M \
+              -device virtio-gpu-gl-pci,id=virgl0 \
+              -cdrom release/NexusOS-OriginalKernel-x86_64.iso \
+              -boot d -display egl-headless \
+              -serial file:virgl-desktop-serial.log \
+              -monitor none -no-reboot -no-shutdown \
+              >/tmp/nexus-virgl-qemu.log 2>&1
+          status=$?
+          set -e
+          if [[ "$status" -ne 124 && "$status" -ne 137 && "$status" -ne 0 ]]; then
+            cat /tmp/nexus-virgl-qemu.log
+            echo "Virgl QEMU exited unexpectedly: $status"
+            exit "$status"
+          fi
+          cat /tmp/nexus-virgl-qemu.log
+          cat virgl-desktop-serial.log
+          grep -q "VIRTIO GPU: Virgl context and fence-backed command queue ready" virgl-desktop-serial.log
+          grep -q "VIRTIO GPU: persistent Virgl textured desktop renderer initialized" virgl-desktop-serial.log
+          grep -q "VIRTIO GPU: Virgl desktop render-target pixel readback passed" virgl-desktop-serial.log
+          grep -q "VIRTIO GPU: desktop Virgl frame presented after fenced textured draw" virgl-desktop-serial.log
+          grep -q "DESKTOP: Virgl 3D textured GPU compositor enabled" virgl-desktop-serial.log
+          ! grep -q "NEXUS CPU EXCEPTION" virgl-desktop-serial.log
 
       - name: Boot-check the distributable ISO with legacy BIOS
         shell: bash

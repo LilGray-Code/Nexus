@@ -4615,6 +4615,11 @@ bool desktop_show(const struct limine_framebuffer *framebuffer) {
     }
     screen_width = graphics_width();
     screen_height = graphics_height();
+    serial_write("NEXUS FRAMEBUFFER SIZE width=");
+    serial_write_hex(screen_width);
+    serial_write(" height=");
+    serial_write_hex(screen_height);
+    serial_write("\\r\\n");
     uint32_t refresh_target_hz = 60U;
     if (display_config != NULL &&
         display_config->current_refresh_hz >= 30U &&
@@ -8237,6 +8242,30 @@ void desktop_handle_input(const struct nexus_input_event *event) {
         mouse_middle_was_down = middle_down;
         mouse_back_was_down = back_down;
         mouse_forward_was_down = forward_down;
+
+#ifdef NEXUS_POINTER_TRACE
+        if (clicked && active_view == DESKTOP_INSTALLER) {
+            const struct desktop_window_rect trace_bounds =
+                desktop_window_bounds();
+            serial_write("NEXUS INSTALLER CLICK x=");
+            serial_write_hex((uint64_t)pointer_x);
+            serial_write(" y=");
+            serial_write_hex((uint64_t)pointer_y);
+            serial_write(" rel-x=");
+            serial_write_hex((uint64_t)(pointer_x -
+                (int64_t)(trace_bounds.x + 32U)));
+            serial_write(" rel-y=");
+            serial_write_hex((uint64_t)(pointer_y -
+                (int64_t)(trace_bounds.y + 48U)));
+            serial_write(" ui-state=");
+            serial_write_hex((uint64_t)installer_ui_state);
+            serial_write(" dropdown=");
+            serial_write_hex(installer_drive_dropdown_open ? 1U : 0U);
+            serial_write(" context-menu=");
+            serial_write_hex((uint64_t)desktop_context_menu_kind);
+            serial_write("\\r\\n");
+        }
+#endif
 
         /* Match common Windows mouse side-button behavior in the browser. */
         if (!installer_session_mode && active_view == DESKTOP_BROWSER &&

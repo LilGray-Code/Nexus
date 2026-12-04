@@ -197,16 +197,20 @@ static void smp_ap_entry(struct limine_mp_info *info) {
     const uint32_t slot =
         (uint32_t)__atomic_load_n(&info->extra_argument, __ATOMIC_ACQUIRE);
     if (slot == 0U || slot >= expected_cpu_count ||
-        !gdt_init_ap(slot) || !idt_load_current_cpu() ||
-        !local_apic_init_current_cpu(true) ||
-        local_apic_id() != info->lapic_id) {
+        !gdt_init_ap(slot) || !idt_load_current_cpu()) {
         for (;;) __asm__ volatile ("cli; hlt" ::: "memory");
     }
 
-    /* Limine may give each AP a separate page-table root. Pin that
-     * root before this CPU becomes eligible for shared allocator work. */
+    /*
+     * Reserve this AP's live page-table tree before APIC MMIO setup can
+     * allocate more page-table pages from the shared physical allocator.
+     */
     if (!paging_reserve_boot_page_tables()) {
         serial_write("SMP: AP could not reserve its active boot page tables\r\n");
+        for (;;) __asm__ volatile ("cli; hlt" ::: "memory");
+    }
+    if (!local_apic_init_current_cpu(true) ||
+        local_apic_id() != info->lapic_id) {
         for (;;) __asm__ volatile ("cli; hlt" ::: "memory");
     }
 
@@ -221,6 +225,7 @@ static void smp_ap_entry(struct limine_mp_info *info) {
 }
 
 bool nexus_smp_init(struct limine_mp_response *response) {
+    if (smp_initialized) return true;
     smp_initialized = false;
     expected_cpu_count = 1U;
     online_cpu_count = 1U;
@@ -264,12 +269,6 @@ bool nexus_smp_init(struct limine_mp_response *response) {
 
     const uint64_t apic_base = read_msr(IA32_APIC_BASE_MSR);
     x2apic_enabled = (apic_base & APIC_BASE_X2APIC) != 0U;
-    if (!local_apic_init_current_cpu(false)) {
-        lapic_ids[0] = response->bsp_lapic_id;
-        smp_initialized = true;
-        serial_write("SMP: BSP local APIC setup failed; single-CPU fallback\r\n");
-        return true;
-    }
 
     /*
      * Publish all AP slot metadata and the final expected count before
@@ -303,6 +302,18 @@ bool nexus_smp_init(struct limine_mp_response *response) {
 
     const uint32_t online =
         __atomic_load_n(&online_cpu_count, __ATOMIC_ACQUIRE);
+    if (!local_apic_init_current_cpu(false) ||
+        local_apic_id() != response->bsp_lapic_id) {
+        /* APs remain safely parked; avoid dispatching work without a BSP
+         * interrupt controller. The kernel can continue in single-CPU mode. */
+        expected_cpu_count = 1U;
+        __atomic_store_n(&online_cpu_count, 1U, __ATOMIC_RELEASE);
+        for (uint32_t slot = 1U; slot < NEXUS_SMP_MAX_CPUS; ++slot)
+            __atomic_store_n(&cpu_online[slot], 0U, __ATOMIC_RELEASE);
+        smp_initialized = true;
+        serial_write("SMP: BSP local APIC setup failed after AP page-table reservation; using single-CPU dispatch\r\n");
+        return true;
+    }
     smp_initialized = true;
     serial_write("NEXUS SMP ONLINE CPU COUNT=");
     serial_write_hex(online);

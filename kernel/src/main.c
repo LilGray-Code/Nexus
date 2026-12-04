@@ -524,6 +524,10 @@ void kmain(void) {
     }
     serial_write("NEXUS BOOT PAGE TABLES PINNED\r\n");
 
+    const bool smp_bootstrapped = nexus_smp_init(mp_request.response);
+    if (!smp_bootstrapped)
+        serial_write("SMP: early page-table reservation bootstrap failed; continuing single-CPU\r\n");
+
     if (paging_enable_nx()) {
         serial_write("NEXUS NX PAGE PROTECTION READY\r\n");
     } else {
@@ -797,8 +801,8 @@ void kmain(void) {
     serial_write("\r\n");
 
     serial_write("K2: scheduler self-test initialization\r\n");
-    if (!nexus_smp_init(mp_request.response)) {
-        serial_write("SMP: initialization failed; boot continuing\r\n");
+    if (!smp_bootstrapped) {
+        serial_write("SMP: initialization failed; boot continuing in single-CPU mode\r\n");
     } else {
         for (size_t i = 0U; i < 64U; ++i) smp_test_results[i] = 0U;
         if (!nexus_smp_parallel_for(64U, smp_test_worker,

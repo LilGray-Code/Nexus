@@ -72,6 +72,7 @@ static struct nexus_virtio_gpu_3d_info mock_gpu_3d = {
     .desktop_renderer_texture_resource = 3U,
     .desktop_frames_presented = 42U,
     .desktop_frames_failed = 1U,
+    .desktop_readback_verified = true,
     .desktop_last_fence = 43U
 };
 const char *gpu_primary_name(void) { return "VIRTIO GPU"; }
@@ -246,6 +247,7 @@ int main(void) {
     assert(has(output, "VIRGL 3D TEXTURED DESKTOP COMPOSITOR ACTIVE"));
     assert(has(output, "Virgl queue ready"));
     assert(has(output, "desktop draw initialized"));
+    assert(has(output, "pixel readback verified"));
     assert(has(output, "frames presented/failed 42/1"));
     assert(has(output, "last fence 43"));
 

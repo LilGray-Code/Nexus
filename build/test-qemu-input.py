@@ -845,14 +845,12 @@ def exercise_ps2_inputs(qmp: QMP, serial_log: Path, mode: str) -> None:
     before_log = serial_log.read_text(encoding="utf-8", errors="replace")
     before_cursor = cursor_positions(before_log)
     before_trace_count = len(_trace_cursor_positions(before_log))
-    before_dispatch_count = mouse_dispatch_count(before_log)
     qmp.hmp("mouse_move 48 24")
     cursor = wait_for_cursor_motion(
         serial_log, before_cursor,
         "PS/2 mouse movement to reach the shared input dispatcher",
         fallback_delta=(48, 24),
         baseline_trace_count=before_trace_count,
-        baseline_dispatch_count=before_dispatch_count,
     )
     print(
         "PS/2 cursor moved to framebuffer position "

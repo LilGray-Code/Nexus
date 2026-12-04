@@ -23,6 +23,7 @@
 #include "nxfs.h"
 
 #include "graphics.h"
+#include "frame_clock.h"
 #include "disk_inventory.h"
 #include "settings.h"
 #include "display.h"

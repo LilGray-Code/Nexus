@@ -119,11 +119,16 @@ static void test_nvidia_and_virtio_adapter_names(void) {
                   "GPU: VIRTIO 2D SCANOUT / CPU UI RASTER / VIRGL QUEUE READY") == 0);
     /* Only a completed textured desktop draw promotes the path to 3D. */
     gpu_set_virtio_3d_rendering_active(true);
-    assert(gpu_primary_info()->hardware_3d_acceleration);
-    assert(gpu_hardware_acceleration_available());
+    assert(gpu_primary_info()->virtio_3d_rendering_active);
+    /* Virgl proves a working virtual 3D pipeline; it cannot identify whether
+     * the host uses a physical GPU or a software renderer.
+     */
+    assert(!gpu_primary_info()->hardware_3d_acceleration);
+    assert(!gpu_hardware_acceleration_available());
     assert(strcmp(gpu_render_path_name(),
                   "GPU: VIRTIO VIRGL 3D TEXTURED DESKTOP COMPOSITOR ACTIVE") == 0);
     gpu_set_virtio_3d_rendering_active(false);
+    assert(!gpu_primary_info()->virtio_3d_rendering_active);
     assert(!gpu_primary_info()->hardware_3d_acceleration);
     assert(!gpu_hardware_acceleration_available());
     assert(strcmp(gpu_render_path_name(),

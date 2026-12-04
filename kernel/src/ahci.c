@@ -13,7 +13,7 @@
 #define AHCI_PORT_STRIDE           0x80U
 #define AHCI_DMA_LIMIT             0x100000000ULL
 #define AHCI_POLL_LIMIT            10000000U
-#define AHCI_MAX_REGISTERED_PORTS  4U
+#define AHCI_MAX_REGISTERED_PORTS  32U
 #define AHCI_PAGE_SIZE             4096U
 
 #define AHCI_GHC_AE                (1U << 31)

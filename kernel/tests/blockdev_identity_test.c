@@ -182,5 +182,22 @@ int main(void) {
     assert(blockdev_set_boot_media_external(NEXUS_BOOT_SOURCE_OPTICAL));
     assert(blockdev_boot_media_detection_complete());
     assert(!blockdev_is_boot_media(blockdev_at(0U)));
+
+    /* A full set of detected controllers must not hide later disks. */
+    blockdev_init();
+    for (uintptr_t i = 0U; i < NEXUS_BLOCKDEV_MAX_DEVICES; ++i) {
+        struct nexus_block_device many = make_device("disk00", "TEST-DISK");
+        many.name[4] = (char)('0' + (i / 10U));
+        many.name[5] = (char)('0' + (i % 10U));
+        many.name[6] = '\0';
+        many.context = (void *)(i + 1U);
+        assert(blockdev_register(&many));
+    }
+    assert(blockdev_count() == NEXUS_BLOCKDEV_MAX_DEVICES);
+    assert(blockdev_at(NEXUS_BLOCKDEV_MAX_DEVICES - 1U) != NULL);
+    struct nexus_block_device overflow = make_device(
+        "overflow", "TEST-OVERFLOW");
+    overflow.context = (void *)(uintptr_t)99U;
+    assert(!blockdev_register(&overflow));
     return 0;
 }

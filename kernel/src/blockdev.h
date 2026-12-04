@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define NEXUS_BLOCKDEV_MAX_DEVICES 8U
+#define NEXUS_BLOCKDEV_MAX_DEVICES 32U
 #define NEXUS_BLOCKDEV_NAME_MAX 16U
 #define NEXUS_BLOCKDEV_ID_MAX 64U
 #define NEXUS_BLOCKDEV_MODEL_MAX 64U

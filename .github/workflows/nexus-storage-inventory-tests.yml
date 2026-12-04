@@ -1,0 +1,50 @@
+name: Nexus storage inventory regression tests
+
+on:
+  push:
+    branches:
+      - nexus-original-kernel-roadmap
+    paths:
+      - "kernel/src/blockdev.c"
+      - "kernel/src/blockdev.h"
+      - "kernel/src/gpt.c"
+      - "kernel/src/gpt.h"
+      - "kernel/src/disk_inventory.c"
+      - "kernel/src/disk_inventory.h"
+      - "kernel/tests/blockdev_identity_test.c"
+      - "kernel/tests/disk_inventory_test.c"
+      - ".github/workflows/nexus-storage-inventory-tests.yml"
+  pull_request:
+    branches:
+      - nexus-original-kernel-roadmap
+
+permissions:
+  contents: read
+
+jobs:
+  readonly-disk-inventory:
+    name: Read-only disk visibility and content detection
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out Nexus
+        uses: actions/checkout@v4
+
+      - name: Compile block-device registry and identity tests
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/blockdev.c kernel/src/gpt.c \
+            kernel/tests/blockdev_identity_test.c \
+            -o /tmp/nexus-blockdev-test
+
+      - name: Verify 32-device registry boundary and safety gates
+        run: /tmp/nexus-blockdev-test
+
+      - name: Compile disk content inventory tests
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/blockdev.c kernel/src/gpt.c \
+            kernel/src/disk_inventory.c kernel/tests/disk_inventory_test.c \
+            -o /tmp/nexus-disk-inventory-test
+
+      - name: Verify blank, MBR, NTFS, FAT32, damaged GPT and unknown disks
+        run: /tmp/nexus-disk-inventory-test

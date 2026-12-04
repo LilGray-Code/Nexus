@@ -983,35 +983,73 @@ bool virtio_gpu_start(uint64_t width, uint64_t height,
     return true;
 }
 
-bool virtio_gpu_present_region(uint64_t x, uint64_t y,
-                               uint64_t width, uint64_t height) {
-    if (!active || width == 0U || height == 0U ||
-        x >= width_pixels || y >= height_pixels) return false;
-    if (width > width_pixels - x) width = width_pixels - x;
-    if (height > height_pixels - y) height = height_pixels - y;
-    if (width == 0U || height == 0U ||
-        y > UINT64_MAX / pitch_bytes ||
-        x > (UINT64_MAX - y * pitch_bytes) / 4U) return false;
+bool virtio_gpu_present_regions(
+    const struct nexus_graphics_damage *regions, size_t count) {
+    if (!active || regions == NULL || count == 0U ||
+        count > NEXUS_GRAPHICS_MAX_DAMAGE_REGIONS) return false;
 
-    const uint64_t offset = y * pitch_bytes + x * 4U;
-    const struct virtio_gpu_transfer transfer = {
-        .header = make_header(VIRTIO_GPU_CMD_TRANSFER_TO_HOST_2D),
-        .rectangle = {(uint32_t)x, (uint32_t)y,
-                      (uint32_t)width, (uint32_t)height},
-        .offset = offset,
-        .resource_id = VIRTIO_GPU_RESOURCE_ID,
-        .padding = 0U
-    };
-    if (!submit_command(&transfer, sizeof(transfer))) return false;
+    uint64_t union_left = width_pixels;
+    uint64_t union_top = height_pixels;
+    uint64_t union_right = 0U;
+    uint64_t union_bottom = 0U;
+    bool transferred = false;
 
+    /* Upload every dirty rectangle first. RESOURCE_FLUSH is deliberately
+     * deferred until all transfers are complete, avoiding one synchronous
+     * control-queue round trip per rectangle.
+     */
+    for (size_t i = 0U; i < count; ++i) {
+        uint64_t x = regions[i].x;
+        uint64_t y = regions[i].y;
+        uint64_t width = regions[i].width;
+        uint64_t height = regions[i].height;
+        if (width == 0U || height == 0U ||
+            x >= width_pixels || y >= height_pixels) continue;
+        if (width > width_pixels - x) width = width_pixels - x;
+        if (height > height_pixels - y) height = height_pixels - y;
+        if (width == 0U || height == 0U ||
+            x > UINT32_MAX || y > UINT32_MAX ||
+            width > UINT32_MAX || height > UINT32_MAX ||
+            y > UINT64_MAX / pitch_bytes ||
+            x > (UINT64_MAX - y * pitch_bytes) / 4U) return false;
+
+        const struct virtio_gpu_transfer transfer = {
+            .header = make_header(VIRTIO_GPU_CMD_TRANSFER_TO_HOST_2D),
+            .rectangle = {(uint32_t)x, (uint32_t)y,
+                          (uint32_t)width, (uint32_t)height},
+            .offset = y * pitch_bytes + x * 4U,
+            .resource_id = VIRTIO_GPU_RESOURCE_ID,
+            .padding = 0U
+        };
+        if (!submit_command(&transfer, sizeof(transfer))) return false;
+
+        const uint64_t right = x + width;
+        const uint64_t bottom = y + height;
+        if (x < union_left) union_left = x;
+        if (y < union_top) union_top = y;
+        if (right > union_right) union_right = right;
+        if (bottom > union_bottom) union_bottom = bottom;
+        transferred = true;
+    }
+
+    if (!transferred) return false;
     const struct virtio_gpu_flush flush = {
         .header = make_header(VIRTIO_GPU_CMD_RESOURCE_FLUSH),
-        .rectangle = {(uint32_t)x, (uint32_t)y,
-                      (uint32_t)width, (uint32_t)height},
+        .rectangle = {
+            (uint32_t)union_left, (uint32_t)union_top,
+            (uint32_t)(union_right - union_left),
+            (uint32_t)(union_bottom - union_top)
+        },
         .resource_id = VIRTIO_GPU_RESOURCE_ID,
         .padding = 0U
     };
     return submit_command(&flush, sizeof(flush));
+}
+
+bool virtio_gpu_present_region(uint64_t x, uint64_t y,
+                               uint64_t width, uint64_t height) {
+    const struct nexus_graphics_damage region = {x, y, width, height};
+    return virtio_gpu_present_regions(&region, 1U);
 }
 
 bool virtio_gpu_present(void) {

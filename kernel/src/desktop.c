@@ -4619,7 +4619,7 @@ bool desktop_show(const struct limine_framebuffer *framebuffer) {
     serial_write_hex(screen_width);
     serial_write(" height=");
     serial_write_hex(screen_height);
-    serial_write("\\r\\n");
+    serial_write("\r\n");
     uint32_t refresh_target_hz = 60U;
     if (display_config != NULL &&
         display_config->current_refresh_hz >= 30U &&

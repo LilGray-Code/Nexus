@@ -414,6 +414,9 @@ static bool command_gpu(char *out, size_t cap, size_t *len) {
     append_text(out, cap, len, "; desktop draw ");
     append_text(out, cap, len,
                 info.desktop_renderer_initialized ? "initialized" : "inactive");
+    append_text(out, cap, len, "; pixel readback ");
+    append_text(out, cap, len,
+                info.desktop_readback_verified ? "verified" : "not-verified");
     append_text(out, cap, len, "; frames presented/failed ");
     append_u64(out, cap, len, info.desktop_frames_presented);
     append_text(out, cap, len, "/");

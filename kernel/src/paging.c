@@ -23,6 +23,12 @@
 
 static bool nx_enabled;
 
+static uint64_t kernel_bss_virtual_base;
+static uint64_t kernel_bss_physical_base;
+static uint64_t kernel_bss_start;
+static uint64_t kernel_bss_end;
+static bool kernel_bss_mapping_configured;
+
 
 #define BOOT_PAGE_TABLE_MAX_FRAMES 8192U
 static uint64_t boot_page_table_frames[BOOT_PAGE_TABLE_MAX_FRAMES];
@@ -222,6 +228,12 @@ bool paging_map_kernel_bss(uint64_t virtual_base, uint64_t physical_base,
         bss_end > UINT64_MAX - 0xFFFULL)
         return false;
 
+    kernel_bss_virtual_base = virtual_base;
+    kernel_bss_physical_base = physical_base;
+    kernel_bss_start = bss_start;
+    kernel_bss_end = bss_end;
+    kernel_bss_mapping_configured = true;
+
     const uint64_t first_page = bss_start & ~0xFFFULL;
     const uint64_t end_page = (bss_end + 0xFFFULL) & ~0xFFFULL;
     if (end_page <= first_page) return false;
@@ -261,6 +273,13 @@ bool paging_map_kernel_bss(uint64_t virtual_base, uint64_t physical_base,
     serial_write_hex(pages_checked);
     serial_write("\r\n");
     return true;
+}
+
+bool paging_refresh_kernel_bss(void) {
+    if (!kernel_bss_mapping_configured) return false;
+    return paging_map_kernel_bss(kernel_bss_virtual_base,
+                                 kernel_bss_physical_base,
+                                 kernel_bss_start, kernel_bss_end);
 }
 
 /*

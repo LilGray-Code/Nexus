@@ -131,7 +131,12 @@ void timer_init(uint32_t frequency_hz) {
     if (divisor == 0) divisor = 1;
     if (divisor > 65535U) divisor = 65535U;
 
-    tick_count = 0;
+    tick_count = 0U;
+    subtick_count = 0U;
+    legacy_tick_phase = 0U;
+    configured_frequency_hz = PIT_INPUT_HZ / divisor;
+    if (configured_frequency_hz == 0U)
+        configured_frequency_hz = frequency_hz;
     pic_remap();
 
     if (!local_apic_enable_pic_virtual_wire()) {

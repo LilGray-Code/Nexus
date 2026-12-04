@@ -1238,6 +1238,8 @@ void kmain(void) {
         if (pending_mouse_motion)
             main_dispatch_mouse_motion(pending_mouse_buttons,
                 pending_mouse_dx, pending_mouse_dy);
+        /* Coalesce the input batch and present no more than one due frame. */
+        (void)desktop_present_pending();
         __asm__ volatile ("sti; hlt" : : : "memory");
     }
 }

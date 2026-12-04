@@ -76,18 +76,28 @@ static bool process_kernel_mapping_probe(const char *stage,
         serial_write("/");
         serial_write_hex(entry);
         serial_write("\r\n");
-        if ((entry & PROCESS_PTE_PRESENT) == 0U) {
-            if (level == 1U) {
-                serial_write("PROCESS MAP PROBE LEAF TABLE PHYS=");
-                serial_write_hex(table_physical);
-                serial_write(" reserved/allocated=");
-                serial_write(memory_page_is_reserved(table_physical)
-                    ? "yes" : "no");
-                serial_write("/");
-                serial_write(memory_page_is_allocated(table_physical)
-                    ? "yes" : "no");
+        if (level == 1U) {
+            serial_write("PROCESS MAP PROBE LEAF TABLE PHYS=");
+            serial_write_hex(table_physical);
+            serial_write(" reserved/allocated=");
+            serial_write(memory_page_is_reserved(table_physical)
+                ? "yes" : "no");
+            serial_write("/");
+            serial_write(memory_page_is_allocated(table_physical)
+                ? "yes" : "no");
+            serial_write("\r\n");
+            /* Bits 52..62 are reserved in the current 52-bit physical
+             * address model. A set bit here causes a reserved-bit #PF even
+             * when P=1, which must not be mistaken for a valid mapping. */
+            const uint64_t reserved_address_bits = 0x7FF0000000000000ULL;
+            if ((entry & reserved_address_bits) != 0U) {
+                serial_write("PROCESS MAP PROBE INVALID RESERVED BITS=");
+                serial_write_hex(entry & reserved_address_bits);
                 serial_write("\r\n");
+                return false;
             }
+        }
+        if ((entry & PROCESS_PTE_PRESENT) == 0U) {
             serial_write("PROCESS MAP PROBE MISSING PAGE-TABLE ENTRY\r\n");
             return false;
         }

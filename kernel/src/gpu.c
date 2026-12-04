@@ -301,6 +301,9 @@ void gpu_set_virtio_3d_rendering_active(bool active) {
     virtio_3d_renderer_active = active;
     for (uint32_t i = 0U; i < adapter_count; ++i) {
         if (adapters[i].vendor != NEXUS_GPU_VENDOR_VIRTIO) continue;
-        adapters[i].hardware_3d_acceleration = active;
+        /* Do not infer physical host GPU hardware from a Virgl guest draw.
+         * The active virtual 3D compositor has its own explicit status bit.
+         */
+        adapters[i].virtio_3d_rendering_active = active;
     }
 }

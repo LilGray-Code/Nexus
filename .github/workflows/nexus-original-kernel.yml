@@ -672,6 +672,39 @@ jobs:
           grep -q "NEXUS KEYBOARD INPUT READY" uefi-serial.log
           grep -q "NEXUS K0 BOOT COMPLETE" uefi-serial.log
 
+      - name: Verify Virgl GPU rendering and 3D scanout with QEMU
+        shell: bash
+        run: |
+          set -euo pipefail
+          qemu-system-x86_64 -device help > /tmp/nexus-qemu-devices.txt
+          grep -q "virtio-gpu-gl-pci" /tmp/nexus-qemu-devices.txt
+          qemu-system-x86_64 -display help > /tmp/nexus-qemu-displays.txt 2>&1 || true
+          grep -q "egl-headless" /tmp/nexus-qemu-displays.txt
+          cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/nexus-virgl-vars.fd
+          rm -f virgl-render-serial.log
+          set +e
+          LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe EGL_PLATFORM=surfaceless \
+            timeout -k 2s 30s qemu-system-x86_64 \
+              -machine q35 -cpu qemu64 -m 512M \
+              -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
+              -drive if=pflash,format=raw,file=/tmp/nexus-virgl-vars.fd \
+              -device virtio-gpu-gl-pci \
+              -cdrom release/NexusOS-OriginalKernel-x86_64.iso \
+              -boot d -display egl-headless \
+              -serial file:virgl-render-serial.log \
+              -monitor none -no-reboot -no-shutdown
+          status=$?
+          set -e
+          if [[ "$status" -ne 124 && "$status" -ne 137 && "$status" -ne 0 ]]; then
+            echo "Virgl QEMU boot exited unexpectedly: $status"
+            exit "$status"
+          fi
+          cat virgl-render-serial.log
+          grep -q "VIRTIO GPU: Virgl context and fence-backed command queue ready" virgl-render-serial.log
+          grep -q "DESKTOP: Virgl 3D compositor enabled; GPU render target owns scanout" virgl-render-serial.log
+          grep -q "VIRTIO GPU: first Virgl desktop frame presented blits=" virgl-render-serial.log
+          grep -q "NEXUS INSTALLER SESSION READY" virgl-render-serial.log
+
       - name: Boot-test the Realtek RTL8139-only internet path
         shell: bash
         run: |

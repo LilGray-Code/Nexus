@@ -168,6 +168,16 @@ jobs:
             -o /tmp/nexus-bluetooth-uart-host-test
           /tmp/nexus-bluetooth-uart-host-test
 
+      - name: Test bounded Virgl textured-quad command encoder
+        shell: bash
+        run: |
+          set -euo pipefail
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/virgl_protocol.c \
+            kernel/tests/virgl_protocol_test.c \
+            -o /tmp/nexus-virgl-protocol-test
+          /tmp/nexus-virgl-protocol-test
+
       - name: Test signed package and catalog parser contracts
         shell: bash
         run: |

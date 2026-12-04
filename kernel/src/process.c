@@ -126,14 +126,14 @@ static bool process_image_buffer_init(void) {
     uint64_t physical = 0U;
     if (!memory_alloc_contiguous_pages(PROCESS_IMAGE_PAGE_COUNT, 0U,
                                        &physical)) {
-        serial_write("PROCESS: unable to allocate contiguous ELF staging pages\\r\\n");
+        serial_write("PROCESS: unable to allocate contiguous ELF staging pages\r\n");
         return false;
     }
     uint8_t *mapped = (uint8_t *)memory_phys_to_virt(physical);
     if (mapped == NULL) {
         (void)memory_free_contiguous_pages(
             physical, PROCESS_IMAGE_PAGE_COUNT);
-        serial_write("PROCESS: ELF staging pages have no HHDM mapping\\r\\n");
+        serial_write("PROCESS: ELF staging pages have no HHDM mapping\r\n");
         return false;
     }
 
@@ -146,7 +146,7 @@ static bool process_image_buffer_init(void) {
     serial_write_hex(process_image_physical);
     serial_write("/");
     serial_write_hex(PROCESS_MAX_IMAGE_SIZE);
-    serial_write("\\r\\n");
+    serial_write("\r\n");
     return true;
 }
 
@@ -247,7 +247,7 @@ void process_init(void) {
     }
     next_pid = 1U;
     if (!process_image_buffer_init())
-        serial_write("PROCESS: file-based ELF execution unavailable until staging memory is allocated\\r\\n");
+        serial_write("PROCESS: file-based ELF execution unavailable until staging memory is allocated\r\n");
 }
 
 bool process_spawn_elf(const char *name, const void *image, size_t image_size,

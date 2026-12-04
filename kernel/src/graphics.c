@@ -349,6 +349,20 @@ static uint8_t graphics_lerp_channel_weight(uint8_t first, uint8_t last,
     return (uint8_t)(value >> 16);
 }
 
+bool graphics_gpu_composition_compatible(void) {
+    return initialized && output_rotation == 0U &&
+           output_scale_percent == 100U &&
+           output_brightness_percent == 100U &&
+           output_color_temperature_kelvin == 6500U &&
+           active_surface.bits_per_pixel == 32U &&
+           active_surface.red_mask_size == 8U &&
+           active_surface.red_mask_shift == 16U &&
+           active_surface.green_mask_size == 8U &&
+           active_surface.green_mask_shift == 8U &&
+           active_surface.blue_mask_size == 8U &&
+           active_surface.blue_mask_shift == 0U;
+}
+
 bool graphics_init(const struct nexus_graphics_surface *surface) {
     initialized = false;
     if (surface == NULL || surface->address == NULL ||

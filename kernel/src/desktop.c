@@ -7586,6 +7586,29 @@ static void installer_select_delta(bool next) {
     }
 }
 
+/* Page-sized selection is shared by keyboard navigation and mouse-wheel
+ * events, keeping the visible five-drive window aligned with the selection.
+ */
+static void installer_select_page(bool next) {
+    const size_t count = blockdev_count();
+    if (count == 0U) return;
+    size_t target = installer_selected_device;
+    if (next) {
+        const size_t last = count - 1U;
+        target = target > last - (target < last ? target : last)
+            ? last : target;
+        if (target < last) {
+            const size_t remaining = last - target;
+            target += remaining < INSTALLER_DRIVE_LIST_ROWS
+                ? remaining : INSTALLER_DRIVE_LIST_ROWS;
+        }
+    } else {
+        target = target > INSTALLER_DRIVE_LIST_ROWS
+            ? target - INSTALLER_DRIVE_LIST_ROWS : 0U;
+    }
+    installer_select_device(target);
+}
+
 static bool installer_begin_confirmation(void) {
     const struct nexus_block_device *device =
         blockdev_at(installer_selected_device);

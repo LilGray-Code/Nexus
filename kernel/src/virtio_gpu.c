@@ -297,6 +297,10 @@ static struct virtio_gpu_render_swatch
 static uint32_t virgl_2d_next_swatch;
 static uint32_t virgl_2d_batch[VIRTIO_GPU_RENDER_BATCH_DWORDS];
 static size_t virgl_2d_batch_dwords;
+static uint32_t virgl_2d_batch_blits;
+static uint64_t virgl_2d_completed_blits;
+static uint64_t virgl_2d_completed_frames;
+static bool virgl_2d_first_frame_logged;
 static struct nexus_graphics_damage virgl_2d_damage;
 static bool virgl_2d_damage_valid;
 static volatile uint32_t virgl_2d_renderer_lock;
@@ -618,6 +622,10 @@ static bool gpu_virgl_start(void) {
     virgl_2d_render_width = 0U;
     virgl_2d_render_height = 0U;
     virgl_2d_batch_dwords = 0U;
+    virgl_2d_batch_blits = 0U;
+    virgl_2d_completed_blits = 0U;
+    virgl_2d_completed_frames = 0U;
+    virgl_2d_first_frame_logged = false;
     virgl_2d_damage = (struct nexus_graphics_damage){0};
     virgl_2d_damage_valid = false;
     virgl_2d_next_swatch = 0U;
@@ -1665,10 +1673,16 @@ static bool gpu_virgl_renderer_flush_batch_locked(void) {
         virgl_2d_batch_dwords * sizeof(virgl_2d_batch[0]), NULL);
     if (!submitted) {
         virgl_2d_batch_dwords = 0U;
+        virgl_2d_batch_blits = 0U;
         virgl_2d_renderer_active = false;
         return false;
     }
+    if (UINT64_MAX - virgl_2d_completed_blits < virgl_2d_batch_blits)
+        virgl_2d_completed_blits = UINT64_MAX;
+    else
+        virgl_2d_completed_blits += virgl_2d_batch_blits;
     virgl_2d_batch_dwords = 0U;
+    virgl_2d_batch_blits = 0U;
     return true;
 }
 
@@ -1833,6 +1847,8 @@ bool virtio_gpu_3d_renderer_fill_rect(uint32_t x, uint32_t y,
         return false;
     }
     virgl_2d_batch_dwords += encoded_dwords;
+    if (virgl_2d_batch_blits != UINT32_MAX)
+        ++virgl_2d_batch_blits;
 
     const struct nexus_graphics_damage rectangle = {
         x, y, width, height
@@ -1889,6 +1905,16 @@ bool virtio_gpu_3d_renderer_present(void) {
     };
     const bool presented = submit_command(&flush, sizeof(flush));
     if (presented) {
+        if (virgl_2d_completed_frames != UINT64_MAX)
+            ++virgl_2d_completed_frames;
+        if (!virgl_2d_first_frame_logged) {
+            serial_write("VIRTIO GPU: first Virgl desktop frame presented blits=");
+            serial_write_hex(virgl_2d_completed_blits);
+            serial_write(" fence=");
+            serial_write_hex(virgl_last_completed_fence);
+            serial_write("\r\n");
+            virgl_2d_first_frame_logged = true;
+        }
         virgl_2d_damage = (struct nexus_graphics_damage){0};
         virgl_2d_damage_valid = false;
     } else {
@@ -1945,7 +1971,10 @@ bool virtio_gpu_3d_get_info(struct nexus_virtio_gpu_3d_info *info) {
         .resources_allocated = tracked_resource_count,
         .resources_created_total = tracked_resource_total_created,
         .clear_commands_fenced = virgl_clear_commands_fenced,
-        .last_clear_resource_id = virgl_last_clear_resource_id
+        .last_clear_resource_id = virgl_last_clear_resource_id,
+        .desktop_renderer_active = virgl_2d_renderer_active,
+        .desktop_blits_completed = virgl_2d_completed_blits,
+        .desktop_frames_presented = virgl_2d_completed_frames
     };
     return true;
 }

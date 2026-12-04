@@ -5324,6 +5324,8 @@ static void files_run_selected(void) {
                 message = "PROGRAM EXCEEDS 128 KIB"; break;
             case NEXUS_PROCESS_ERROR_TABLE_FULL:
                 message = "PROCESS TABLE FULL"; break;
+            case NEXUS_PROCESS_ERROR_NO_MEMORY:
+                message = "NO PROCESS IMAGE MEMORY"; break;
             case NEXUS_PROCESS_ERROR_BAD_ELF:
                 message = "INVALID OR UNSUPPORTED NEXUS ELF"; break;
             case NEXUS_PROCESS_ERROR_EXECUTION:
@@ -7606,6 +7608,7 @@ static void terminal_execute(void) {
                 case NEXUS_PROCESS_ERROR_IO: message = "program read error"; break;
                 case NEXUS_PROCESS_ERROR_TOO_LARGE: message = "program exceeds 128 KiB limit"; break;
                 case NEXUS_PROCESS_ERROR_TABLE_FULL: message = "process table full"; break;
+                case NEXUS_PROCESS_ERROR_NO_MEMORY: message = "process image memory unavailable"; break;
                 case NEXUS_PROCESS_ERROR_BAD_ELF: message = "invalid or unsupported ELF64 program"; break;
                 case NEXUS_PROCESS_ERROR_EXECUTION: message = "program execution failed"; break;
                 default: break;

@@ -4681,9 +4681,10 @@ bool desktop_show(const struct limine_framebuffer *framebuffer) {
 #endif
     serial_write("DESKTOP: drawing first full-screen frame\r\n");
     draw_shell();
-    serial_write("DESKTOP: first frame complete\r\n");
+    serial_write("DESKTOP: first frame composed\r\n");
     draw_pointer();
-    serial_write("DESKTOP: pointer rendered\r\n");
+    (void)desktop_present_pending();
+    serial_write("DESKTOP: first paced frame presented\r\n");
     if (installer_session_mode) {
         serial_write("INSTALLER: dedicated full-screen environment rendered\r\n");
         serial_write("NEXUS INSTALLER SESSION READY\r\n");
@@ -4753,43 +4754,9 @@ static void draw_pointer(void) {
     graphics_fill_circle(x, y, radius + 1U, rim, rim, rim);
     graphics_fill_circle(x, y, radius, 249U, 251U, 255U);
 
-    struct nexus_graphics_damage damage;
-    bool present_failed = false;
-    if (desktop_virtio_gpu_active) {
-        struct nexus_graphics_damage regions[
-            NEXUS_GRAPHICS_MAX_DAMAGE_REGIONS];
-        const size_t region_count = graphics_take_damage_regions(
-            regions, NEXUS_GRAPHICS_MAX_DAMAGE_REGIONS);
-        if (region_count != 0U &&
-            !virtio_gpu_present_regions(regions, region_count))
-            present_failed = true;
-    } else {
-        (void)graphics_present(&damage);
-    }
-    if (present_failed) {
-        const volatile uint8_t *source =
-            (const volatile uint8_t *)desktop_render_surface.address;
-        volatile uint8_t *destination =
-            (volatile uint8_t *)desktop_firmware_surface.address;
-        const uint64_t row_bytes = desktop_firmware_surface.width * 4U;
-        const uint64_t copy_bytes = row_bytes < desktop_firmware_surface.pitch
-            ? row_bytes : desktop_firmware_surface.pitch;
-        for (uint64_t row = 0U; row < desktop_firmware_surface.height; ++row) {
-            const volatile uint8_t *src =
-                source + row * desktop_render_surface.pitch;
-            volatile uint8_t *dst =
-                destination + row * desktop_firmware_surface.pitch;
-            for (uint64_t column = 0U; column < copy_bytes; ++column)
-                dst[column] = src[column];
-        }
-        virtio_gpu_stop();
-        desktop_virtio_gpu_active = false;
-        gpu_set_virtio_display_active(false);
-        gpu_set_firmware_framebuffer_active(true);
-        graphics_set_backbuffer_enabled(true);
-        (void)graphics_init(&desktop_firmware_surface);
-        serial_write("DESKTOP: VirtIO GPU failed; copied frame to firmware framebuffer fallback\r\n");
-    }
+    /* The pointer only paints the composed backbuffer. Scanout is deferred
+     * to desktop_present_pending() and paced at the monitor's refresh target.
+     */
     /* Keep serial diagnostics out of the high-frequency pointer path. */
     const uint64_t trace_dx = !desktop_cursor_trace_valid ? 8U :
         (pointer_x >= desktop_cursor_trace_x
@@ -4813,6 +4780,59 @@ static void draw_pointer(void) {
         desktop_cursor_trace_y = pointer_y;
         desktop_cursor_trace_valid = true;
     }
+}
+
+bool desktop_present_pending(void) {
+    if (!desktop_ready ||
+        !nexus_frame_clock_due(timer_subticks())) return false;
+
+    bool presented = false;
+    if (desktop_virtio_gpu_active) {
+        struct nexus_graphics_damage regions[
+            NEXUS_GRAPHICS_MAX_DAMAGE_REGIONS];
+        const size_t region_count = graphics_take_damage_regions(
+            regions, NEXUS_GRAPHICS_MAX_DAMAGE_REGIONS);
+        if (region_count == 0U) return false;
+        if (virtio_gpu_present_regions(regions, region_count)) {
+            presented = true;
+        } else {
+            /* One complete firmware scanout copy recovers a failed VirtIO
+             * present. Subsequent frames return to the normal RAM backbuffer.
+             */
+            const volatile uint8_t *source =
+                (const volatile uint8_t *)desktop_render_surface.address;
+            volatile uint8_t *destination =
+                (volatile uint8_t *)desktop_firmware_surface.address;
+            const uint64_t row_bytes = desktop_firmware_surface.width * 4U;
+            const uint64_t copy_bytes =
+                row_bytes < desktop_firmware_surface.pitch
+                    ? row_bytes : desktop_firmware_surface.pitch;
+            for (uint64_t row = 0U;
+                 row < desktop_firmware_surface.height; ++row) {
+                const volatile uint8_t *src =
+                    source + row * desktop_render_surface.pitch;
+                volatile uint8_t *dst =
+                    destination + row * desktop_firmware_surface.pitch;
+                for (uint64_t column = 0U; column < copy_bytes; ++column)
+                    dst[column] = src[column];
+            }
+            virtio_gpu_stop();
+            desktop_virtio_gpu_active = false;
+            gpu_set_virtio_display_active(false);
+            gpu_set_firmware_framebuffer_active(true);
+            graphics_set_backbuffer_enabled(true);
+            (void)graphics_init(&desktop_firmware_surface);
+            serial_write("DESKTOP: VirtIO present failed; firmware framebuffer fallback selected\r\n");
+            presented = true;
+        }
+    } else {
+        struct nexus_graphics_damage damage;
+        presented = graphics_present(&damage);
+    }
+
+    if (presented)
+        nexus_frame_clock_record_present(timer_subticks());
+    return presented;
 }
 
 static void refresh_files_listing(void) {

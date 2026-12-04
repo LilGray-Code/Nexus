@@ -12,6 +12,7 @@
 #include "storage.h"
 #include "timer.h"
 #include "trace.h"
+#include "frame_clock.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -373,6 +374,29 @@ static bool command_sysinfo(char *out, size_t cap, size_t *len) {
     return true;
 }
 
+static bool command_performance(char *out, size_t cap, size_t *len) {
+    struct nexus_frame_clock_stats stats;
+    if (!nexus_frame_clock_get_stats(&stats)) {
+        append_text(out, cap, len, "frame pacing not active");
+        return true;
+    }
+
+    append_text(out, cap, len, "frame pacing target ");
+    append_u64(out, cap, len, stats.target_hz);
+    append_text(out, cap, len, " Hz; timer ");
+    append_u64(out, cap, len, stats.tick_rate_hz);
+    append_text(out, cap, len, " Hz; completed frames ");
+    append_u64(out, cap, len, stats.frames_presented);
+    append_text(out, cap, len, "; missed deadlines ");
+    append_u64(out, cap, len, stats.frame_deadlines_skipped);
+    append_text(out, cap, len, "; presentation lateness last/max ");
+    append_u64(out, cap, len, stats.last_lateness_ticks);
+    append_text(out, cap, len, "/");
+    append_u64(out, cap, len, stats.max_lateness_ticks);
+    append_text(out, cap, len, " ticks");
+    return true;
+}
+
 static bool command_logs(char *out, size_t cap, size_t *len) {
     char recent[112];
     const size_t count = serial_log_read_recent(recent, sizeof(recent));
@@ -455,6 +479,8 @@ bool nexus_diagnostics_command(const char *command,
     if (text_equal(command, "logs") || text_equal(command, "dmesg"))
         return command_logs(output, capacity, &length);
     if (text_equal(command, "trace")) return command_trace(output, capacity, &length);
+    if (text_equal(command, "performance") || text_equal(command, "perf"))
+        return command_performance(output, capacity, &length);
     if (text_equal(command, "debug")) {
         append_text(output, capacity, &length,
                     "debug: serial log ring + scheduler trace; GDB stub is QEMU-only");

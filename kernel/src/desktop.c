@@ -4837,16 +4837,18 @@ bool desktop_present_pending(void) {
         if (region_count == 0U) return false;
 
         bool gpu_presented = false;
+        bool two_d_fallback_safe = true;
         if (desktop_virtio_gpu_3d_active) {
             gpu_presented = virtio_gpu_3d_desktop_present_regions(
                 regions, region_count);
             if (!gpu_presented) {
-                (void)virtio_gpu_3d_desktop_renderer_stop();
+                two_d_fallback_safe =
+                    virtio_gpu_3d_desktop_renderer_stop();
                 desktop_virtio_gpu_3d_active = false;
-                serial_write("DESKTOP: Virgl draw failed; trying VirtIO 2D fallback\\r\\n");
+                serial_write("DESKTOP: Virgl draw failed; restoring VirtIO 2D path\\r\\n");
             }
         }
-        if (!gpu_presented)
+        if (!gpu_presented && two_d_fallback_safe)
             gpu_presented = virtio_gpu_present_regions(regions, region_count);
 
         if (gpu_presented) {

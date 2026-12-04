@@ -393,6 +393,7 @@ static uint64_t desktop_virtio_backing_width;
 static uint64_t desktop_virtio_backing_height;
 static bool desktop_ready;
 static bool desktop_frame_clock_active;
+static bool desktop_redraw_pending;
 static bool installer_session_mode;
 static uint32_t desktop_display_monitor_selection;
 
@@ -2108,7 +2109,7 @@ static void desktop_draw_start_menu(uint64_t bottom_bar) {
                        desktop_theme_is_light() ? 137U : 195U);
 }
 
-static void draw_shell(void) {
+static void desktop_compose_shell(void) {
     /* A complete repaint replaces the pixels beneath the previous cursor. */
     desktop_cursor_save_valid = false;
     desktop_bluetooth_refresh_cache();
@@ -4485,6 +4486,13 @@ static void draw_shell(void) {
     }
 }
 
+/* Input handlers mutate desktop state and request a compose. The full shell
+ * is rebuilt only when the frame clock opens the next presentation window.
+ */
+static void draw_shell(void) {
+    desktop_redraw_pending = true;
+}
+
 void desktop_set_installer_mode(bool enabled) {
     installer_session_mode = enabled;
 }
@@ -4732,7 +4740,7 @@ static void desktop_cursor_capture_underlay(uint64_t x, uint64_t y,
     }
 }
 
-static void draw_pointer(void) {
+static void desktop_paint_pointer(void) {
     /*
      * Keep the pointer hotspot identical to hit testing. Restore the previous
      * pixels from a small save-under buffer, then draw only the new cursor.
@@ -4784,10 +4792,24 @@ static void draw_pointer(void) {
     }
 }
 
+/* If a full shell compose is pending, the frame presenter will paint the
+ * pointer after the shell so the cursor save-under always captures fresh UI.
+ */
+static void draw_pointer(void) {
+    if (desktop_redraw_pending) return;
+    desktop_paint_pointer();
+}
+
 bool desktop_present_pending(void) {
     if (!desktop_ready) return false;
     if (desktop_frame_clock_active &&
         !nexus_frame_clock_due(timer_subticks())) return false;
+
+    if (desktop_redraw_pending) {
+        desktop_redraw_pending = false;
+        desktop_compose_shell();
+        desktop_paint_pointer();
+    }
 
     bool presented = false;
     if (desktop_virtio_gpu_active) {

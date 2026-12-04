@@ -1776,6 +1776,13 @@ static bool gpu_virgl_renderer_get_swatch(
     const uint32_t slot =
         virgl_2d_next_swatch++ % VIRTIO_GPU_RENDER_SWATCH_COUNT;
     struct virtio_gpu_render_swatch *swatch = &virgl_2d_swatches[slot];
+    /* A queued BLIT reads its source resource when the batch executes, not
+     * when it is encoded. Never recolor a cache slot while older commands
+     * still reference it: fence the current batch before mutating the swatch.
+     */
+    if (swatch->valid && swatch->rgba != rgba &&
+        !gpu_virgl_renderer_flush_batch_locked())
+        return false;
     if (swatch->resource_id == 0U) {
         const struct nexus_virtio_gpu_3d_resource_desc description = {
             .target = NEXUS_VIRGL_PIPE_TEXTURE_2D,

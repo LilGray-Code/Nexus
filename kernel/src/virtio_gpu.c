@@ -1864,9 +1864,13 @@ bool virtio_gpu_3d_renderer_fill_rect(uint32_t x, uint32_t y,
 bool virtio_gpu_3d_renderer_present(void) {
     if (!active || !virgl_2d_renderer_active) return false;
     gpu_virgl_renderer_lock();
-    if (!virgl_2d_renderer_active || !virgl_2d_damage_valid) {
+    if (!virgl_2d_renderer_active) {
         gpu_virgl_renderer_unlock();
         return false;
+    }
+    if (!virgl_2d_damage_valid) {
+        gpu_virgl_renderer_unlock();
+        return true;
     }
     if (!gpu_virgl_renderer_flush_batch_locked()) {
         gpu_virgl_renderer_unlock();
@@ -1895,9 +1899,10 @@ bool virtio_gpu_3d_renderer_present(void) {
 }
 
 void virtio_gpu_3d_renderer_stop(void) {
-    if (!active || !virgl_2d_renderer_active) return;
+    if (!active || virgl_2d_render_resource == 0U) return;
     gpu_virgl_renderer_lock();
-    (void)gpu_virgl_renderer_flush_batch_locked();
+    if (virgl_2d_renderer_active)
+        (void)gpu_virgl_renderer_flush_batch_locked();
     (void)gpu_virgl_renderer_set_scanout(VIRTIO_GPU_RESOURCE_ID);
     virgl_2d_renderer_active = false;
 

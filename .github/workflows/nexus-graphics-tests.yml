@@ -8,6 +8,12 @@ on:
       - "kernel/src/graphics.c"
       - "kernel/src/graphics.h"
       - "kernel/src/desktop.c"
+      - "kernel/src/frame_clock.c"
+      - "kernel/src/frame_clock.h"
+      - "kernel/src/timer.c"
+      - "kernel/src/timer.h"
+      - "kernel/src/main.c"
+      - "kernel/tests/frame_clock_test.c"
       - "kernel/tests/graphics_test.c"
       - "kernel/tests/graphics_backbuffer_test.c"
       - ".github/workflows/nexus-graphics-tests.yml"
@@ -55,3 +61,13 @@ jobs:
 
       - name: Run RAM backbuffer, dirty presentation, and save-under tests
         run: /tmp/nexus-graphics-backbuffer-test
+
+      - name: Compile rational frame clock with strict warnings
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \\
+            -Ikernel/src kernel/src/frame_clock.c \\
+            kernel/tests/frame_clock_test.c \\
+            -o /tmp/nexus-frame-clock-test
+
+      - name: Test 60 Hz cadence, missed deadlines and lateness accounting
+        run: /tmp/nexus-frame-clock-test

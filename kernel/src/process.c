@@ -27,8 +27,10 @@ struct nexus_process {
 
 static struct nexus_process processes[NEXUS_PROCESS_MAX];
 static uint32_t next_pid = 1U;
-static uint8_t process_image[PROCESS_MAX_IMAGE_SIZE]
-    __attribute__((aligned(16)));
+#define PROCESS_IMAGE_PAGE_COUNT \
+    ((PROCESS_MAX_IMAGE_SIZE + NEXUS_PAGE_SIZE - 1U) / NEXUS_PAGE_SIZE)
+static uint8_t *process_image;
+static uint64_t process_image_physical;
 
 #define PROCESS_PTE_PRESENT 0x001ULL
 #define PROCESS_PTE_LARGE   0x080ULL
@@ -112,9 +114,47 @@ static bool process_kernel_mapping_probe(const char *stage,
     return false;
 }
 
-static void wipe_process_image(void) {
+/*
+ * ELF file staging is backed by allocator-owned contiguous pages and accessed
+ * through the HHDM. Keeping a megabyte in static BSS depended on every byte of
+ * that large image segment remaining mapped by the bootloader page tables;
+ * some valid UEFI layouts leave sparse BSS pages unmapped.
+ */
+static bool process_image_buffer_init(void) {
+    if (process_image != NULL) return true;
+
+    uint64_t physical = 0U;
+    if (!memory_alloc_contiguous_pages(PROCESS_IMAGE_PAGE_COUNT, 0U,
+                                       &physical)) {
+        serial_write("PROCESS: unable to allocate contiguous ELF staging pages\\r\\n");
+        return false;
+    }
+    uint8_t *mapped = (uint8_t *)memory_phys_to_virt(physical);
+    if (mapped == NULL) {
+        (void)memory_free_contiguous_pages(
+            physical, PROCESS_IMAGE_PAGE_COUNT);
+        serial_write("PROCESS: ELF staging pages have no HHDM mapping\\r\\n");
+        return false;
+    }
+
+    process_image_physical = physical;
+    process_image = mapped;
+    for (size_t i = 0U; i < PROCESS_MAX_IMAGE_SIZE; ++i)
+        process_image[i] = 0U;
+
+    serial_write("PROCESS: allocator-backed ELF image buffer physical/bytes=");
+    serial_write_hex(process_image_physical);
+    serial_write("/");
+    serial_write_hex(PROCESS_MAX_IMAGE_SIZE);
+    serial_write("\\r\\n");
+    return true;
+}
+
+static void wipe_process_image(size_t length) {
+    if (process_image == NULL) return;
+    if (length > PROCESS_MAX_IMAGE_SIZE) length = PROCESS_MAX_IMAGE_SIZE;
     volatile uint8_t *bytes = process_image;
-    for (size_t i = 0U; i < PROCESS_MAX_IMAGE_SIZE; ++i) bytes[i] = 0U;
+    for (size_t i = 0U; i < length; ++i) bytes[i] = 0U;
 }
 
 static void clear_slot(struct nexus_process *process) {
@@ -206,6 +246,8 @@ void process_init(void) {
         clear_slot(&processes[i]);
     }
     next_pid = 1U;
+    if (!process_image_buffer_init())
+        serial_write("PROCESS: file-based ELF execution unavailable until staging memory is allocated\\r\\n");
 }
 
 bool process_spawn_elf(const char *name, const void *image, size_t image_size,
@@ -324,6 +366,11 @@ static bool process_execute_file_internal(
         if (error != NULL) *error = NEXUS_PROCESS_ERROR_TOO_LARGE;
         return false;
     }
+    if (!process_image_buffer_init()) {
+        vfs_close(&file);
+        if (error != NULL) *error = NEXUS_PROCESS_ERROR_NO_MEMORY;
+        return false;
+    }
 
     size_t total_read = 0U;
     while (total_read < file_size) {
@@ -334,7 +381,11 @@ static bool process_execute_file_internal(
         if (!vfs_read(&file, process_image + total_read, amount,
                       &bytes_read) || bytes_read == 0U) {
             vfs_close(&file);
-            wipe_process_image();
+            const size_t partial_bytes = total_read <= PROCESS_MAX_IMAGE_SIZE -
+                (bytes_read <= amount ? bytes_read : amount)
+                ? total_read + (bytes_read <= amount ? bytes_read : amount)
+                : PROCESS_MAX_IMAGE_SIZE;
+            wipe_process_image(partial_bytes);
             if (error != NULL) *error = NEXUS_PROCESS_ERROR_IO;
             return false;
         }
@@ -343,16 +394,16 @@ static bool process_execute_file_internal(
     vfs_close(&file);
 
     if (!has_available_slot()) {
-        wipe_process_image();
+        wipe_process_image(total_read);
         if (error != NULL) *error = NEXUS_PROCESS_ERROR_TABLE_FULL;
         return false;
     }
 
     uint32_t pid = 0U;
     const bool spawned = process_spawn_elf(name, process_image, total_read, &pid);
-    /* The ELF loader has copied the image into its address space; erase the
-     * shared staging buffer before running untrusted user code. */
-    wipe_process_image();
+    /* The ELF loader has copied the image into its address space; erase only
+     * the bytes actually read before running untrusted user code. */
+    wipe_process_image(total_read);
     if (!spawned) {
         if (error != NULL) *error = NEXUS_PROCESS_ERROR_BAD_ELF;
         return false;

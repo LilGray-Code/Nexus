@@ -54,7 +54,7 @@ static void test_textured_quad_stream(void) {
     size_t dwords = 0U;
     assert(nexus_virgl_encode_textured_quad(
         stream, NEXUS_VIRGL_TEXTURED_QUAD_MAX_DWORDS,
-        10U, 2U, 4U, 3U, 1920U, 1080U, &dwords));
+        10U, 2U, 4U, 3U, 1920U, 1081U, &dwords));
     assert(dwords > 80U && dwords < NEXUS_VIRGL_TEXTURED_QUAD_MAX_DWORDS);
 
     /* The builder emits a dword-aligned, length-delimited stream. */
@@ -63,6 +63,7 @@ static void test_textured_quad_stream(void) {
     bool found_vertex_shader = false;
     bool found_fragment_shader = false;
     bool found_texture_view = false;
+    bool found_viewport = false;
     bool found_draw = false;
     while (cursor < dwords) {
         const uint32_t header = stream[cursor];
@@ -82,6 +83,18 @@ static void test_textured_quad_stream(void) {
             assert(stream[cursor + 3U] == 1U);
             found_texture_view = true;
         }
+        if (command == 4U) {
+            assert(object == 0U && payload == 7U);
+            assert(stream[cursor + 1U] == 0U);
+            /* 960.0, 540.5, 0.5 repeated for scale and translation. */
+            assert(stream[cursor + 2U] == 0x44700000U);
+            assert(stream[cursor + 3U] == 0x44072000U);
+            assert(stream[cursor + 4U] == 0x3F000000U);
+            assert(stream[cursor + 5U] == 0x44700000U);
+            assert(stream[cursor + 6U] == 0x44072000U);
+            assert(stream[cursor + 7U] == 0x3F000000U);
+            found_viewport = true;
+        }
         if (command == 8U) {
             assert(object == 0U && payload == 12U);
             assert(stream[cursor + 2U] == 6U);
@@ -94,7 +107,7 @@ static void test_textured_quad_stream(void) {
     assert(cursor == dwords);
     assert(commands >= 16U);
     assert(found_vertex_shader && found_fragment_shader);
-    assert(found_texture_view && found_draw);
+    assert(found_texture_view && found_viewport && found_draw);
 
     /* Capacity and invalid arguments must fail without changing the result. */
     size_t unchanged = 77U;

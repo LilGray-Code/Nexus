@@ -4642,9 +4642,13 @@ bool desktop_show(const struct limine_framebuffer *framebuffer) {
         serial_write("\r\n");
     }
     active_view = installer_session_mode ? DESKTOP_INSTALLER : DESKTOP_HOME;
+    uint64_t browser_history_cr3 = 0U;
+    __asm__ volatile ("mov %%cr3, %0" : "=r"(browser_history_cr3));
+    serial_write("PAGING: desktop browser-history CR3=");
+    serial_write_hex(browser_history_cr3);
     serial_write(paging_kernel_mapping_present((uint64_t)(uintptr_t)&browser_history)
-        ? "PAGING: browser-history BSS mapped at desktop initialization\r\n"
-        : "PAGING: browser-history BSS MISSING at desktop initialization\r\n");
+        ? " browser-history BSS mapped at desktop initialization\r\n"
+        : " browser-history BSS MISSING at desktop initialization\r\n");
     nexus_browser_history_init(&browser_history);
     browser_address_length = 0U;
     browser_address[0] = '\0';

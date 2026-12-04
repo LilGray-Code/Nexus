@@ -458,7 +458,7 @@ jobs:
             env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
             qemu-system-x86_64 \
               -machine q35 -cpu qemu64 -m 1024M \
-              -device virtio-gpu-gl-pci,id=virgl0 \
+              -device virtio-gpu-gl-pci,id=virgl0,disable-legacy=on \
               -cdrom release/NexusOS-OriginalKernel-x86_64.iso \
               -boot d -display gtk,gl=on \
               -serial file:virgl-desktop-serial.log \

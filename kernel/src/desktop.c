@@ -4603,6 +4603,7 @@ bool desktop_show(const struct limine_framebuffer *framebuffer) {
             display_config->color_temperature_kelvin);
     }
     if (desktop_virtio_gpu_active &&
+        graphics_gpu_composition_compatible() &&
         virtio_gpu_3d_renderer_start(
             (uint32_t)desktop_render_surface.width,
             (uint32_t)desktop_render_surface.height)) {

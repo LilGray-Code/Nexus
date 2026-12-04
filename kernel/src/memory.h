@@ -40,6 +40,8 @@ bool memory_alloc_page(uint64_t *physical_address);
 bool memory_free_page(uint64_t physical_address);
 /* True only for a live page currently owned by the physical-page allocator. */
 bool memory_page_is_allocated(uint64_t physical_address);
+/* True when an allocator-managed page is pinned against allocation/reuse. */
+bool memory_page_is_reserved(uint64_t physical_address);
 bool memory_allocator_selftest(void);
 /* Verify normalized regions, free-list ownership, and byte accounting. */
 bool memory_allocator_validate(void);

@@ -872,6 +872,14 @@ bool memory_page_is_allocated(uint64_t physical_address) {
     return result;
 }
 
+bool memory_page_is_reserved(uint64_t physical_address) {
+    if ((physical_address & (NEXUS_PAGE_SIZE - 1U)) != 0U) return false;
+    const bool restore = memory_lock_acquire();
+    const bool result = memory_page_is_reserved_unlocked(physical_address);
+    memory_lock_release(restore);
+    return result;
+}
+
 bool memory_allocator_validate(void) {
     const bool restore = memory_lock_acquire();
     const bool result = memory_allocator_validate_unlocked();

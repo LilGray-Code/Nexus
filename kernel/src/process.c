@@ -77,6 +77,17 @@ static bool process_kernel_mapping_probe(const char *stage,
         serial_write_hex(entry);
         serial_write("\r\n");
         if ((entry & PROCESS_PTE_PRESENT) == 0U) {
+            if (level == 1U) {
+                serial_write("PROCESS MAP PROBE LEAF TABLE PHYS=");
+                serial_write_hex(table_physical);
+                serial_write(" reserved/allocated=");
+                serial_write(memory_page_is_reserved(table_physical)
+                    ? "yes" : "no");
+                serial_write("/");
+                serial_write(memory_page_is_allocated(table_physical)
+                    ? "yes" : "no");
+                serial_write("\r\n");
+            }
             serial_write("PROCESS MAP PROBE MISSING PAGE-TABLE ENTRY\r\n");
             return false;
         }

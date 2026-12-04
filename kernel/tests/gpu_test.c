@@ -116,7 +116,18 @@ static void test_nvidia_and_virtio_adapter_names(void) {
     assert(!gpu_hardware_acceleration_available());
     gpu_set_virtio_display_active(true);
     assert(strcmp(gpu_render_path_name(),
-                  "GPU: VIRTIO HOST SCANOUT / CPU RASTER / VIRGL QUEUE READY") == 0);
+                  "GPU: VIRTIO 2D SCANOUT / CPU UI RASTER / VIRGL QUEUE READY") == 0);
+    /* Only a completed textured desktop draw promotes the path to 3D. */
+    gpu_set_virtio_3d_rendering_active(true);
+    assert(gpu_primary_info()->hardware_3d_acceleration);
+    assert(gpu_hardware_acceleration_available());
+    assert(strcmp(gpu_render_path_name(),
+                  "GPU: VIRTIO VIRGL 3D TEXTURED DESKTOP COMPOSITOR ACTIVE") == 0);
+    gpu_set_virtio_3d_rendering_active(false);
+    assert(!gpu_primary_info()->hardware_3d_acceleration);
+    assert(!gpu_hardware_acceleration_available());
+    assert(strcmp(gpu_render_path_name(),
+                  "GPU: VIRTIO 2D SCANOUT / CPU UI RASTER / VIRGL QUEUE READY") == 0);
     gpu_set_virtio_3d_submission_ready(false, 0U);
     assert(!gpu_primary_info()->virgl_command_submission_ready);
     gpu_set_virtio_display_active(false);

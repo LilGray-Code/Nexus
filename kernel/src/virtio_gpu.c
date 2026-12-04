@@ -1818,6 +1818,7 @@ static bool gpu_desktop_flush_scanouts(uint32_t resource_id) {
 static void gpu_desktop_reset_state(void) {
     desktop_renderer_initialized = false;
     desktop_renderer_scanout_bound = false;
+    desktop_renderer_readback_verified = false;
     desktop_renderer_target_resource = 0U;
     desktop_renderer_texture_resource = 0U;
     desktop_renderer_vertex_resource = 0U;
@@ -2021,7 +2022,7 @@ bool virtio_gpu_3d_desktop_present_regions(
     if (!desktop_renderer_readback_verified) {
         if (!gpu_verify_desktop_readback()) goto fail;
         desktop_renderer_readback_verified = true;
-        serial_write("VIRTIO GPU: Virgl desktop render-target pixel readback passed\\r\\n");
+        serial_write("VIRTIO GPU: Virgl desktop render-target pixel readback passed\r\n");
     }
 
     if (!desktop_renderer_scanout_bound) {

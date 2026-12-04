@@ -105,9 +105,13 @@ extern char __nexus_kernel_bss_end[];
 
 static bool probe_browser_history_mapping(const char *stage) {
     const uint64_t address = (uint64_t)desktop_browser_history_address();
+    uint64_t cr3 = 0U;
+    __asm__ volatile ("mov %%cr3, %0" : "=r"(cr3));
     const bool present = paging_kernel_mapping_present(address);
     serial_write("PAGING: browser-history BSS probe ");
     if (stage != NULL) serial_write(stage);
+    serial_write(" cr3=");
+    serial_write_hex(cr3);
     serial_write(" address=");
     serial_write_hex(address);
     serial_write(present ? " present\r\n" : " NOT PRESENT\r\n");

@@ -660,7 +660,7 @@ static bool gpu_virgl_start(void) {
     }
     virgl_command_submission_ready = true;
     gpu_set_virtio_3d_submission_ready(true, virgl_capset_id);
-    serial_write("VIRTIO GPU: Virgl context and fence-backed command queue ready; draw acceleration not yet enabled\r\n");
+    serial_write("VIRTIO GPU: Virgl context and fence-backed command queue ready\r\n");
     return true;
 }
 

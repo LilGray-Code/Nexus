@@ -25,6 +25,11 @@ bool virtio_gpu_start(uint64_t width, uint64_t height,
 bool virtio_gpu_present(void);
 bool virtio_gpu_present_region(uint64_t x, uint64_t y,
                                uint64_t width, uint64_t height);
+/* Upload a frame's sparse damage rectangles and issue one shared flush.
+ * The caller supplies the bounded damage list returned by graphics.
+ */
+bool virtio_gpu_present_regions(
+    const struct nexus_graphics_damage *regions, size_t count);
 /*
  * Virgl/Gallium resource description. target/format/bind follow the
  * selected capset's Gallium protocol values; this API does not translate

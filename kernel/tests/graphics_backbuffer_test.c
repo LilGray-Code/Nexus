@@ -88,15 +88,26 @@ int main(void) {
     assert(scanout[4U * WIDTH + 7U] == underlay[0]);
     assert(scanout[5U * WIDTH + 8U] == underlay[3]);
 
-    /* An allocation failure falls back safely to the original immediate
-     * framebuffer path rather than leaving the display blank.
+    /* A larger display that cannot obtain a contiguous render buffer falls
+     * back safely to immediate scanout writes instead of leaving a blank UI.
      */
+    uint32_t large_scanout[80U * 40U] = {0};
+    const struct nexus_graphics_surface large_surface = {
+        .address = large_scanout,
+        .width = 80U,
+        .height = 40U,
+        .pitch = 80U * sizeof(uint32_t),
+        .bits_per_pixel = 32U,
+        .red_mask_size = 8U, .red_mask_shift = 16U,
+        .green_mask_size = 8U, .green_mask_shift = 8U,
+        .blue_mask_size = 8U, .blue_mask_shift = 0U
+    };
     allocator_enabled = false;
     graphics_set_backbuffer_enabled(true);
-    assert(graphics_init(&surface));
+    assert(graphics_init(&large_surface));
     assert(!graphics_backbuffer_active());
     graphics_fill_rect(0U, 0U, 1U, 1U, 0U, 0U, 255U);
-    assert(scanout[0] == 0x000000FFU);
+    assert(large_scanout[0] == 0x000000FFU);
     assert(guarded[0] == GUARD);
     assert(guarded[WIDTH * HEIGHT + 1U] == GUARD);
 

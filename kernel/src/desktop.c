@@ -7767,6 +7767,10 @@ static void installer_progress_update(
         ? INSTALLER_UI_COMPLETE : INSTALLER_UI_RUNNING;
     draw_shell();
     draw_pointer();
+    /* The install transaction can run synchronously for longer than one
+     * frame. Give progress checkpoints a chance to present while it runs.
+     */
+    (void)desktop_present_pending();
 }
 
 static const char *installer_result_message(

@@ -13,6 +13,8 @@
 #include "timer.h"
 #include "trace.h"
 #include "frame_clock.h"
+#include "gpu.h"
+#include "virtio_gpu.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -397,6 +399,30 @@ static bool command_performance(char *out, size_t cap, size_t *len) {
     return true;
 }
 
+static bool command_gpu(char *out, size_t cap, size_t *len) {
+    struct nexus_virtio_gpu_3d_info info;
+    append_text(out, cap, len, gpu_primary_name());
+    append_text(out, cap, len, "; ");
+    append_text(out, cap, len, gpu_render_path_name());
+    if (!virtio_gpu_3d_get_info(&info)) {
+        append_text(out, cap, len, "; 3D state unavailable");
+        return true;
+    }
+    append_text(out, cap, len, "; Virgl queue ");
+    append_text(out, cap, len,
+                info.command_submission_ready ? "ready" : "not-ready");
+    append_text(out, cap, len, "; desktop draw ");
+    append_text(out, cap, len,
+                info.desktop_renderer_initialized ? "initialized" : "inactive");
+    append_text(out, cap, len, "; frames presented/failed ");
+    append_u64(out, cap, len, info.desktop_frames_presented);
+    append_text(out, cap, len, "/");
+    append_u64(out, cap, len, info.desktop_frames_failed);
+    append_text(out, cap, len, "; last fence ");
+    append_u64(out, cap, len, info.desktop_last_fence);
+    return true;
+}
+
 static bool command_logs(char *out, size_t cap, size_t *len) {
     char recent[112];
     const size_t count = serial_log_read_recent(recent, sizeof(recent));
@@ -479,6 +505,7 @@ bool nexus_diagnostics_command(const char *command,
     if (text_equal(command, "logs") || text_equal(command, "dmesg"))
         return command_logs(output, capacity, &length);
     if (text_equal(command, "trace")) return command_trace(output, capacity, &length);
+    if (text_equal(command, "gpu")) return command_gpu(output, capacity, &length);
     if (text_equal(command, "performance") || text_equal(command, "perf"))
         return command_performance(output, capacity, &length);
     if (text_equal(command, "debug")) {

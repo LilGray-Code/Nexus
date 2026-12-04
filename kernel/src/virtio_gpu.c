@@ -273,6 +273,47 @@ static struct virtio_gpu_tracked_resource
 static uint32_t tracked_resource_count;
 static uint32_t tracked_resource_total_created;
 static uint32_t virgl_clear_commands_fenced;
+
+#define VIRTIO_GPU_RENDER_SWATCH_COUNT 48U
+#define VIRTIO_GPU_RENDER_BATCH_DWORDS 14000U
+#define VIRTIO_GPU_VIRGL_FORMAT_BGRA8_UNORM 1U
+#define VIRTIO_GPU_VIRGL_BIND_RENDER_TARGET (1U << 1)
+#define VIRTIO_GPU_VIRGL_BIND_BLENDABLE (1U << 2)
+#define VIRTIO_GPU_VIRGL_BIND_SAMPLER_VIEW (1U << 3)
+#define VIRTIO_GPU_VIRGL_BIND_DISPLAY_TARGET (1U << 7)
+#define VIRTIO_GPU_VIRGL_BIND_SCANOUT (1U << 19)
+
+struct virtio_gpu_render_swatch {
+    uint32_t resource_id;
+    uint32_t rgba;
+    bool valid;
+};
+static bool virgl_2d_renderer_active;
+static uint32_t virgl_2d_render_resource;
+static uint32_t virgl_2d_render_width;
+static uint32_t virgl_2d_render_height;
+static struct virtio_gpu_render_swatch
+    virgl_2d_swatches[VIRTIO_GPU_RENDER_SWATCH_COUNT];
+static uint32_t virgl_2d_next_swatch;
+/* The 56 KiB command staging buffer is allocated only when a compatible
+ * Virgl renderer is started. Keeping it out of .bss avoids bloating the
+ * fixed early-kernel data mapping on machines that never expose Virgl.
+ */
+#define VIRTIO_GPU_RENDER_BATCH_BYTES \
+    (VIRTIO_GPU_RENDER_BATCH_DWORDS * sizeof(uint32_t))
+#define VIRTIO_GPU_RENDER_BATCH_PAGES \
+    ((VIRTIO_GPU_RENDER_BATCH_BYTES + NEXUS_PAGE_SIZE - 1U) / NEXUS_PAGE_SIZE)
+static uint32_t *virgl_2d_batch;
+static uint64_t virgl_2d_batch_physical;
+static uint64_t virgl_2d_batch_pages;
+static size_t virgl_2d_batch_dwords;
+static uint32_t virgl_2d_batch_blits;
+static uint64_t virgl_2d_completed_blits;
+static uint64_t virgl_2d_completed_frames;
+static bool virgl_2d_first_frame_logged;
+static struct nexus_graphics_damage virgl_2d_damage;
+static bool virgl_2d_damage_valid;
+static volatile uint32_t virgl_2d_renderer_lock;
 static uint32_t virgl_last_clear_resource_id;
 static size_t gpu_find_tracked_resource(uint32_t resource_id);
 static bool gpu_resource_destroy_locked(uint32_t resource_id);
@@ -586,6 +627,20 @@ static bool gpu_virgl_start(void) {
     tracked_resource_count = 0U;
     tracked_resource_total_created = 0U;
     virgl_clear_commands_fenced = 0U;
+    virgl_2d_renderer_active = false;
+    virgl_2d_render_resource = 0U;
+    virgl_2d_render_width = 0U;
+    virgl_2d_render_height = 0U;
+    virgl_2d_batch_dwords = 0U;
+    virgl_2d_batch_blits = 0U;
+    virgl_2d_completed_blits = 0U;
+    virgl_2d_completed_frames = 0U;
+    virgl_2d_first_frame_logged = false;
+    virgl_2d_damage = (struct nexus_graphics_damage){0};
+    virgl_2d_damage_valid = false;
+    virgl_2d_next_swatch = 0U;
+    for (uint32_t i = 0U; i < VIRTIO_GPU_RENDER_SWATCH_COUNT; ++i)
+        virgl_2d_swatches[i] = (struct virtio_gpu_render_swatch){0};
     virgl_last_clear_resource_id = 0U;
     for (size_t i = 0U; i < VIRTIO_GPU_MAX_3D_RESOURCES; ++i)
         tracked_resources[i] = (struct virtio_gpu_tracked_resource){0};
@@ -615,7 +670,7 @@ static bool gpu_virgl_start(void) {
     }
     virgl_command_submission_ready = true;
     gpu_set_virtio_3d_submission_ready(true, virgl_capset_id);
-    serial_write("VIRTIO GPU: Virgl context and fence-backed command queue ready; draw acceleration not yet enabled\r\n");
+    serial_write("VIRTIO GPU: Virgl context and fence-backed command queue ready\r\n");
     return true;
 }
 
@@ -903,6 +958,11 @@ bool virtio_gpu_start(uint64_t width, uint64_t height,
         virtio_pci_fail(&transport);
         return false;
     }
+    serial_write("VIRTIO GPU: command pool physical/pages=");
+    serial_write_hex(command_physical);
+    serial_write("/");
+    serial_write_hex(command_pages);
+    serial_write("\r\n");
     zero_bytes(command_memory,
                VIRTIO_GPU_RESPONSE_OFFSET + VIRTIO_GPU_RESPONSE_CAPACITY);
 
@@ -914,6 +974,11 @@ bool virtio_gpu_start(uint64_t width, uint64_t height,
                                     &desktop_width, &desktop_height)) {
         active = false;
         virtio_pci_fail(&transport);
+        serial_write("VIRTIO GPU: freeing command pool physical/pages=");
+        serial_write_hex(command_physical);
+        serial_write("/");
+        serial_write_hex(command_pages);
+        serial_write("\r\n");
         (void)memory_free_contiguous_pages(command_physical, command_pages);
         command_physical = 0U;
         command_pages = 0U;
@@ -943,6 +1008,11 @@ bool virtio_gpu_start(uint64_t width, uint64_t height,
     framebuffer_memory =
         (volatile uint8_t *)memory_phys_to_virt(framebuffer_physical);
     if (framebuffer_memory == NULL) {
+        serial_write("VIRTIO GPU: freeing framebuffer physical/pages=");
+        serial_write_hex(framebuffer_physical);
+        serial_write("/");
+        serial_write_hex(framebuffer_pages);
+        serial_write("\r\n");
         (void)memory_free_contiguous_pages(framebuffer_physical,
                                            framebuffer_pages);
         framebuffer_pages = 0U;
@@ -954,6 +1024,13 @@ bool virtio_gpu_start(uint64_t width, uint64_t height,
         virtio_pci_fail(&transport);
         return false;
     }
+    serial_write("VIRTIO GPU: framebuffer physical/pages/bytes=");
+    serial_write_hex(framebuffer_physical);
+    serial_write("/");
+    serial_write_hex(framebuffer_pages);
+    serial_write("/");
+    serial_write_hex(total_bytes);
+    serial_write("\r\n");
     for (uint64_t i = 0U; i < framebuffer_pages * NEXUS_PAGE_SIZE; ++i)
         framebuffer_memory[i] = 0U;
 
@@ -1570,6 +1647,422 @@ bool virtio_gpu_3d_clear_rgba32(uint32_t resource_id,
     return completed;
 }
 
+
+static void gpu_virgl_renderer_lock(void) {
+    while (__atomic_test_and_set(&virgl_2d_renderer_lock, __ATOMIC_ACQUIRE)) {
+        __asm__ volatile ("pause" : : : "memory");
+    }
+}
+
+static void gpu_virgl_renderer_unlock(void) {
+    __atomic_clear(&virgl_2d_renderer_lock, __ATOMIC_RELEASE);
+}
+
+/* IEEE-754 binary32 representations of channel/255, generated at
+ * build-authoring time. The kernel has SSE disabled, so no float operation
+ * is permitted in the Virgl command encoder.
+ */
+static const uint32_t gpu_virgl_unorm8_float_bits[256] = {
+    0x00000000U, 0x3B808081U, 0x3C008081U, 0x3C40C0C1U, 0x3C808081U, 0x3CA0A0A1U, 0x3CC0C0C1U, 0x3CE0E0E1U,
+    0x3D008081U, 0x3D109091U, 0x3D20A0A1U, 0x3D30B0B1U, 0x3D40C0C1U, 0x3D50D0D1U, 0x3D60E0E1U, 0x3D70F0F1U,
+    0x3D808081U, 0x3D888889U, 0x3D909091U, 0x3D989899U, 0x3DA0A0A1U, 0x3DA8A8A9U, 0x3DB0B0B1U, 0x3DB8B8B9U,
+    0x3DC0C0C1U, 0x3DC8C8C9U, 0x3DD0D0D1U, 0x3DD8D8D9U, 0x3DE0E0E1U, 0x3DE8E8E9U, 0x3DF0F0F1U, 0x3DF8F8F9U,
+    0x3E008081U, 0x3E048485U, 0x3E088889U, 0x3E0C8C8DU, 0x3E109091U, 0x3E149495U, 0x3E189899U, 0x3E1C9C9DU,
+    0x3E20A0A1U, 0x3E24A4A5U, 0x3E28A8A9U, 0x3E2CACADU, 0x3E30B0B1U, 0x3E34B4B5U, 0x3E38B8B9U, 0x3E3CBCBDU,
+    0x3E40C0C1U, 0x3E44C4C5U, 0x3E48C8C9U, 0x3E4CCCCDU, 0x3E50D0D1U, 0x3E54D4D5U, 0x3E58D8D9U, 0x3E5CDCDDU,
+    0x3E60E0E1U, 0x3E64E4E5U, 0x3E68E8E9U, 0x3E6CECEDU, 0x3E70F0F1U, 0x3E74F4F5U, 0x3E78F8F9U, 0x3E7CFCFDU,
+    0x3E808081U, 0x3E828283U, 0x3E848485U, 0x3E868687U, 0x3E888889U, 0x3E8A8A8BU, 0x3E8C8C8DU, 0x3E8E8E8FU,
+    0x3E909091U, 0x3E929293U, 0x3E949495U, 0x3E969697U, 0x3E989899U, 0x3E9A9A9BU, 0x3E9C9C9DU, 0x3E9E9E9FU,
+    0x3EA0A0A1U, 0x3EA2A2A3U, 0x3EA4A4A5U, 0x3EA6A6A7U, 0x3EA8A8A9U, 0x3EAAAAABU, 0x3EACACADU, 0x3EAEAEAFU,
+    0x3EB0B0B1U, 0x3EB2B2B3U, 0x3EB4B4B5U, 0x3EB6B6B7U, 0x3EB8B8B9U, 0x3EBABABBU, 0x3EBCBCBDU, 0x3EBEBEBFU,
+    0x3EC0C0C1U, 0x3EC2C2C3U, 0x3EC4C4C5U, 0x3EC6C6C7U, 0x3EC8C8C9U, 0x3ECACACBU, 0x3ECCCCCDU, 0x3ECECECFU,
+    0x3ED0D0D1U, 0x3ED2D2D3U, 0x3ED4D4D5U, 0x3ED6D6D7U, 0x3ED8D8D9U, 0x3EDADADBU, 0x3EDCDCDDU, 0x3EDEDEDFU,
+    0x3EE0E0E1U, 0x3EE2E2E3U, 0x3EE4E4E5U, 0x3EE6E6E7U, 0x3EE8E8E9U, 0x3EEAEAEBU, 0x3EECECEDU, 0x3EEEEEEFU,
+    0x3EF0F0F1U, 0x3EF2F2F3U, 0x3EF4F4F5U, 0x3EF6F6F7U, 0x3EF8F8F9U, 0x3EFAFAFBU, 0x3EFCFCFDU, 0x3EFEFEFFU,
+    0x3F008081U, 0x3F018182U, 0x3F028283U, 0x3F038384U, 0x3F048485U, 0x3F058586U, 0x3F068687U, 0x3F078788U,
+    0x3F088889U, 0x3F09898AU, 0x3F0A8A8BU, 0x3F0B8B8CU, 0x3F0C8C8DU, 0x3F0D8D8EU, 0x3F0E8E8FU, 0x3F0F8F90U,
+    0x3F109091U, 0x3F119192U, 0x3F129293U, 0x3F139394U, 0x3F149495U, 0x3F159596U, 0x3F169697U, 0x3F179798U,
+    0x3F189899U, 0x3F19999AU, 0x3F1A9A9BU, 0x3F1B9B9CU, 0x3F1C9C9DU, 0x3F1D9D9EU, 0x3F1E9E9FU, 0x3F1F9FA0U,
+    0x3F20A0A1U, 0x3F21A1A2U, 0x3F22A2A3U, 0x3F23A3A4U, 0x3F24A4A5U, 0x3F25A5A6U, 0x3F26A6A7U, 0x3F27A7A8U,
+    0x3F28A8A9U, 0x3F29A9AAU, 0x3F2AAAABU, 0x3F2BABACU, 0x3F2CACADU, 0x3F2DADAEU, 0x3F2EAEAFU, 0x3F2FAFB0U,
+    0x3F30B0B1U, 0x3F31B1B2U, 0x3F32B2B3U, 0x3F33B3B4U, 0x3F34B4B5U, 0x3F35B5B6U, 0x3F36B6B7U, 0x3F37B7B8U,
+    0x3F38B8B9U, 0x3F39B9BAU, 0x3F3ABABBU, 0x3F3BBBBCU, 0x3F3CBCBDU, 0x3F3DBDBEU, 0x3F3EBEBFU, 0x3F3FBFC0U,
+    0x3F40C0C1U, 0x3F41C1C2U, 0x3F42C2C3U, 0x3F43C3C4U, 0x3F44C4C5U, 0x3F45C5C6U, 0x3F46C6C7U, 0x3F47C7C8U,
+    0x3F48C8C9U, 0x3F49C9CAU, 0x3F4ACACBU, 0x3F4BCBCCU, 0x3F4CCCCDU, 0x3F4DCDCEU, 0x3F4ECECFU, 0x3F4FCFD0U,
+    0x3F50D0D1U, 0x3F51D1D2U, 0x3F52D2D3U, 0x3F53D3D4U, 0x3F54D4D5U, 0x3F55D5D6U, 0x3F56D6D7U, 0x3F57D7D8U,
+    0x3F58D8D9U, 0x3F59D9DAU, 0x3F5ADADBU, 0x3F5BDBDCU, 0x3F5CDCDDU, 0x3F5DDDDEU, 0x3F5EDEDFU, 0x3F5FDFE0U,
+    0x3F60E0E1U, 0x3F61E1E2U, 0x3F62E2E3U, 0x3F63E3E4U, 0x3F64E4E5U, 0x3F65E5E6U, 0x3F66E6E7U, 0x3F67E7E8U,
+    0x3F68E8E9U, 0x3F69E9EAU, 0x3F6AEAEBU, 0x3F6BEBECU, 0x3F6CECEDU, 0x3F6DEDEEU, 0x3F6EEEEFU, 0x3F6FEFF0U,
+    0x3F70F0F1U, 0x3F71F1F2U, 0x3F72F2F3U, 0x3F73F3F4U, 0x3F74F4F5U, 0x3F75F5F6U, 0x3F76F6F7U, 0x3F77F7F8U,
+    0x3F78F8F9U, 0x3F79F9FAU, 0x3F7AFAFBU, 0x3F7BFBFCU, 0x3F7CFCFDU, 0x3F7DFDFEU, 0x3F7EFEFFU, 0x3F800000U
+};
+
+static uint32_t gpu_virgl_float_bits(uint8_t channel) {
+    return gpu_virgl_unorm8_float_bits[channel];
+}
+
+static bool gpu_virgl_renderer_set_scanout(uint32_t resource_id) {
+    if (!active || resource_id == 0U) return false;
+    bool found = false;
+    if (display_inventory.valid) {
+        for (uint32_t i = 0U; i < display_inventory.scanout_count; ++i) {
+            const struct nexus_virtio_gpu_scanout_info *scanout =
+                &display_inventory.scanouts[i];
+            if (!scanout->enabled || scanout->width == 0U ||
+                scanout->height == 0U) continue;
+            const uint32_t width = current_scanout_rect_width[i] != 0U
+                ? current_scanout_rect_width[i] : scanout->width;
+            const uint32_t height = current_scanout_rect_height[i] != 0U
+                ? current_scanout_rect_height[i] : scanout->height;
+            const struct virtio_gpu_set_scanout set = {
+                .header = make_header(VIRTIO_GPU_CMD_SET_SCANOUT),
+                .rectangle = {scanout->x, scanout->y, width, height},
+                .scanout_id = i,
+                .resource_id = resource_id
+            };
+            if (!submit_command(&set, sizeof(set))) return false;
+            found = true;
+        }
+    }
+    if (found) return true;
+    const struct virtio_gpu_set_scanout set = {
+        .header = make_header(VIRTIO_GPU_CMD_SET_SCANOUT),
+        .rectangle = {0U, 0U, (uint32_t)width_pixels,
+                      (uint32_t)height_pixels},
+        .scanout_id = selected_scanout_id,
+        .resource_id = resource_id
+    };
+    return submit_command(&set, sizeof(set));
+}
+
+static bool gpu_virgl_renderer_flush_batch_locked(void) {
+    if (virgl_2d_batch_dwords == 0U) return true;
+    if (virgl_2d_batch == NULL) return false;
+    const bool submitted = virtio_gpu_3d_submit(
+        virgl_2d_batch,
+        virgl_2d_batch_dwords * sizeof(virgl_2d_batch[0]), NULL);
+    if (!submitted) {
+        virgl_2d_batch_dwords = 0U;
+        virgl_2d_batch_blits = 0U;
+        virgl_2d_renderer_active = false;
+        return false;
+    }
+    if (UINT64_MAX - virgl_2d_completed_blits < virgl_2d_batch_blits)
+        virgl_2d_completed_blits = UINT64_MAX;
+    else
+        virgl_2d_completed_blits += virgl_2d_batch_blits;
+    virgl_2d_batch_dwords = 0U;
+    virgl_2d_batch_blits = 0U;
+    return true;
+}
+
+static bool gpu_virgl_renderer_get_swatch(
+    uint8_t red, uint8_t green, uint8_t blue, uint8_t alpha,
+    uint32_t *resource_id) {
+    if (resource_id == NULL) return false;
+    const uint32_t rgba =
+        ((uint32_t)red << 24) | ((uint32_t)green << 16) |
+        ((uint32_t)blue << 8) | (uint32_t)alpha;
+
+    for (uint32_t i = 0U; i < VIRTIO_GPU_RENDER_SWATCH_COUNT; ++i) {
+        const struct virtio_gpu_render_swatch *swatch =
+            &virgl_2d_swatches[i];
+        if (swatch->valid && swatch->rgba == rgba) {
+            *resource_id = swatch->resource_id;
+            return true;
+        }
+    }
+
+    const uint32_t slot =
+        virgl_2d_next_swatch++ % VIRTIO_GPU_RENDER_SWATCH_COUNT;
+    struct virtio_gpu_render_swatch *swatch = &virgl_2d_swatches[slot];
+    /* A queued BLIT reads its source resource when the batch executes, not
+     * when it is encoded. Never recolor a cache slot while older commands
+     * still reference it: fence the current batch before mutating the swatch.
+     */
+    if (swatch->valid && swatch->rgba != rgba &&
+        !gpu_virgl_renderer_flush_batch_locked())
+        return false;
+    if (swatch->resource_id == 0U) {
+        const struct nexus_virtio_gpu_3d_resource_desc description = {
+            .target = NEXUS_VIRGL_PIPE_TEXTURE_2D,
+            .format = VIRTIO_GPU_VIRGL_FORMAT_BGRA8_UNORM,
+            .bind = VIRTIO_GPU_VIRGL_BIND_RENDER_TARGET |
+                    VIRTIO_GPU_VIRGL_BIND_SAMPLER_VIEW,
+            .width = 1U,
+            .height = 1U,
+            .depth = 1U,
+            .array_size = 1U,
+            .last_level = 0U,
+            .nr_samples = 0U,
+            .flags = 0U
+        };
+        if (!virtio_gpu_3d_resource_create(
+                &description, &swatch->resource_id)) return false;
+    }
+
+    const uint32_t color[4] = {
+        gpu_virgl_float_bits(red),
+        gpu_virgl_float_bits(green),
+        gpu_virgl_float_bits(blue),
+        gpu_virgl_float_bits(alpha)
+    };
+    if (!virtio_gpu_3d_clear_rgba32(swatch->resource_id, color, NULL))
+        return false;
+    swatch->rgba = rgba;
+    swatch->valid = true;
+    *resource_id = swatch->resource_id;
+    return true;
+}
+
+bool virtio_gpu_3d_renderer_start(uint32_t width, uint32_t height) {
+    if (!active || !virgl_context_created ||
+        !virgl_command_submission_ready || width == 0U || height == 0U ||
+        width > VIRTIO_GPU_MAX_3D_DIMENSION ||
+        height > VIRTIO_GPU_MAX_3D_DIMENSION ||
+        width > width_pixels || height > height_pixels ||
+        virgl_2d_renderer_active) return false;
+
+    if (virgl_2d_batch == NULL) {
+        uint64_t physical = 0U;
+        if (!memory_alloc_contiguous_pages(
+                VIRTIO_GPU_RENDER_BATCH_PAGES, UINT64_MAX, &physical))
+            return false;
+        void *mapping = memory_phys_to_virt(physical);
+        if (mapping == NULL) {
+            (void)memory_free_contiguous_pages(
+                physical, VIRTIO_GPU_RENDER_BATCH_PAGES);
+            return false;
+        }
+        virgl_2d_batch = (uint32_t *)mapping;
+        virgl_2d_batch_physical = physical;
+        virgl_2d_batch_pages = VIRTIO_GPU_RENDER_BATCH_PAGES;
+    }
+
+    gpu_virgl_renderer_lock();
+    virgl_2d_batch_dwords = 0U;
+    virgl_2d_batch_blits = 0U;
+    virgl_2d_damage = (struct nexus_graphics_damage){0};
+    virgl_2d_damage_valid = false;
+    virgl_2d_next_swatch = 0U;
+    for (uint32_t i = 0U; i < VIRTIO_GPU_RENDER_SWATCH_COUNT; ++i)
+        virgl_2d_swatches[i] = (struct virtio_gpu_render_swatch){0};
+
+    const struct nexus_virtio_gpu_3d_resource_desc description = {
+        .target = NEXUS_VIRGL_PIPE_TEXTURE_2D,
+        .format = VIRTIO_GPU_VIRGL_FORMAT_BGRA8_UNORM,
+        .bind = VIRTIO_GPU_VIRGL_BIND_RENDER_TARGET |
+                VIRTIO_GPU_VIRGL_BIND_BLENDABLE |
+                VIRTIO_GPU_VIRGL_BIND_DISPLAY_TARGET |
+                VIRTIO_GPU_VIRGL_BIND_SCANOUT,
+        .width = width,
+        .height = height,
+        .depth = 1U,
+        .array_size = 1U,
+        .last_level = 0U,
+        .nr_samples = 0U,
+        .flags = 0U
+    };
+    uint32_t target = 0U;
+    if (!virtio_gpu_3d_resource_create(&description, &target)) {
+        gpu_virgl_renderer_unlock();
+        (void)memory_free_contiguous_pages(
+            virgl_2d_batch_physical, virgl_2d_batch_pages);
+        virgl_2d_batch = NULL;
+        virgl_2d_batch_physical = 0U;
+        virgl_2d_batch_pages = 0U;
+        return false;
+    }
+
+    const uint32_t opaque_black[4] = {
+        0U, 0U, 0U, 0x3F800000U
+    };
+    if (!virtio_gpu_3d_clear_rgba32(target, opaque_black, NULL) ||
+        !gpu_virgl_renderer_set_scanout(target)) {
+        (void)gpu_virgl_renderer_set_scanout(VIRTIO_GPU_RESOURCE_ID);
+        (void)virtio_gpu_3d_resource_destroy(target);
+        gpu_virgl_renderer_unlock();
+        (void)memory_free_contiguous_pages(
+            virgl_2d_batch_physical, virgl_2d_batch_pages);
+        virgl_2d_batch = NULL;
+        virgl_2d_batch_physical = 0U;
+        virgl_2d_batch_pages = 0U;
+        return false;
+    }
+
+    virgl_2d_render_resource = target;
+    virgl_2d_render_width = width;
+    virgl_2d_render_height = height;
+    virgl_2d_renderer_active = true;
+    gpu_virgl_renderer_unlock();
+    serial_write("VIRTIO GPU: Virgl 3D render target is driving display scanout\r\n");
+    return true;
+}
+
+bool virtio_gpu_3d_renderer_active(void) {
+    return active && virgl_2d_renderer_active;
+}
+
+bool virtio_gpu_3d_renderer_fill_rect(uint32_t x, uint32_t y,
+                                      uint32_t width, uint32_t height,
+                                      uint8_t red, uint8_t green,
+                                      uint8_t blue, uint8_t alpha) {
+    if (!active || !virgl_2d_renderer_active || width == 0U ||
+        height == 0U || x >= virgl_2d_render_width ||
+        y >= virgl_2d_render_height) return false;
+
+    if (width > virgl_2d_render_width - x)
+        width = virgl_2d_render_width - x;
+    if (height > virgl_2d_render_height - y)
+        height = virgl_2d_render_height - y;
+    if (width == 0U || height == 0U || alpha == 0U) return true;
+
+    gpu_virgl_renderer_lock();
+    if (!virgl_2d_renderer_active) {
+        gpu_virgl_renderer_unlock();
+        return false;
+    }
+
+    uint32_t swatch = 0U;
+    if (!gpu_virgl_renderer_get_swatch(red, green, blue, alpha, &swatch)) {
+        virgl_2d_renderer_active = false;
+        gpu_virgl_renderer_unlock();
+        return false;
+    }
+
+    if (virgl_2d_batch_dwords + NEXUS_VIRGL_BLIT_SEQUENCE_DWORDS >
+        VIRTIO_GPU_RENDER_BATCH_DWORDS) {
+        if (!gpu_virgl_renderer_flush_batch_locked()) {
+            gpu_virgl_renderer_unlock();
+            return false;
+        }
+    }
+
+    size_t encoded_dwords = 0U;
+    if (!nexus_virgl_encode_blit_swatch(
+            &virgl_2d_batch[virgl_2d_batch_dwords],
+            VIRTIO_GPU_RENDER_BATCH_DWORDS - virgl_2d_batch_dwords,
+            virgl_2d_render_resource, swatch,
+            VIRTIO_GPU_VIRGL_FORMAT_BGRA8_UNORM,
+            x, y, width, height, alpha != 255U, &encoded_dwords) ||
+        encoded_dwords != NEXUS_VIRGL_BLIT_SEQUENCE_DWORDS) {
+        virgl_2d_renderer_active = false;
+        gpu_virgl_renderer_unlock();
+        return false;
+    }
+    virgl_2d_batch_dwords += encoded_dwords;
+    if (virgl_2d_batch_blits != UINT32_MAX)
+        ++virgl_2d_batch_blits;
+
+    const struct nexus_graphics_damage rectangle = {
+        x, y, width, height
+    };
+    if (!virgl_2d_damage_valid) {
+        virgl_2d_damage = rectangle;
+        virgl_2d_damage_valid = true;
+    } else {
+        const uint64_t left = virgl_2d_damage.x < x
+            ? virgl_2d_damage.x : x;
+        const uint64_t top = virgl_2d_damage.y < y
+            ? virgl_2d_damage.y : y;
+        const uint64_t old_right =
+            virgl_2d_damage.x + virgl_2d_damage.width;
+        const uint64_t old_bottom =
+            virgl_2d_damage.y + virgl_2d_damage.height;
+        const uint64_t right = old_right > (uint64_t)x + width
+            ? old_right : (uint64_t)x + width;
+        const uint64_t bottom = old_bottom > (uint64_t)y + height
+            ? old_bottom : (uint64_t)y + height;
+        virgl_2d_damage = (struct nexus_graphics_damage){
+            left, top, right - left, bottom - top
+        };
+    }
+    gpu_virgl_renderer_unlock();
+    return true;
+}
+
+bool virtio_gpu_3d_renderer_present(void) {
+    if (!active || !virgl_2d_renderer_active) return false;
+    gpu_virgl_renderer_lock();
+    if (!virgl_2d_renderer_active) {
+        gpu_virgl_renderer_unlock();
+        return false;
+    }
+    if (!virgl_2d_damage_valid) {
+        gpu_virgl_renderer_unlock();
+        return true;
+    }
+    if (!gpu_virgl_renderer_flush_batch_locked()) {
+        gpu_virgl_renderer_unlock();
+        return false;
+    }
+    const struct virtio_gpu_flush flush = {
+        .header = make_header(VIRTIO_GPU_CMD_RESOURCE_FLUSH),
+        .rectangle = {
+            (uint32_t)virgl_2d_damage.x,
+            (uint32_t)virgl_2d_damage.y,
+            (uint32_t)virgl_2d_damage.width,
+            (uint32_t)virgl_2d_damage.height
+        },
+        .resource_id = virgl_2d_render_resource,
+        .padding = 0U
+    };
+    const bool presented = submit_command(&flush, sizeof(flush));
+    if (presented) {
+        if (virgl_2d_completed_frames != UINT64_MAX)
+            ++virgl_2d_completed_frames;
+        if (!virgl_2d_first_frame_logged) {
+            serial_write("VIRTIO GPU: first Virgl desktop frame presented blits=");
+            serial_write_hex(virgl_2d_completed_blits);
+            serial_write(" fence=");
+            serial_write_hex(virgl_last_completed_fence);
+            serial_write("\r\n");
+            virgl_2d_first_frame_logged = true;
+        }
+        virgl_2d_damage = (struct nexus_graphics_damage){0};
+        virgl_2d_damage_valid = false;
+    } else {
+        virgl_2d_renderer_active = false;
+    }
+    gpu_virgl_renderer_unlock();
+    return presented;
+}
+
+void virtio_gpu_3d_renderer_stop(void) {
+    if (!active || virgl_2d_render_resource == 0U) return;
+    gpu_virgl_renderer_lock();
+    if (virgl_2d_renderer_active)
+        (void)gpu_virgl_renderer_flush_batch_locked();
+    (void)gpu_virgl_renderer_set_scanout(VIRTIO_GPU_RESOURCE_ID);
+    virgl_2d_renderer_active = false;
+
+    for (uint32_t i = 0U; i < VIRTIO_GPU_RENDER_SWATCH_COUNT; ++i) {
+        if (virgl_2d_swatches[i].resource_id != 0U)
+            (void)virtio_gpu_3d_resource_destroy(
+                virgl_2d_swatches[i].resource_id);
+        virgl_2d_swatches[i] = (struct virtio_gpu_render_swatch){0};
+    }
+    if (virgl_2d_render_resource != 0U)
+        (void)virtio_gpu_3d_resource_destroy(virgl_2d_render_resource);
+    virgl_2d_render_resource = 0U;
+    virgl_2d_render_width = 0U;
+    virgl_2d_render_height = 0U;
+    virgl_2d_batch_dwords = 0U;
+    virgl_2d_batch_blits = 0U;
+    virgl_2d_damage = (struct nexus_graphics_damage){0};
+    virgl_2d_damage_valid = false;
+    gpu_virgl_renderer_unlock();
+
+    if (virgl_2d_batch != NULL && virgl_2d_batch_pages != 0U) {
+        (void)memory_free_contiguous_pages(
+            virgl_2d_batch_physical, virgl_2d_batch_pages);
+        virgl_2d_batch = NULL;
+        virgl_2d_batch_physical = 0U;
+        virgl_2d_batch_pages = 0U;
+    }
+}
+
+
 bool virtio_gpu_3d_get_info(struct nexus_virtio_gpu_3d_info *info) {
     if (info == NULL) return false;
     *info = (struct nexus_virtio_gpu_3d_info){
@@ -1591,7 +2084,10 @@ bool virtio_gpu_3d_get_info(struct nexus_virtio_gpu_3d_info *info) {
         .resources_allocated = tracked_resource_count,
         .resources_created_total = tracked_resource_total_created,
         .clear_commands_fenced = virgl_clear_commands_fenced,
-        .last_clear_resource_id = virgl_last_clear_resource_id
+        .last_clear_resource_id = virgl_last_clear_resource_id,
+        .desktop_renderer_active = virgl_2d_renderer_active,
+        .desktop_blits_completed = virgl_2d_completed_blits,
+        .desktop_frames_presented = virgl_2d_completed_frames
     };
     return true;
 }
@@ -1605,6 +2101,7 @@ bool virtio_gpu_owns_pci_device(const struct nexus_pci_device *device) {
 }
 
 void virtio_gpu_stop(void) {
+    virtio_gpu_3d_renderer_stop();
     gpu_virgl_destroy_context();
     virgl_command_submission_ready = false;
     gpu_set_virtio_3d_submission_ready(false, 0U);

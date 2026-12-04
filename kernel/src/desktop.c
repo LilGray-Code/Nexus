@@ -4602,6 +4602,15 @@ bool desktop_show(const struct limine_framebuffer *framebuffer) {
         (void)nexus_display_set_color_temperature(
             display_config->color_temperature_kelvin);
     }
+    if (desktop_virtio_gpu_active &&
+        graphics_gpu_composition_compatible() &&
+        virtio_gpu_3d_renderer_start(
+            (uint32_t)desktop_render_surface.width,
+            (uint32_t)desktop_render_surface.height)) {
+        serial_write("DESKTOP: Virgl 3D compositor enabled; GPU render target owns scanout\r\n");
+    } else if (desktop_virtio_gpu_active) {
+        serial_write("DESKTOP: Virgl 3D compositor unavailable; using VirtIO 2D transfer path\r\n");
+    }
     screen_width = graphics_width();
     screen_height = graphics_height();
     uint32_t refresh_target_hz = 60U;
@@ -4813,16 +4822,49 @@ bool desktop_present_pending(void) {
 
     bool presented = false;
     if (desktop_virtio_gpu_active) {
-        struct nexus_graphics_damage regions[
-            NEXUS_GRAPHICS_MAX_DAMAGE_REGIONS];
-        const size_t region_count = graphics_take_damage_regions(
-            regions, NEXUS_GRAPHICS_MAX_DAMAGE_REGIONS);
-        if (region_count == 0U) return false;
-        if (virtio_gpu_present_regions(regions, region_count)) {
-            presented = true;
+        bool use_2d_fallback = !virtio_gpu_3d_renderer_active();
+        if (!use_2d_fallback) {
+            if (virtio_gpu_3d_renderer_present()) {
+                /* Retire the CPU-shadow damage only after the GPU fence and
+                 * scanout flush complete successfully.
+                 */
+                struct nexus_graphics_damage discarded[
+                    NEXUS_GRAPHICS_MAX_DAMAGE_REGIONS];
+                (void)graphics_take_damage_regions(
+                    discarded, NEXUS_GRAPHICS_MAX_DAMAGE_REGIONS);
+                presented = true;
+            } else {
+                virtio_gpu_3d_renderer_stop();
+                use_2d_fallback = true;
+                serial_write("DESKTOP: Virgl frame failed; restoring VirtIO 2D transfer fallback\r\n");
+            }
         } else {
-            /* One complete firmware scanout copy recovers a failed VirtIO
-             * present. Subsequent frames return to the normal RAM backbuffer.
+            /* A failed draw/unsupported transform may have left the 3D
+             * resource selected as scanout. Stop always restores resource 1.
+             */
+            virtio_gpu_3d_renderer_stop();
+        }
+
+        if (!presented && use_2d_fallback) {
+            struct nexus_graphics_damage regions[
+                NEXUS_GRAPHICS_MAX_DAMAGE_REGIONS];
+            size_t region_count = graphics_take_damage_regions(
+                regions, NEXUS_GRAPHICS_MAX_DAMAGE_REGIONS);
+            if (region_count == 0U) {
+                regions[0] = (struct nexus_graphics_damage){
+                    0U, 0U, desktop_render_surface.width,
+                    desktop_render_surface.height
+                };
+                region_count = 1U;
+            }
+            if (virtio_gpu_present_regions(regions, region_count)) {
+                presented = true;
+            }
+        }
+
+        if (!presented) {
+            /* If the device's 2D queue also failed, restore the firmware
+             * framebuffer from the CPU shadow and disable the broken device.
              */
             const volatile uint8_t *source =
                 (const volatile uint8_t *)desktop_render_surface.address;
@@ -4847,7 +4889,7 @@ bool desktop_present_pending(void) {
             gpu_set_firmware_framebuffer_active(true);
             graphics_set_backbuffer_enabled(true);
             (void)graphics_init(&desktop_firmware_surface);
-            serial_write("DESKTOP: VirtIO present failed; firmware framebuffer fallback selected\r\n");
+            serial_write("DESKTOP: VirtIO presentation failed; firmware framebuffer fallback selected\r\n");
             presented = true;
         }
     } else {
@@ -5282,6 +5324,8 @@ static void files_run_selected(void) {
                 message = "PROGRAM EXCEEDS 128 KIB"; break;
             case NEXUS_PROCESS_ERROR_TABLE_FULL:
                 message = "PROCESS TABLE FULL"; break;
+            case NEXUS_PROCESS_ERROR_NO_MEMORY:
+                message = "NO PROCESS IMAGE MEMORY"; break;
             case NEXUS_PROCESS_ERROR_BAD_ELF:
                 message = "INVALID OR UNSUPPORTED NEXUS ELF"; break;
             case NEXUS_PROCESS_ERROR_EXECUTION:
@@ -7163,7 +7207,7 @@ static void terminal_execute(void) {
     if (terminal_input[0] == 'h' && terminal_input[1] == 'e' &&
         terminal_input[2] == 'l' && terminal_input[3] == 'p' &&
         terminal_input[4] == '\0') {
-        const char *s = "help about diag firmware acpi cpu pci drivers driverlist drivererrors driverrescan driverload NAME driverunload NAME netdiag storage logs trace debug sdk mem uptime net dns HOST http HOST ls cat FILE run FILE ps touch write save rm clear";
+        const char *s = "help about diag firmware acpi cpu pci gpu drivers driverlist drivererrors driverrescan driverload NAME driverunload NAME netdiag storage logs trace debug sdk mem uptime net dns HOST http HOST ls cat FILE run FILE ps touch write save rm clear";
         size_t i = 0; while (s[i] != '\0' && i < sizeof(terminal_output)-1U) { terminal_output[i]=s[i]; ++i; }
         terminal_output[i]='\0';
     } else if (terminal_input[0]=='a' && terminal_input[1]=='b' &&
@@ -7564,6 +7608,7 @@ static void terminal_execute(void) {
                 case NEXUS_PROCESS_ERROR_IO: message = "program read error"; break;
                 case NEXUS_PROCESS_ERROR_TOO_LARGE: message = "program exceeds 128 KiB limit"; break;
                 case NEXUS_PROCESS_ERROR_TABLE_FULL: message = "process table full"; break;
+                case NEXUS_PROCESS_ERROR_NO_MEMORY: message = "process image memory unavailable"; break;
                 case NEXUS_PROCESS_ERROR_BAD_ELF: message = "invalid or unsupported ELF64 program"; break;
                 case NEXUS_PROCESS_ERROR_EXECUTION: message = "program execution failed"; break;
                 default: break;

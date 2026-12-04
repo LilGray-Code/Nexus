@@ -364,6 +364,11 @@ bool virtio_pci_queue_init(struct nexus_virtio_pci *device,
         return false;
     }
 
+    serial_write("VIRTIO PCI: queue physical/pages=");
+    serial_write_hex(physical);
+    serial_write("/");
+    serial_write_hex(pages);
+    serial_write("\r\n");
     serial_write("VIRTIO PCI: queue enabled index/count/size/pages=");
     serial_write_hex(queue_index);
     serial_write("/");

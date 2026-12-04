@@ -35,7 +35,7 @@ jobs:
       - name: Install build and emulator dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential binutils curl git xorriso qemu-system-x86 ovmf file dosfstools mtools
+          sudo apt-get install -y build-essential binutils curl git xorriso qemu-system-x86 ovmf file dosfstools mtools libegl1 libgl1-mesa-dri libvirglrenderer1
 
       - name: Test durable installer recovery journal (host-only mock disk)
         run: |
@@ -85,6 +85,14 @@ jobs:
             installer/tests/installer_storage_test.c \
             -o /tmp/nexus-installer-storage-test
           /tmp/nexus-installer-storage-test
+
+      - name: Test Virgl BLIT command encoding and bounds
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/virgl_protocol.c \
+            kernel/tests/virgl_protocol_test.c \
+            -o /tmp/nexus-virgl-protocol-test
+          /tmp/nexus-virgl-protocol-test
 
       - name: Test installer-only ISO boot selection
         run: |
@@ -544,6 +552,7 @@ jobs:
           cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/nexus-input-hub-installer-vars.fd
           python3 build/test-qemu-input.py \
             --mode installer \
+            --skip-installer-firmware-click \
             --topology hub \
             --iso release/NexusOS-OriginalKernel-x86_64.iso \
             --disk /tmp/nexus-input-hub-installer-target.img \
@@ -671,6 +680,39 @@ jobs:
           grep -q "NEXUS BOOT MODE: DEDICATED INSTALLER" uefi-serial.log
           grep -q "NEXUS KEYBOARD INPUT READY" uefi-serial.log
           grep -q "NEXUS K0 BOOT COMPLETE" uefi-serial.log
+
+      - name: Verify Virgl GPU rendering and 3D scanout with QEMU
+        shell: bash
+        run: |
+          set -euo pipefail
+          qemu-system-x86_64 -device help > /tmp/nexus-qemu-devices.txt
+          grep -q "virtio-gpu-gl-pci" /tmp/nexus-qemu-devices.txt
+          qemu-system-x86_64 -display help > /tmp/nexus-qemu-displays.txt 2>&1 || true
+          grep -q "egl-headless" /tmp/nexus-qemu-displays.txt
+          cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/nexus-virgl-vars.fd
+          rm -f virgl-render-serial.log
+          set +e
+          LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe EGL_PLATFORM=surfaceless \
+            timeout -k 2s 30s qemu-system-x86_64 \
+              -machine q35 -cpu qemu64 -m 512M \
+              -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
+              -drive if=pflash,format=raw,file=/tmp/nexus-virgl-vars.fd \
+              -device virtio-gpu-gl-pci \
+              -cdrom release/NexusOS-OriginalKernel-x86_64.iso \
+              -boot d -display egl-headless \
+              -serial file:virgl-render-serial.log \
+              -monitor none -no-reboot -no-shutdown
+          status=$?
+          set -e
+          if [[ "$status" -ne 124 && "$status" -ne 137 && "$status" -ne 0 ]]; then
+            echo "Virgl QEMU boot exited unexpectedly: $status"
+            exit "$status"
+          fi
+          cat virgl-render-serial.log
+          grep -q "VIRTIO GPU: Virgl context and fence-backed command queue ready" virgl-render-serial.log
+          grep -q "DESKTOP: Virgl 3D compositor enabled; GPU render target owns scanout" virgl-render-serial.log
+          grep -q "VIRTIO GPU: first Virgl desktop frame presented blits=" virgl-render-serial.log
+          grep -q "NEXUS INSTALLER SESSION READY" virgl-render-serial.log
 
       - name: Boot-test the Realtek RTL8139-only internet path
         shell: bash

@@ -20,8 +20,10 @@ SECTIONS {
     .rodata : { *(.rodata .rodata.*) } :rodata
     .note.gnu.build-id : { *(.note.gnu.build-id) } :rodata
     . = ALIGN(0x1000);
+    __nexus_kernel_data_virtual_start = .;
     .data : { *(.data .data.*) } :data
     .bss : { *(.bss .bss.*) *(COMMON) } :data
+    __nexus_kernel_data_virtual_end = .;
     __nexus_kernel_virtual_end = .;
     /DISCARD/ : { *(.eh_frame*) *(.note .note.*) *(.comment) *(.got .got.*) }
 }

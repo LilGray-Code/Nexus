@@ -13,6 +13,7 @@ Built-in commands currently include:
 | `help`, `about` | Show command summary and OS identity |
 | `mem`, `uptime`, `diag` | Physical-memory and runtime summary |
 | `cpu`, `pci`, `hardware` | CPU and PCI hardware inventory |
+| `gpu` | VirtIO/Virgl context, 3D renderer, completed blit/frame, and fence status |
 | `drivers` | Driver/device bind-state counts |
 | `driverlist`, `drivererrors` | Registered driver versions and recent probe/dependency failures |
 | `driverrescan` | Retry retained failed or unsupported device records |
@@ -54,6 +55,7 @@ The diagnostics commands query existing kernel inventories and do not reprogram 
 - **Drivers:** `drivers` shows PnP state counts; `driverlist` shows registered descriptors, versions, load state and bind/failure counters; `drivererrors` shows recent failed/blocked candidates. `driverrescan` retries retained records. `driverload NAME` requires a known descriptor and loaded dependencies. `driverunload NAME` refuses while a driver has active bindings or loaded dependents. These commands manage statically linked in-tree descriptors; they do not install an external binary driver package.
 - **Network:** registered interface count, first interface name, medium, and link status. `net` separately reports configured IPv4 and gateway values. `dns HOST` checks IPv4 DNS resolution. The current tools do not yet provide ping, packet capture, Wi-Fi RF survey, throughput testing, or TLS certificate-chain analysis.
 - **Storage:** controller/device counts, first device name, read-only capability and mounted state. It does not issue writes, benchmarks, SMART/NVMe health commands, or filesystem repair.
+- **GPU:** `gpu` distinguishes VirtIO transport from Virgl context readiness and active 3D desktop scanout. Completed BLIT/frame counters advance only after the command batch fence and 3D resource-flush response succeed. This proves a working Virgl command/render path, not that the host is using a physical GPU; QEMU may use a software renderer.
 
 Settings remains the graphical configuration surface. The existing categories include Personalization, Display, Input, Accessibility, System, Devices, Network, Storage, Power, Security, Applications, and About. Persistent desktop preferences use the Nexus Data configuration path; without a writable Data volume, settings that require persistence may remain session-only or unavailable.
 

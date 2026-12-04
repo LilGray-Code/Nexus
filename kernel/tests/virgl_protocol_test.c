@@ -70,8 +70,61 @@ static void test_bounds_and_invalid_arguments(void) {
         1U, 1U, 1U, rgba, NULL));
 }
 
+
+static void test_swatch_blit_layout(void) {
+    uint32_t stream[NEXUS_VIRGL_BLIT_SEQUENCE_DWORDS] = {0U};
+    size_t dwords = 0U;
+    assert(nexus_virgl_encode_blit_swatch(
+        stream, NEXUS_VIRGL_BLIT_SEQUENCE_DWORDS,
+        7U, 8U, 1U, 11U, 13U, 320U, 180U, true, &dwords));
+    assert(dwords == NEXUS_VIRGL_BLIT_SEQUENCE_DWORDS);
+    assert(stream[0] ==
+        (NEXUS_VIRGL_CMD_BLIT |
+         (NEXUS_VIRGL_BLIT_PAYLOAD_DWORDS << 16)));
+    assert(stream[1] ==
+        (NEXUS_VIRGL_BLIT_MASK_RGBA | NEXUS_VIRGL_BLIT_ALPHA_BLEND));
+    assert(stream[2] == 0U && stream[3] == 0U);
+    assert(stream[4] == 7U && stream[5] == 0U && stream[6] == 1U);
+    assert(stream[7] == 11U && stream[8] == 13U && stream[9] == 0U);
+    assert(stream[10] == 320U && stream[11] == 180U && stream[12] == 1U);
+    assert(stream[13] == 8U && stream[14] == 0U && stream[15] == 1U);
+    assert(stream[16] == 0U && stream[17] == 0U && stream[18] == 0U);
+    assert(stream[19] == 1U && stream[20] == 1U && stream[21] == 1U);
+
+    assert(nexus_virgl_encode_blit_swatch(
+        stream, NEXUS_VIRGL_BLIT_SEQUENCE_DWORDS,
+        7U, 8U, 1U, 0U, 0U, 1U, 1U, false, &dwords));
+    assert(stream[1] == NEXUS_VIRGL_BLIT_MASK_RGBA);
+}
+
+static void test_swatch_blit_invalid_arguments(void) {
+    uint32_t stream[NEXUS_VIRGL_BLIT_SEQUENCE_DWORDS] = {0U};
+    size_t dwords = 91U;
+    assert(!nexus_virgl_encode_blit_swatch(
+        stream, NEXUS_VIRGL_BLIT_SEQUENCE_DWORDS - 1U,
+        7U, 8U, 1U, 0U, 0U, 1U, 1U, false, &dwords));
+    assert(dwords == 91U);
+    assert(!nexus_virgl_encode_blit_swatch(
+        stream, NEXUS_VIRGL_BLIT_SEQUENCE_DWORDS,
+        0U, 8U, 1U, 0U, 0U, 1U, 1U, false, &dwords));
+    assert(!nexus_virgl_encode_blit_swatch(
+        stream, NEXUS_VIRGL_BLIT_SEQUENCE_DWORDS,
+        7U, 0U, 1U, 0U, 0U, 1U, 1U, false, &dwords));
+    assert(!nexus_virgl_encode_blit_swatch(
+        stream, NEXUS_VIRGL_BLIT_SEQUENCE_DWORDS,
+        7U, 8U, 1U, 0U, 0U, 0U, 1U, false, &dwords));
+    assert(!nexus_virgl_encode_blit_swatch(
+        stream, NEXUS_VIRGL_BLIT_SEQUENCE_DWORDS,
+        7U, 8U, 1U, UINT32_MAX, 0U, 1U, 1U, false, &dwords));
+    assert(!nexus_virgl_encode_blit_swatch(
+        stream, NEXUS_VIRGL_BLIT_SEQUENCE_DWORDS,
+        7U, 8U, 1U, 0U, UINT32_MAX, 1U, 1U, false, &dwords));
+}
+
 int main(void) {
     test_clear_stream_layout();
+    test_swatch_blit_layout();
+    test_swatch_blit_invalid_arguments();
     test_bounds_and_invalid_arguments();
     puts("NEXUS VIRGL CLEAR PROTOCOL TESTS PASSED");
     return 0;

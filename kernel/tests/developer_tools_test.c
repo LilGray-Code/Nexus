@@ -9,6 +9,7 @@
 #include "netdev.h"
 #include "pci.h"
 #include "trace.h"
+#include "virtio_gpu.h"
 
 #include <assert.h>
 #include <stdbool.h>
@@ -200,6 +201,29 @@ bool nexus_trace_get_recent(size_t reverse_index,
 }
 uint64_t nexus_trace_dropped(void) { return 0U; }
 
+bool virtio_gpu_active(void) { return true; }
+bool virtio_gpu_3d_renderer_active(void) { return true; }
+bool virtio_gpu_3d_get_info(struct nexus_virtio_gpu_3d_info *info) {
+    if (info == NULL) return false;
+    *info = (struct nexus_virtio_gpu_3d_info){
+        .virgl_feature_negotiated = true,
+        .context_created = true,
+        .command_submission_ready = true,
+        .capset_id = 1U,
+        .last_submitted_fence = 14U,
+        .last_completed_fence = 14U,
+        .failed_submissions = 0U,
+        .resources_allocated = 5U,
+        .resources_created_total = 5U,
+        .clear_commands_fenced = 5U,
+        .last_clear_resource_id = 6U,
+        .desktop_renderer_active = true,
+        .desktop_blits_completed = 42U,
+        .desktop_frames_presented = 3U
+    };
+    return true;
+}
+
 static bool has(const char *text, const char *part) {
     return strstr(text, part) != NULL;
 }
@@ -264,6 +288,12 @@ int main(void) {
 
     assert(nexus_diagnostics_command("logs", output, sizeof(output)));
     assert(has(output, "BOOT OK"));
+
+    assert(nexus_diagnostics_command("gpu", output, sizeof(output)));
+    assert(has(output, "VirtIO active") && has(output, "Virgl feature/context/queue yes/yes/yes"));
+    assert(has(output, "desktop renderer active"));
+    assert(has(output, "completed frames/blits 3/42"));
+    assert(has(output, "fences submitted/completed/failed 14/14/0"));
 
     assert(nexus_diagnostics_command("trace", output, sizeof(output)));
     assert(has(output, "trace events 2/128") && has(output, "2/99"));

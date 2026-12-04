@@ -100,6 +100,8 @@ static volatile uint64_t requests_end[] = LIMINE_REQUESTS_END_MARKER;
 
 extern char __nexus_kernel_virtual_start[];
 extern char __nexus_kernel_virtual_end[];
+extern char __nexus_kernel_data_virtual_start[];
+extern char __nexus_kernel_data_virtual_end[];
 
 static volatile uint32_t scheduler_count_a;
 static volatile uint32_t scheduler_count_b;
@@ -565,15 +567,38 @@ void kmain(void) {
     }
     serial_write("NEXUS BOOT PAGE TABLES PINNED\r\n");
 
-    const bool smp_bootstrapped = nexus_smp_init(mp_request.response);
-    if (!smp_bootstrapped)
-        serial_write("SMP: early page-table reservation bootstrap failed; continuing single-CPU\r\n");
 
     if (paging_enable_nx()) {
         serial_write("NEXUS NX PAGE PROTECTION READY\r\n");
     } else {
         serial_write("WARNING: CPU does not support NX page protection\r\n");
     }
+
+    const uint64_t kernel_data_virtual_start =
+        (uint64_t)(uintptr_t)__nexus_kernel_data_virtual_start;
+    const uint64_t kernel_data_virtual_end =
+        (uint64_t)(uintptr_t)__nexus_kernel_data_virtual_end;
+    if (kernel_data_virtual_end <= kernel_data_virtual_start ||
+        kernel_data_virtual_start < kernel_address->virtual_base) {
+        serial_write("ERROR: invalid linked kernel data/BSS bounds\r\n");
+        halt_forever();
+    }
+    const uint64_t kernel_data_physical_offset =
+        kernel_data_virtual_start - kernel_address->virtual_base;
+    if (kernel_address->physical_base >
+            UINT64_MAX - kernel_data_physical_offset ||
+        !paging_map_kernel_data_range(
+            kernel_data_virtual_start,
+            kernel_address->physical_base + kernel_data_physical_offset,
+            kernel_data_virtual_end - kernel_data_virtual_start)) {
+        serial_write("ERROR: unable to map complete kernel data/BSS image\r\n");
+        halt_forever();
+    }
+    serial_write("NEXUS KERNEL DATA/BSS MAPPING READY\r\n");
+
+    const bool smp_bootstrapped = nexus_smp_init(mp_request.response);
+    if (!smp_bootstrapped)
+        serial_write("SMP: early page-table reservation bootstrap failed; continuing single-CPU\r\n");
 
     if (!memory_allocator_selftest()) {
         serial_write("ERROR: physical page reclamation self-test failed\r\n");

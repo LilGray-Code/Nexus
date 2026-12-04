@@ -53,6 +53,13 @@ static bool paging_reserve_table_tree(uint64_t table_physical,
 
     if (!memory_reserve_page(table_physical)) return false;
     boot_page_table_frames[boot_page_table_frame_count++] = table_physical;
+    serial_write("PAGING TABLE FRAME physical/reserved/allocated=");
+    serial_write_hex(table_physical);
+    serial_write("/");
+    serial_write(memory_page_is_reserved(table_physical) ? "yes" : "no");
+    serial_write("/");
+    serial_write(memory_page_is_allocated(table_physical) ? "yes" : "no");
+    serial_write("\r\n");
 
     volatile uint64_t *table = (volatile uint64_t *)
         memory_phys_to_virt(table_physical);
@@ -119,6 +126,122 @@ static bool allocate_table(uint64_t *physical,
     *virtual_table = table;
     return true;
 }
+
+
+/*
+ * Limine provides the high-half executable mapping, but some firmware/loader
+ * combinations may leave holes in the image's writable data/BSS PT_LOAD
+ * range. Map only missing leaf pages, preserving an existing mapping only
+ * when it points at the expected physical page. This is a boot-time operation
+ * performed before ordinary kernel services can rely on arbitrary globals.
+ */
+bool paging_map_kernel_data_range(uint64_t virtual_start,
+                                  uint64_t physical_start,
+                                  uint64_t length) {
+    if (length == 0U || (virtual_start & 0xFFFU) != 0U ||
+        (physical_start & 0xFFFU) != 0U ||
+        length > UINT64_MAX - 0xFFFU ||
+        virtual_start > UINT64_MAX - length ||
+        physical_start > UINT64_MAX - length)
+        return false;
+
+    const uint64_t mapped_bytes = (length + 0xFFFU) & ~0xFFFULL;
+    if (virtual_start > UINT64_MAX - mapped_bytes ||
+        physical_start > UINT64_MAX - mapped_bytes)
+        return false;
+
+    uint64_t cr3 = 0U;
+    uint64_t cr4 = 0U;
+    __asm__ volatile ("mov %%cr3, %0" : "=r"(cr3));
+    __asm__ volatile ("mov %%cr4, %0" : "=r"(cr4));
+    const unsigned int levels = (cr4 & CR4_LA57) != 0U ? 5U : 4U;
+    const uint64_t root_physical = cr3 & PAGE_ADDRESS_MASK;
+    volatile uint64_t *root = (volatile uint64_t *)
+        memory_phys_to_virt(root_physical);
+    if (root == NULL) return false;
+
+    uint64_t created_leaf_pages = 0U;
+    uint64_t reused_leaf_pages = 0U;
+
+    for (uint64_t offset = 0U; offset < mapped_bytes; offset += 0x1000U) {
+        const uint64_t virtual_page = virtual_start + offset;
+        const uint64_t physical_page = physical_start + offset;
+        volatile uint64_t *table = root;
+        bool covered_by_large_page = false;
+
+        for (unsigned int level = levels; level > 1U; --level) {
+            const unsigned int shift = 12U + 9U * (level - 1U);
+            const size_t index =
+                (size_t)((virtual_page >> shift) & 0x1FFU);
+            uint64_t entry = table[index];
+
+            if ((entry & PAGE_PRESENT) != 0U &&
+                (level == 3U || level == 2U) &&
+                (entry & PAGE_LARGE) != 0U) {
+                const uint64_t large_bytes = 1ULL << shift;
+                const uint64_t mapped_base =
+                    (entry & PAGE_ADDRESS_MASK) & ~(large_bytes - 1U);
+                if ((physical_page & ~(large_bytes - 1U)) != mapped_base ||
+                    (entry & PAGE_WRITABLE) == 0U ||
+                    (nx_enabled && (entry & PAGE_NO_EXECUTE) == 0U))
+                    return false;
+                covered_by_large_page = true;
+                break;
+            }
+
+            if ((entry & PAGE_PRESENT) == 0U) {
+                uint64_t child_physical = 0U;
+                volatile uint64_t *child_table = NULL;
+                if (!allocate_table(&child_physical, &child_table))
+                    return false;
+                entry = (child_physical & PAGE_ADDRESS_MASK) |
+                        PAGE_PRESENT | PAGE_WRITABLE;
+                table[index] = entry;
+                table = child_table;
+            } else {
+                const uint64_t child_physical = entry & PAGE_ADDRESS_MASK;
+                table = (volatile uint64_t *)
+                    memory_phys_to_virt(child_physical);
+                if (table == NULL) return false;
+            }
+        }
+
+        if (covered_by_large_page) {
+            ++reused_leaf_pages;
+            continue;
+        }
+
+        const size_t leaf_index =
+            (size_t)((virtual_page >> 12U) & 0x1FFU);
+        uint64_t leaf = table[leaf_index];
+        if ((leaf & PAGE_PRESENT) != 0U) {
+            if ((leaf & PAGE_ADDRESS_MASK) != physical_page)
+                return false;
+            if ((leaf & PAGE_WRITABLE) == 0U) {
+                leaf |= PAGE_WRITABLE;
+                table[leaf_index] = leaf;
+            }
+            if (nx_enabled && (leaf & PAGE_NO_EXECUTE) == 0U) {
+                leaf |= PAGE_NO_EXECUTE;
+                table[leaf_index] = leaf;
+            }
+            ++reused_leaf_pages;
+        } else {
+            table[leaf_index] = physical_page | PAGE_PRESENT |
+                PAGE_WRITABLE | (nx_enabled ? PAGE_NO_EXECUTE : 0U);
+            ++created_leaf_pages;
+        }
+        __asm__ volatile ("invlpg (%0)" : : "r"(virtual_page) : "memory");
+    }
+
+    serial_write("PAGING: kernel data pages mapped/reused=");
+    serial_write_hex(created_leaf_pages);
+    serial_write("/");
+    serial_write_hex(reused_leaf_pages);
+    serial_write("\r\n");
+    return true;
+}
+
 
 /*
  * Enable execute-disable support only when the processor advertises NX.

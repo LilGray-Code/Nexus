@@ -7,6 +7,54 @@ static uint32_t command_header(uint8_t command, uint8_t object,
            ((uint32_t)payload_dwords << 16);
 }
 
+
+bool nexus_virgl_encode_blit_swatch(
+    uint32_t *stream, size_t stream_capacity_dwords,
+    uint32_t destination_resource, uint32_t source_resource,
+    uint32_t format, uint32_t x, uint32_t y,
+    uint32_t width, uint32_t height, bool alpha_blend,
+    size_t *stream_dwords) {
+    if (stream == NULL || stream_dwords == NULL ||
+        stream_capacity_dwords < NEXUS_VIRGL_BLIT_SEQUENCE_DWORDS ||
+        destination_resource == 0U || source_resource == 0U ||
+        width == 0U || height == 0U ||
+        x > UINT32_MAX - width || y > UINT32_MAX - height)
+        return false;
+
+    /* Gallium CCMD_BLIT has a fixed 21-dword payload. No scissor is
+     * requested; the rectangle is described by the destination box.
+     */
+    size_t cursor = 0U;
+    stream[cursor++] = command_header(
+        NEXUS_VIRGL_CMD_BLIT, 0U, NEXUS_VIRGL_BLIT_PAYLOAD_DWORDS);
+    stream[cursor++] = NEXUS_VIRGL_BLIT_MASK_RGBA |
+        (alpha_blend ? NEXUS_VIRGL_BLIT_ALPHA_BLEND : 0U);
+    stream[cursor++] = 0U; /* scissor min */
+    stream[cursor++] = 0U; /* scissor max */
+    stream[cursor++] = destination_resource;
+    stream[cursor++] = 0U; /* destination mip level */
+    stream[cursor++] = format;
+    stream[cursor++] = x;
+    stream[cursor++] = y;
+    stream[cursor++] = 0U; /* destination z */
+    stream[cursor++] = width;
+    stream[cursor++] = height;
+    stream[cursor++] = 1U; /* destination depth */
+    stream[cursor++] = source_resource;
+    stream[cursor++] = 0U; /* source mip level */
+    stream[cursor++] = format;
+    stream[cursor++] = 0U; /* source x */
+    stream[cursor++] = 0U; /* source y */
+    stream[cursor++] = 0U; /* source z */
+    stream[cursor++] = 1U; /* 1x1 swatch width */
+    stream[cursor++] = 1U; /* 1x1 swatch height */
+    stream[cursor++] = 1U; /* source depth */
+
+    if (cursor != NEXUS_VIRGL_BLIT_SEQUENCE_DWORDS) return false;
+    *stream_dwords = cursor;
+    return true;
+}
+
 bool nexus_virgl_encode_clear_rgba32(
     uint32_t *stream, size_t stream_capacity_dwords,
     uint32_t surface_handle, uint32_t resource_id,

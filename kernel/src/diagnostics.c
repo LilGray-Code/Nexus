@@ -12,6 +12,7 @@
 #include "storage.h"
 #include "timer.h"
 #include "trace.h"
+#include "virtio_gpu.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -395,6 +396,36 @@ static bool command_logs(char *out, size_t cap, size_t *len) {
     return true;
 }
 
+static bool command_gpu(char *out, size_t cap, size_t *len) {
+    struct nexus_virtio_gpu_3d_info info;
+    append_text(out, cap, len, "VirtIO ");
+    append_text(out, cap, len, virtio_gpu_active() ? "active" : "inactive");
+    if (!virtio_gpu_3d_get_info(&info)) {
+        append_text(out, cap, len, "; Virgl status unavailable");
+        return true;
+    }
+    append_text(out, cap, len, "; Virgl feature/context/queue ");
+    append_text(out, cap, len, info.virgl_feature_negotiated ? "yes/" : "no/");
+    append_text(out, cap, len, info.context_created ? "yes/" : "no/");
+    append_text(out, cap, len, info.command_submission_ready ? "yes" : "no");
+    append_text(out, cap, len, "; capset ");
+    append_u64(out, cap, len, info.capset_id);
+    append_text(out, cap, len, "; desktop renderer ");
+    append_text(out, cap, len,
+                info.desktop_renderer_active ? "active" : "inactive");
+    append_text(out, cap, len, "; completed frames/blits ");
+    append_u64(out, cap, len, info.desktop_frames_presented);
+    append_text(out, cap, len, "/");
+    append_u64(out, cap, len, info.desktop_blits_completed);
+    append_text(out, cap, len, "; fences submitted/completed/failed ");
+    append_u64(out, cap, len, info.last_submitted_fence);
+    append_text(out, cap, len, "/");
+    append_u64(out, cap, len, info.last_completed_fence);
+    append_text(out, cap, len, "/");
+    append_u64(out, cap, len, info.failed_submissions);
+    return true;
+}
+
 static bool command_trace(char *out, size_t cap, size_t *len) {
     const size_t count = nexus_trace_count();
     append_text(out, cap, len, "trace events ");
@@ -454,6 +485,7 @@ bool nexus_diagnostics_command(const char *command,
         return command_sysinfo(output, capacity, &length);
     if (text_equal(command, "logs") || text_equal(command, "dmesg"))
         return command_logs(output, capacity, &length);
+    if (text_equal(command, "gpu")) return command_gpu(output, capacity, &length);
     if (text_equal(command, "trace")) return command_trace(output, capacity, &length);
     if (text_equal(command, "debug")) {
         append_text(output, capacity, &length,

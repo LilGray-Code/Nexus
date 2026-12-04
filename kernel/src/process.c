@@ -20,6 +20,13 @@ struct nexus_process {
     uint64_t entry_point;
     uint64_t stack_pointer;
     uint64_t exit_status;
+    /* Shared executable staging storage is backed by allocator-owned pages.
+     * These fields live in the already-mapped process record, not the large
+     * static BSS buffer that may be outside the early firmware mapping.
+     */
+    uintptr_t image_staging_virtual;
+    uint64_t image_staging_physical;
+    uint64_t image_staging_pages;
     char name[NEXUS_PROCESS_NAME_MAX];
     uint8_t kernel_stack[PROCESS_KERNEL_STACK_SIZE]
         __attribute__((aligned(16)));
@@ -27,8 +34,8 @@ struct nexus_process {
 
 static struct nexus_process processes[NEXUS_PROCESS_MAX];
 static uint32_t next_pid = 1U;
-static uint8_t process_image[PROCESS_MAX_IMAGE_SIZE]
-    __attribute__((aligned(16)));
+#define PROCESS_IMAGE_STAGING_PAGES \
+    ((PROCESS_MAX_IMAGE_SIZE + NEXUS_PAGE_SIZE - 1U) / NEXUS_PAGE_SIZE)
 
 #define PROCESS_PTE_PRESENT 0x001ULL
 #define PROCESS_PTE_LARGE   0x080ULL
@@ -112,9 +119,43 @@ static bool process_kernel_mapping_probe(const char *stage,
     return false;
 }
 
+static uint8_t *process_image_staging(void) {
+    return (uint8_t *)(uintptr_t)processes[0].image_staging_virtual;
+}
+
 static void wipe_process_image(void) {
-    volatile uint8_t *bytes = process_image;
+    volatile uint8_t *bytes =
+        (volatile uint8_t *)process_image_staging();
+    if (bytes == NULL) return;
     for (size_t i = 0U; i < PROCESS_MAX_IMAGE_SIZE; ++i) bytes[i] = 0U;
+}
+
+static bool process_allocate_image_staging(void) {
+    if (processes[0].image_staging_virtual != 0U) return true;
+
+    uint64_t physical = 0U;
+    if (!memory_alloc_contiguous_pages(
+            PROCESS_IMAGE_STAGING_PAGES, UINT64_MAX, &physical)) {
+        serial_write("PROCESS: unable to allocate executable staging buffer pages\\r\\n");
+        return false;
+    }
+    void *mapping = memory_phys_to_virt(physical);
+    if (mapping == NULL) {
+        (void)memory_free_contiguous_pages(
+            physical, PROCESS_IMAGE_STAGING_PAGES);
+        serial_write("PROCESS: executable staging allocation has no HHDM mapping\\r\\n");
+        return false;
+    }
+    processes[0].image_staging_physical = physical;
+    processes[0].image_staging_pages = PROCESS_IMAGE_STAGING_PAGES;
+    processes[0].image_staging_virtual = (uintptr_t)mapping;
+    wipe_process_image();
+    serial_write("PROCESS: executable staging buffer backed by allocator pages physical/pages=");
+    serial_write_hex(physical);
+    serial_write("/");
+    serial_write_hex(PROCESS_IMAGE_STAGING_PAGES);
+    serial_write("\\r\\n");
+    return true;
 }
 
 static void clear_slot(struct nexus_process *process) {
@@ -206,6 +247,8 @@ void process_init(void) {
         clear_slot(&processes[i]);
     }
     next_pid = 1U;
+    if (!process_allocate_image_staging())
+        serial_write("PROCESS: native file execution is unavailable until staging memory is available\\r\\n");
 }
 
 bool process_spawn_elf(const char *name, const void *image, size_t image_size,
@@ -325,13 +368,20 @@ static bool process_execute_file_internal(
         return false;
     }
 
+    uint8_t *staging = process_image_staging();
+    if (staging == NULL) {
+        vfs_close(&file);
+        if (error != NULL) *error = NEXUS_PROCESS_ERROR_NO_MEMORY;
+        return false;
+    }
+
     size_t total_read = 0U;
     while (total_read < file_size) {
         const size_t remaining = (size_t)file_size - total_read;
         const size_t amount = remaining > NEXUS_VFS_READ_CHUNK
             ? NEXUS_VFS_READ_CHUNK : remaining;
         size_t bytes_read = 0U;
-        if (!vfs_read(&file, process_image + total_read, amount,
+        if (!vfs_read(&file, staging + total_read, amount,
                       &bytes_read) || bytes_read == 0U) {
             vfs_close(&file);
             wipe_process_image();
@@ -349,7 +399,7 @@ static bool process_execute_file_internal(
     }
 
     uint32_t pid = 0U;
-    const bool spawned = process_spawn_elf(name, process_image, total_read, &pid);
+    const bool spawned = process_spawn_elf(name, staging, total_read, &pid);
     /* The ELF loader has copied the image into its address space; erase the
      * shared staging buffer before running untrusted user code. */
     wipe_process_image();

@@ -64,9 +64,9 @@ jobs:
 
       - name: Compile rational frame clock with strict warnings
         run: |
-          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \\
-            -Ikernel/src kernel/src/frame_clock.c \\
-            kernel/tests/frame_clock_test.c \\
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/frame_clock.c \
+            kernel/tests/frame_clock_test.c \
             -o /tmp/nexus-frame-clock-test
 
       - name: Test 60 Hz cadence, missed deadlines and lateness accounting

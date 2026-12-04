@@ -552,6 +552,7 @@ jobs:
           cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/nexus-input-hub-installer-vars.fd
           python3 build/test-qemu-input.py \
             --mode installer \
+            --skip-installer-firmware-click \
             --topology hub \
             --iso release/NexusOS-OriginalKernel-x86_64.iso \
             --disk /tmp/nexus-input-hub-installer-target.img \

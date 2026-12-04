@@ -567,9 +567,6 @@ void kmain(void) {
     }
     serial_write("NEXUS BOOT PAGE TABLES PINNED\r\n");
 
-    const bool smp_bootstrapped = nexus_smp_init(mp_request.response);
-    if (!smp_bootstrapped)
-        serial_write("SMP: early page-table reservation bootstrap failed; continuing single-CPU\r\n");
 
     if (paging_enable_nx()) {
         serial_write("NEXUS NX PAGE PROTECTION READY\r\n");
@@ -597,7 +594,11 @@ void kmain(void) {
         serial_write("ERROR: unable to map complete kernel data/BSS image\r\n");
         halt_forever();
     }
-    serial_write("NEXUS KERNEL DATA/BSS MAPPING READY\\r\\n");
+    serial_write("NEXUS KERNEL DATA/BSS MAPPING READY\r\n");
+
+    const bool smp_bootstrapped = nexus_smp_init(mp_request.response);
+    if (!smp_bootstrapped)
+        serial_write("SMP: early page-table reservation bootstrap failed; continuing single-CPU\r\n");
 
     if (!memory_allocator_selftest()) {
         serial_write("ERROR: physical page reclamation self-test failed\r\n");

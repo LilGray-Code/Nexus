@@ -5317,13 +5317,15 @@ static void files_run_selected(void) {
             case NEXUS_PROCESS_ERROR_IO:
                 message = "PROGRAM READ ERROR"; break;
             case NEXUS_PROCESS_ERROR_TOO_LARGE:
-                message = "PROGRAM EXCEEDS 128 KIB"; break;
+                message = "PROGRAM EXCEEDS 1 MIB"; break;
             case NEXUS_PROCESS_ERROR_TABLE_FULL:
                 message = "PROCESS TABLE FULL"; break;
             case NEXUS_PROCESS_ERROR_BAD_ELF:
                 message = "INVALID OR UNSUPPORTED NEXUS ELF"; break;
             case NEXUS_PROCESS_ERROR_EXECUTION:
                 message = "NATIVE PROGRAM EXECUTION FAILED"; break;
+            case NEXUS_PROCESS_ERROR_NO_MEMORY:
+                message = "INSUFFICIENT MEMORY FOR PROGRAM IMAGE"; break;
             default:
                 break;
         }
@@ -7600,10 +7602,11 @@ static void terminal_execute(void) {
                 case NEXUS_PROCESS_ERROR_NO_VOLUME: message = "no mounted volume"; break;
                 case NEXUS_PROCESS_ERROR_NOT_FOUND: message = "program not found"; break;
                 case NEXUS_PROCESS_ERROR_IO: message = "program read error"; break;
-                case NEXUS_PROCESS_ERROR_TOO_LARGE: message = "program exceeds 128 KiB limit"; break;
+                case NEXUS_PROCESS_ERROR_TOO_LARGE: message = "program exceeds 1 MiB limit"; break;
                 case NEXUS_PROCESS_ERROR_TABLE_FULL: message = "process table full"; break;
                 case NEXUS_PROCESS_ERROR_BAD_ELF: message = "invalid or unsupported ELF64 program"; break;
                 case NEXUS_PROCESS_ERROR_EXECUTION: message = "program execution failed"; break;
+                case NEXUS_PROCESS_ERROR_NO_MEMORY: message = "program staging memory unavailable"; break;
                 default: break;
             }
             size_t out = 0U;

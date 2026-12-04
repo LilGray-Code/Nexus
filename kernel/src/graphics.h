@@ -24,6 +24,8 @@ struct nexus_graphics_surface {
 };
 
 bool graphics_init(const struct nexus_graphics_surface *surface);
+/* True when the active surface/preferences can use direct GPU composition. */
+bool graphics_gpu_composition_compatible(void);
 /* Rotation, logical scaling, brightness and night-light effects run in the
  * software framebuffer path. Surface dimensions/pitch remain physical.
  */

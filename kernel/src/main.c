@@ -1178,8 +1178,10 @@ void kmain(void) {
                 event.type == NEXUS_INPUT_MOUSE &&
                 event.mouse_wheel == 0 &&
                 event.mouse_horizontal_wheel == 0 &&
-                (!pending_mouse_motion ||
-                 event.mouse_buttons == pending_mouse_buttons);
+                (pending_mouse_motion
+                    ? event.mouse_buttons == pending_mouse_buttons
+                    : (mouse_diagnostic_initialized &&
+                       event.mouse_buttons == mouse_diagnostic_buttons));
             if (plain_mouse_motion) {
                 if (!pending_mouse_motion) {
                     pending_mouse_motion = true;

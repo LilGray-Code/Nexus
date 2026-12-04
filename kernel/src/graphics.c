@@ -66,6 +66,49 @@ static uint8_t output_scale_percent = 100U;
 static uint8_t output_brightness_percent = 100U;
 static uint16_t output_color_temperature_kelvin = 6500U;
 static uint32_t graphics_unfilter_pixel(uint32_t pixel);
+
+/* Optional Virgl renderer hooks. They are weak so the software framebuffer
+ * tests remain independent of the VirtIO device implementation.
+ */
+extern bool virtio_gpu_3d_renderer_active(void) __attribute__((weak));
+extern bool virtio_gpu_3d_renderer_fill_rect(
+    uint32_t x, uint32_t y, uint32_t width, uint32_t height,
+    uint8_t red, uint8_t green, uint8_t blue, uint8_t alpha)
+    __attribute__((weak));
+extern void virtio_gpu_3d_renderer_stop(void) __attribute__((weak));
+
+static bool graphics_gpu_renderer_ready(void) {
+    return virtio_gpu_3d_renderer_active != NULL &&
+           virtio_gpu_3d_renderer_fill_rect != NULL &&
+           virtio_gpu_3d_renderer_active();
+}
+
+static void graphics_gpu_renderer_stop(void) {
+    if (virtio_gpu_3d_renderer_stop != NULL &&
+        virtio_gpu_3d_renderer_active != NULL &&
+        virtio_gpu_3d_renderer_active())
+        virtio_gpu_3d_renderer_stop();
+}
+
+static bool graphics_gpu_draw_rect(uint64_t x, uint64_t y,
+                                   uint64_t width, uint64_t height,
+                                   uint32_t packed, uint8_t alpha) {
+    if (!graphics_gpu_renderer_ready() || output_rotation != 0U ||
+        output_scale_percent != 100U || x > UINT32_MAX ||
+        y > UINT32_MAX || width > UINT32_MAX || height > UINT32_MAX)
+        return false;
+    return virtio_gpu_3d_renderer_fill_rect(
+        (uint32_t)x, (uint32_t)y, (uint32_t)width, (uint32_t)height,
+        unpack_channel(packed, active_surface.red_mask_size,
+                       active_surface.red_mask_shift),
+        unpack_channel(packed, active_surface.green_mask_size,
+                       active_surface.green_mask_shift),
+        unpack_channel(packed, active_surface.blue_mask_size,
+                       active_surface.blue_mask_shift),
+        alpha);
+}
+
+
 static uint8_t unpack_channel(uint32_t pixel, uint8_t size, uint8_t shift);
 
 static uint64_t graphics_logical_width(void) {
@@ -107,6 +150,9 @@ static void graphics_map_scaled_point(uint64_t sx, uint64_t sy,
 }
 
 static void graphics_write_pixel(uint64_t x, uint64_t y, uint32_t color) {
+    if (graphics_gpu_renderer_ready() && !graphics_gpu_draw_rect(
+            x, y, 1U, 1U, color, 255U))
+        graphics_gpu_renderer_stop();
     const uint64_t sx0 = (x * output_scale_percent) / 100U;
     const uint64_t sy0 = (y * output_scale_percent) / 100U;
     uint64_t sx1 = ((x + 1U) * output_scale_percent) / 100U;
@@ -409,6 +455,7 @@ uint64_t graphics_height(void) {
 }
 
 bool graphics_set_rotation(uint32_t rotation) {
+    if (rotation != 0U) graphics_gpu_renderer_stop();
     if (!initialized || rotation > 3U) return false;
     output_rotation = rotation;
     pending_damage = (struct nexus_graphics_damage){
@@ -421,6 +468,7 @@ bool graphics_set_rotation(uint32_t rotation) {
 }
 
 bool graphics_set_scale_percent(uint8_t percent) {
+    if (percent != 100U) graphics_gpu_renderer_stop();
     if (!initialized || percent < 50U || percent > 200U) return false;
     output_scale_percent = percent;
     pending_damage = (struct nexus_graphics_damage){
@@ -434,6 +482,8 @@ bool graphics_set_scale_percent(uint8_t percent) {
 
 bool graphics_set_color_effects(uint8_t brightness_percent,
                                 uint16_t color_temperature_kelvin) {
+    if (brightness_percent != 100U || color_temperature_kelvin != 6500U)
+        graphics_gpu_renderer_stop();
     if (!initialized || brightness_percent > 100U ||
         color_temperature_kelvin < 1000U ||
         color_temperature_kelvin > 10000U) return false;
@@ -577,6 +627,62 @@ void graphics_fill_gradient(
         height = graphics_logical_height() - y;
     graphics_mark_damage(x, y, width, height);
 
+    if (graphics_gpu_renderer_ready()) {
+        /* A compact 8x6 tile grid keeps the command stream bounded while
+         * retaining a smooth-looking broad wallpaper gradient.
+         */
+        const uint64_t tile_columns = 8U;
+        const uint64_t tile_rows = 6U;
+        const uint64_t gpu_x_step = graphics_gradient_step(gradient_width);
+        const uint64_t gpu_y_step = graphics_gradient_step(gradient_height);
+        for (uint64_t tile_y = 0U; tile_y < tile_rows; ++tile_y) {
+            const uint64_t row_start = (height * tile_y) / tile_rows;
+            const uint64_t row_end = (height * (tile_y + 1U)) / tile_rows;
+            if (row_end <= row_start) continue;
+            const uint64_t sample_y = row_start + (row_end - row_start) / 2U;
+            const uint32_t y_weight = graphics_gradient_weight(
+                sample_y, gradient_height, gpu_y_step);
+            const uint8_t left_red = graphics_lerp_channel_weight(
+                top_left_red, bottom_left_red, y_weight);
+            const uint8_t left_green = graphics_lerp_channel_weight(
+                top_left_green, bottom_left_green, y_weight);
+            const uint8_t left_blue = graphics_lerp_channel_weight(
+                top_left_blue, bottom_left_blue, y_weight);
+            const uint8_t right_red = graphics_lerp_channel_weight(
+                top_right_red, bottom_right_red, y_weight);
+            const uint8_t right_green = graphics_lerp_channel_weight(
+                top_right_green, bottom_right_green, y_weight);
+            const uint8_t right_blue = graphics_lerp_channel_weight(
+                top_right_blue, bottom_right_blue, y_weight);
+            for (uint64_t tile_x = 0U; tile_x < tile_columns; ++tile_x) {
+                const uint64_t column_start =
+                    (width * tile_x) / tile_columns;
+                const uint64_t column_end =
+                    (width * (tile_x + 1U)) / tile_columns;
+                if (column_end <= column_start) continue;
+                const uint64_t sample_x =
+                    column_start + (column_end - column_start) / 2U;
+                const uint32_t x_weight = graphics_gradient_weight(
+                    sample_x, gradient_width, gpu_x_step);
+                const uint32_t color = pack_rgb(
+                    graphics_lerp_channel_weight(
+                        left_red, right_red, x_weight),
+                    graphics_lerp_channel_weight(
+                        left_green, right_green, x_weight),
+                    graphics_lerp_channel_weight(
+                        left_blue, right_blue, x_weight));
+                if (!graphics_gpu_draw_rect(
+                        x + column_start, y + row_start,
+                        column_end - column_start, row_end - row_start,
+                        color, 255U)) {
+                    graphics_gpu_renderer_stop();
+                    tile_y = tile_rows;
+                    break;
+                }
+            }
+        }
+    }
+
     const uint64_t x_step = graphics_gradient_step(gradient_width);
     const uint64_t y_step = graphics_gradient_step(gradient_height);
     volatile uint8_t *base = (volatile uint8_t *)active_surface.address;
@@ -633,6 +739,11 @@ bool graphics_blit_xrgb8888(uint64_t x, uint64_t y, uint64_t width,
         return false;
     }
 
+    /* Native application image uploads are still CPU-backed. Rebind the
+     * 2D scanout before accepting one, rather than silently omitting pixels
+     * from a 3D-only display target.
+     */
+    graphics_gpu_renderer_stop();
     const uint64_t copy_width = width < graphics_logical_width() - x
         ? width : graphics_logical_width() - x;
     const uint64_t copy_height = height < graphics_logical_height() - y
@@ -687,6 +798,9 @@ void graphics_fill_rect(uint64_t x, uint64_t y, uint64_t width,
 
     graphics_mark_damage(x, y, width, height);
     const uint32_t color = pack_rgb(red, green, blue);
+    if (graphics_gpu_renderer_ready() &&
+        !graphics_gpu_draw_rect(x, y, width, height, color, 255U))
+        graphics_gpu_renderer_stop();
     if (!graphics_direct_mapping()) {
         for (uint64_t row = 0U; row < height; ++row)
             for (uint64_t column = 0U; column < width; ++column)
@@ -777,6 +891,10 @@ void graphics_blend_rect(uint64_t x, uint64_t y, uint64_t width,
         height = graphics_logical_height() - y;
 
     graphics_mark_damage(x, y, width, height);
+    if (graphics_direct_mapping() && graphics_gpu_renderer_ready() &&
+        !graphics_gpu_draw_rect(x, y, width, height,
+                                pack_rgb(red, green, blue), alpha))
+        graphics_gpu_renderer_stop();
     if (!graphics_direct_mapping()) {
         for (uint64_t row = 0U; row < height; ++row) {
             for (uint64_t column = 0U; column < width; ++column) {

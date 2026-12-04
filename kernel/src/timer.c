@@ -24,6 +24,9 @@
 #define APIC_PHYSICAL_MASK 0x0000000FFFFFF000ULL
 
 static volatile uint64_t tick_count;
+static volatile uint64_t subtick_count;
+static uint64_t legacy_tick_phase;
+static uint32_t configured_frequency_hz = 100U;
 
 static inline uint8_t inb(uint16_t port) {
     uint8_t value;

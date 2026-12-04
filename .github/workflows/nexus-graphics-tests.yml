@@ -43,3 +43,13 @@ jobs:
 
       - name: Run XRGB8888 blit and row-padding regressions
         run: /tmp/nexus-graphics-blit-test
+
+      - name: Compile RAM backbuffer, dirty presentation, and save-under tests
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/graphics.c \
+            kernel/tests/graphics_backbuffer_test.c \
+            -o /tmp/nexus-graphics-backbuffer-test
+
+      - name: Run RAM backbuffer, dirty presentation, and save-under tests
+        run: /tmp/nexus-graphics-backbuffer-test

@@ -35,6 +35,16 @@ uint64_t graphics_width(void);
 uint64_t graphics_height(void);
 /* Returns and clears the union of all modified pixels since the last call. */
 bool graphics_take_damage(struct nexus_graphics_damage *damage);
+/* Optional RAM render target. Present copies only accumulated damage to scanout.
+ * Disabled by default so standalone renderer tests retain immediate-write semantics.
+ */
+void graphics_set_backbuffer_enabled(bool enabled);
+bool graphics_backbuffer_active(void);
+bool graphics_present(struct nexus_graphics_damage *damage);
+/* Read a clipped XRGB8888 rectangle from the active render target. */
+bool graphics_read_xrgb8888(uint64_t x, uint64_t y, uint64_t width,
+                            uint64_t height, uint32_t *pixels,
+                            size_t stride_pixels);
 uint64_t graphics_pitch(void);
 /* Copy packed 0x00RRGGBB rows to the active surface and mark damage. */
 bool graphics_blit_xrgb8888(uint64_t x, uint64_t y, uint64_t width,

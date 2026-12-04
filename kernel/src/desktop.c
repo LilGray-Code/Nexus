@@ -379,6 +379,11 @@ static int64_t pointer_remainder_y;
 static int64_t desktop_cursor_trace_x;
 static int64_t desktop_cursor_trace_y;
 static bool desktop_cursor_trace_valid;
+#define DESKTOP_CURSOR_SAVE_MAX 64U
+static uint32_t desktop_cursor_saved_pixels[
+    DESKTOP_CURSOR_SAVE_MAX * DESKTOP_CURSOR_SAVE_MAX];
+static struct nexus_graphics_damage desktop_cursor_saved_rect;
+static bool desktop_cursor_save_valid;
 static struct nexus_graphics_surface desktop_firmware_surface;
 static struct nexus_graphics_surface desktop_render_surface;
 static bool desktop_virtio_gpu_active;
@@ -399,6 +404,7 @@ static void desktop_virtio_recover_firmware_framebuffer(void) {
     (void)nexus_display_register_topology_backend(NULL, NULL);
     (void)nexus_display_register_mode_backend(NULL, NULL);
     desktop_render_surface = desktop_firmware_surface;
+    graphics_set_backbuffer_enabled(true);
     if (!graphics_init(&desktop_firmware_surface)) {
         serial_write("DESKTOP: VirtIO scanout recovery failed; firmware framebuffer is unavailable\r\n");
         return;
@@ -489,6 +495,7 @@ static bool desktop_virtio_rebuild_mode_surface(uint64_t width,
         height > desktop_virtio_backing_height) return false;
     desktop_render_surface.width = width;
     desktop_render_surface.height = height;
+    graphics_set_backbuffer_enabled(false);
     if (!graphics_init(&desktop_render_surface)) return false;
 
     const struct nexus_display_info *display = nexus_display_get_info();
@@ -2056,6 +2063,8 @@ static void desktop_draw_start_menu(uint64_t bottom_bar) {
 }
 
 static void draw_shell(void) {
+    /* A complete repaint replaces the pixels beneath the previous cursor. */
+    desktop_cursor_save_valid = false;
     desktop_bluetooth_refresh_cache();
     const uint64_t width = screen_width;
     const uint64_t height = screen_height;
@@ -4472,6 +4481,7 @@ bool desktop_show(const struct limine_framebuffer *framebuffer) {
         gpu_set_virtio_display_active(false);
         gpu_set_firmware_framebuffer_active(false);
     }
+    graphics_set_backbuffer_enabled(!desktop_virtio_gpu_active);
     if (!graphics_init(&surface)) {
         if (desktop_virtio_gpu_active) virtio_gpu_stop();
         desktop_virtio_gpu_active = false;
@@ -4579,19 +4589,52 @@ bool desktop_show(const struct limine_framebuffer *framebuffer) {
     return true;
 }
 
+static void desktop_cursor_restore_underlay(void) {
+    if (!desktop_cursor_save_valid) return;
+    (void)graphics_blit_xrgb8888(
+        desktop_cursor_saved_rect.x, desktop_cursor_saved_rect.y,
+        desktop_cursor_saved_rect.width, desktop_cursor_saved_rect.height,
+        desktop_cursor_saved_pixels, DESKTOP_CURSOR_SAVE_MAX);
+    desktop_cursor_save_valid = false;
+}
+
+static void desktop_cursor_capture_underlay(uint64_t x, uint64_t y,
+                                             uint32_t radius) {
+    const uint64_t left_margin = (uint64_t)radius + 2U;
+    const uint64_t right_margin = (uint64_t)radius + 4U;
+    const uint64_t left = x > left_margin ? x - left_margin : 0U;
+    const uint64_t top = y > left_margin ? y - left_margin : 0U;
+    uint64_t right = x + right_margin;
+    uint64_t bottom = y + right_margin;
+    if (right >= screen_width) right = screen_width - 1U;
+    if (bottom >= screen_height) bottom = screen_height - 1U;
+    if (right < left || bottom < top) return;
+
+    const uint64_t width = right - left + 1U;
+    const uint64_t height = bottom - top + 1U;
+    if (width > DESKTOP_CURSOR_SAVE_MAX ||
+        height > DESKTOP_CURSOR_SAVE_MAX) return;
+
+    if (graphics_read_xrgb8888(left, top, width, height,
+            desktop_cursor_saved_pixels, DESKTOP_CURSOR_SAVE_MAX)) {
+        desktop_cursor_saved_rect = (struct nexus_graphics_damage){
+            left, top, width, height
+        };
+        desktop_cursor_save_valid = true;
+    }
+}
+
 static void draw_pointer(void) {
     /*
-     * The pointer hotspot remains pointer_x/pointer_y (the same coordinates
-     * used by every hover test and click handler). Render a small centered dot
-     * so the visible target and the UI hit-test point line up exactly.
-     *
-     * The shadow and dark rim keep the dot visible over light wallpapers;
-     * the bright center keeps it visible over dark surfaces. The existing
-     * accessibility size setting scales the dot without changing its hotspot.
+     * Keep the pointer hotspot identical to hit testing. Restore the previous
+     * pixels from a small save-under buffer, then draw only the new cursor.
+     * Pointer motion therefore damages a small region instead of repainting
+     * the entire wallpaper, windows, and taskbar for every HID report.
      */
     if (screen_width == 0U || screen_height == 0U ||
         pointer_x < 0 || pointer_y < 0) return;
 
+    desktop_cursor_restore_underlay();
     const uint64_t x = (uint64_t)pointer_x;
     const uint64_t y = (uint64_t)pointer_y;
     const uint64_t scale = desktop_settings.cursor_size == 0U
@@ -4599,15 +4642,14 @@ static void draw_pointer(void) {
     const uint32_t radius = (uint32_t)(2U * scale);
     const uint8_t rim = desktop_settings.high_contrast ? 0U : 8U;
 
-    /* Soft offset shadow, one-pixel dark rim, and a solid high-contrast core. */
+    desktop_cursor_capture_underlay(x, y, radius);
     graphics_blend_circle(x + 1U, y + 1U, radius + 3U,
                           0U, 0U, 0U, 112U);
     graphics_fill_circle(x, y, radius + 1U, rim, rim, rim);
     graphics_fill_circle(x, y, radius, 249U, 251U, 255U);
 
     struct nexus_graphics_damage damage;
-    if (desktop_virtio_gpu_active &&
-        graphics_take_damage(&damage) &&
+    if (graphics_present(&damage) && desktop_virtio_gpu_active &&
         !virtio_gpu_present_region(damage.x, damage.y,
                                    damage.width, damage.height)) {
         const volatile uint8_t *source =
@@ -4629,6 +4671,7 @@ static void draw_pointer(void) {
         desktop_virtio_gpu_active = false;
         gpu_set_virtio_display_active(false);
         gpu_set_firmware_framebuffer_active(true);
+        graphics_set_backbuffer_enabled(true);
         (void)graphics_init(&desktop_firmware_surface);
         serial_write("DESKTOP: VirtIO GPU failed; copied frame to firmware framebuffer fallback\r\n");
     }
@@ -8990,8 +9033,10 @@ void desktop_handle_input(const struct nexus_input_event *event) {
                 desktop_handle_input(&horizontal_wheel_key);
             return;
         }
-        draw_shell();
-        draw_pointer();
+        /* A plain motion report only moves the saved-under cursor. Full
+         * desktop composition is reserved for actual UI state changes above.
+         */
+        if (move_x != 0 || move_y != 0) draw_pointer();
         return;
     }
     if (event->type != NEXUS_INPUT_KEYBOARD) return;

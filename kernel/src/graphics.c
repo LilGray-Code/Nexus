@@ -3,6 +3,21 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* The kernel build supplies the physical-page allocator. Keep these symbols
+ * weak so the renderer's standalone host tests can run without memory.c.
+ */
+extern bool memory_alloc_contiguous_pages(uint64_t page_count,
+                                           uint64_t max_address_exclusive,
+                                           uint64_t *physical_address)
+    __attribute__((weak));
+extern bool memory_free_contiguous_pages(uint64_t physical_address,
+                                          uint64_t page_count)
+    __attribute__((weak));
+extern void *memory_phys_to_virt(uint64_t physical_address)
+    __attribute__((weak));
+
+#define GRAPHICS_PAGE_SIZE 4096U
+
 struct glyph {
     char character;
     uint8_t rows[7];
@@ -34,7 +49,13 @@ static const struct glyph font[] = {
 };
 
 static struct nexus_graphics_surface active_surface;
+static struct nexus_graphics_surface output_surface;
 static bool initialized;
+static bool backbuffer_requested;
+static bool backbuffer_active;
+static uint64_t backbuffer_physical;
+static uint64_t backbuffer_pages;
+static void *backbuffer_memory;
 static struct nexus_graphics_damage pending_damage;
 static bool pending_damage_valid;
 static uint32_t output_rotation;
@@ -252,13 +273,74 @@ bool graphics_init(const struct nexus_graphics_surface *surface) {
         return false;
     }
 
+    output_surface = *surface;
     active_surface = *surface;
+    backbuffer_active = false;
+
     output_rotation = 0U;
     output_scale_percent = 100U;
     output_brightness_percent = 100U;
     output_color_temperature_kelvin = 6500U;
     pending_damage_valid = false;
     pending_damage = (struct nexus_graphics_damage){0};
+
+    /* Prefer cached RAM for CPU rasterization. If memory is fragmented or
+     * unavailable, preserve the direct firmware-framebuffer fallback.
+     */
+    if (backbuffer_requested && memory_alloc_contiguous_pages != NULL &&
+        memory_phys_to_virt != NULL) {
+        const uint64_t byte_count = surface->pitch * surface->height;
+        if (byte_count <= UINT64_MAX - (GRAPHICS_PAGE_SIZE - 1U)) {
+            const uint64_t required_pages =
+                (byte_count + GRAPHICS_PAGE_SIZE - 1U) / GRAPHICS_PAGE_SIZE;
+            if (required_pages != 0U &&
+                (backbuffer_memory == NULL ||
+                 backbuffer_pages < required_pages)) {
+                uint64_t new_physical = 0U;
+                if (memory_alloc_contiguous_pages(required_pages, 0U,
+                                                  &new_physical)) {
+                    void *new_memory = memory_phys_to_virt(new_physical);
+                    if (new_memory != NULL) {
+                        if (backbuffer_memory != NULL &&
+                            memory_free_contiguous_pages != NULL) {
+                            (void)memory_free_contiguous_pages(
+                                backbuffer_physical, backbuffer_pages);
+                        }
+                        backbuffer_physical = new_physical;
+                        backbuffer_pages = required_pages;
+                        backbuffer_memory = new_memory;
+                    } else if (memory_free_contiguous_pages != NULL) {
+                        (void)memory_free_contiguous_pages(
+                            new_physical, required_pages);
+                    }
+                }
+            }
+
+            if (backbuffer_memory != NULL &&
+                backbuffer_pages >= required_pages) {
+                /* Preserve the previous image during a display-mode or
+                 * backend transition before rendering the next damaged frame.
+                 */
+                volatile const uint8_t *source =
+                    (volatile const uint8_t *)surface->address;
+                uint8_t *destination = (uint8_t *)backbuffer_memory;
+                for (uint64_t row = 0U; row < surface->height; ++row) {
+                    const volatile uint32_t *src = (const volatile uint32_t *)
+                        (source + row * surface->pitch);
+                    uint32_t *dst = (uint32_t *)(void *)
+                        (destination + row * surface->pitch);
+                    size_t remaining = (size_t)(surface->pitch / 4U);
+                    __asm__ volatile ("cld; rep movsl"
+                                      : "+D"(dst), "+S"(src), "+c"(remaining)
+                                      :
+                                      : "memory", "cc");
+                }
+                active_surface.address = backbuffer_memory;
+                backbuffer_active = true;
+            }
+        }
+    }
+
     initialized = true;
     return true;
 }
@@ -310,6 +392,80 @@ bool graphics_take_damage(struct nexus_graphics_damage *damage) {
     *damage = pending_damage;
     pending_damage = (struct nexus_graphics_damage){0};
     pending_damage_valid = false;
+    return true;
+}
+
+void graphics_set_backbuffer_enabled(bool enabled) {
+    backbuffer_requested = enabled;
+}
+
+bool graphics_backbuffer_active(void) {
+    return backbuffer_active;
+}
+
+bool graphics_read_xrgb8888(uint64_t x, uint64_t y,
+                            uint64_t width, uint64_t height,
+                            uint32_t *pixels, size_t stride_pixels) {
+    if (!initialized || pixels == NULL || width == 0U || height == 0U ||
+        x >= graphics_logical_width() || y >= graphics_logical_height() ||
+        width > graphics_logical_width() - x ||
+        height > graphics_logical_height() - y ||
+        stride_pixels < width ||
+        stride_pixels > SIZE_MAX / sizeof(uint32_t) ||
+        width > SIZE_MAX / sizeof(uint32_t) ||
+        (height - 1U) >
+            (uint64_t)(((SIZE_MAX / sizeof(uint32_t)) -
+                        (size_t)width) / stride_pixels)) return false;
+
+    for (uint64_t row = 0U; row < height; ++row) {
+        for (uint64_t column = 0U; column < width; ++column) {
+            const uint32_t pixel = graphics_read_pixel(x + column, y + row);
+            const uint32_t red = unpack_channel(
+                pixel, active_surface.red_mask_size,
+                active_surface.red_mask_shift);
+            const uint32_t green = unpack_channel(
+                pixel, active_surface.green_mask_size,
+                active_surface.green_mask_shift);
+            const uint32_t blue = unpack_channel(
+                pixel, active_surface.blue_mask_size,
+                active_surface.blue_mask_shift);
+            pixels[(size_t)row * stride_pixels + (size_t)column] =
+                (red << 16) | (green << 8) | blue;
+        }
+    }
+    return true;
+}
+
+bool graphics_present(struct nexus_graphics_damage *damage) {
+    if (!graphics_take_damage(damage)) return false;
+    if (!backbuffer_active) return true;
+
+    if (damage->x >= output_surface.width ||
+        damage->y >= output_surface.height) return false;
+    uint64_t width = damage->width;
+    uint64_t height = damage->height;
+    if (width > output_surface.width - damage->x)
+        width = output_surface.width - damage->x;
+    if (height > output_surface.height - damage->y)
+        height = output_surface.height - damage->y;
+    if (width == 0U || height == 0U) return false;
+
+    volatile uint8_t *destination =
+        (volatile uint8_t *)output_surface.address;
+    const uint8_t *source = (const uint8_t *)active_surface.address;
+    for (uint64_t row = 0U; row < height; ++row) {
+        const uint32_t *src = (const uint32_t *)(const void *)(
+            source + (damage->y + row) * active_surface.pitch +
+            damage->x * 4U);
+        uint32_t *dst = (uint32_t *)(uintptr_t)(
+            destination + (damage->y + row) * output_surface.pitch +
+            damage->x * 4U);
+        size_t remaining = (size_t)width;
+        __asm__ volatile ("cld; rep movsl"
+                          : "+D"(dst), "+S"(src), "+c"(remaining)
+                          :
+                          : "memory", "cc");
+    }
     return true;
 }
 

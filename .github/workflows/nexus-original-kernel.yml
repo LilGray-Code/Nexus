@@ -531,6 +531,7 @@ jobs:
           cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/nexus-input-installer-vars.fd
           python3 build/test-qemu-input.py \
             --mode installer \
+            --skip-installer-firmware-click \
             --iso release/NexusOS-OriginalKernel-x86_64.iso \
             --disk /tmp/nexus-input-installer-target.img \
             --disk-interface nvme \

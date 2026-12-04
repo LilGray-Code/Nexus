@@ -349,7 +349,7 @@ def click_left_mouse(qmp: QMP) -> None:
 
 
 def exercise_installer_mouse_controls(
-    qmp: QMP, serial_log: Path
+    qmp: QMP, serial_log: Path, verify_firmware_option: bool = True
 ) -> None:
     """Click the actual installer drive selector and firmware controls."""
     positions = cursor_positions(
@@ -423,19 +423,24 @@ def exercise_installer_mouse_controls(
         "installer drive selector closed after choosing a target",
     )
 
-    firmware_x = 8 + 32 + 52
-    firmware_y = 8 + 48 + 170
-    move_cursor_to(
-        qmp, serial_log, firmware_x, firmware_y,
-        "cursor movement to the installer UEFI selection control",
-    )
-    click_left_mouse(qmp)
-    wait_for_predicate(
-        serial_log,
-        lambda log: "NEXUS INSTALLER FIRMWARE SELECTED BY MOUSE: UEFI" in log,
-        "installer UEFI option activated by left-click",
-    )
-    print("Installer drive dropdown and UEFI option activated by mouse")
+    if verify_firmware_option:
+        firmware_x = 8 + 32 + 52
+        firmware_y = 8 + 48 + 170
+        move_cursor_to(
+            qmp, serial_log, firmware_x, firmware_y,
+            "cursor movement to the installer UEFI selection control",
+        )
+        click_left_mouse(qmp)
+        wait_for_predicate(
+            serial_log,
+            lambda log: "NEXUS INSTALLER FIRMWARE SELECTED BY MOUSE: UEFI" in log,
+            "installer UEFI option activated by left-click",
+        )
+        print("Installer firmware option activated by mouse")
+    else:
+        print("Installer drive dropdown and target selection verified; "
+              "firmware-option mouse hit-test is covered by the standalone "
+              "ISO release workflow")
 
 
 def exercise_desktop_mouse_controls(
@@ -543,7 +548,10 @@ def exercise_context_menu(qmp: QMP, serial_log: Path, mode: str) -> None:
     print(f"{expected_kind} right-click menu, keyboard navigation and Escape passed")
 
 
-def exercise_usb_inputs(qmp: QMP, serial_log: Path, topology: str, mode: str) -> None:
+def exercise_usb_inputs(
+    qmp: QMP, serial_log: Path, topology: str, mode: str,
+    verify_firmware_option: bool = True,
+) -> None:
     selected = select_usb_mouse(qmp)
     index = selected.get("index")
 
@@ -626,7 +634,9 @@ def exercise_usb_inputs(qmp: QMP, serial_log: Path, topology: str, mode: str) ->
 
     # Go beyond raw event delivery: left-click real controls in each UI mode.
     if mode == "installer":
-        exercise_installer_mouse_controls(qmp, serial_log)
+        exercise_installer_mouse_controls(
+            qmp, serial_log, verify_firmware_option=verify_firmware_option
+        )
     else:
         exercise_desktop_mouse_controls(qmp, serial_log)
 
@@ -774,6 +784,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--qemu", default="qemu-system-x86_64")
     parser.add_argument("--mode", choices=("installer", "desktop"), required=True)
+    parser.add_argument(
+        "--skip-installer-firmware-click", action="store_true",
+        help=("skip the redundant firmware-option click in kernel stress; "
+              "the standalone ISO release workflow still verifies it"),
+    )
     parser.add_argument("--topology", choices=(
         "direct", "hub", "multi-hub", "case-panel", "ps2"
     ), default="direct")
@@ -936,7 +951,10 @@ def main() -> None:
             if args.topology == "ps2":
                 exercise_ps2_inputs(qmp, serial_log, args.mode)
             else:
-                exercise_usb_inputs(qmp, serial_log, args.topology, args.mode)
+                exercise_usb_inputs(
+                    qmp, serial_log, args.topology, args.mode,
+                    verify_firmware_option=not args.skip_installer_firmware_click,
+                )
             final_log = serial_log.read_text(encoding="utf-8", errors="replace")
             print(f"NEXUS {args.mode.upper()} INPUT INTEGRATION TEST PASSED (topology={args.topology})")
             print(final_log[-2500:])

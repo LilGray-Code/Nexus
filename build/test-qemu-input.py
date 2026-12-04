@@ -59,11 +59,8 @@ class QMP:
         )
         return str(result or "")
 
-    def input(self, events: list[dict], device: str | None = None) -> None:
-        arguments = {"events": events}
-        if device is not None:
-            arguments["device"] = device
-        self.command("input-send-event", arguments)
+    def input(self, events: list[dict]) -> None:
+        self.command("input-send-event", {"events": events})
 
     def close(self) -> None:
         try:
@@ -339,19 +336,15 @@ def move_cursor_to(qmp: QMP, serial_log: Path, target_x: int,
 
 
 def click_left_mouse(qmp: QMP) -> None:
-    """Click the USB mouse selected by the preceding move_cursor_to call.
-
-    Do not call select_usb_mouse here: it issues mouse_set, which changes
-    QEMU's active pointer backend after the cursor has already been placed.
-    Keep the backend stable between relative movement and the button edge.
-    """
+    """Inject a complete left-button edge through QMP's input-event path."""
+    select_usb_mouse(qmp)
     qmp.input([
         {"type": "btn", "data": {"button": "left", "down": True}},
-    ], device="nexus-usb-mouse")
+    ])
     time.sleep(0.08)
     qmp.input([
         {"type": "btn", "data": {"button": "left", "down": False}},
-    ], device="nexus-usb-mouse")
+    ])
     time.sleep(0.08)
 
 

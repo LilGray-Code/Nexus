@@ -1748,6 +1748,7 @@ bool virtio_gpu_3d_renderer_start(uint32_t width, uint32_t height) {
 
     gpu_virgl_renderer_lock();
     virgl_2d_batch_dwords = 0U;
+    virgl_2d_batch_blits = 0U;
     virgl_2d_damage = (struct nexus_graphics_damage){0};
     virgl_2d_damage_valid = false;
     virgl_2d_next_swatch = 0U;

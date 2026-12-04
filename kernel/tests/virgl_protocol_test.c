@@ -117,6 +117,69 @@ static void test_textured_quad_stream(void) {
         10U, 2U, 4U, 3U, 0U, 1080U, &unchanged));
 }
 
+
+static void test_textured_quad_persistent_frame_stream(void) {
+    uint32_t stream[NEXUS_VIRGL_TEXTURED_QUAD_DRAW_DWORDS] = {0U};
+    size_t dwords = 0U;
+    assert(nexus_virgl_encode_textured_quad_frame(
+        stream, NEXUS_VIRGL_TEXTURED_QUAD_DRAW_DWORDS,
+        10U, 4U, 1920U, 1080U, &dwords));
+    assert(dwords == NEXUS_VIRGL_TEXTURED_QUAD_DRAW_DWORDS);
+
+    size_t cursor = 0U;
+    size_t commands = 0U;
+    bool saw_framebuffer = false;
+    bool saw_viewport = false;
+    bool saw_vertex_buffers = false;
+    bool saw_draw = false;
+    while (cursor < dwords) {
+        const uint32_t header = stream[cursor];
+        const uint32_t command = header & 0xFFU;
+        const uint32_t object = (header >> 8) & 0xFFU;
+        const uint32_t payload = header >> 16;
+        assert((uint64_t)cursor + 1U + payload <= dwords);
+        /* Repeated frame packets must never recreate persistent objects. */
+        assert(command != 1U && command != 2U);
+        if (command == 5U) {
+            assert(object == 0U && payload == 3U);
+            assert(stream[cursor + 1U] == 1U);
+            assert(stream[cursor + 3U] == 10U);
+            saw_framebuffer = true;
+        } else if (command == 4U) {
+            assert(object == 0U && payload == 7U);
+            assert(stream[cursor + 2U] == 0x44700000U);
+            assert(stream[cursor + 3U] == 0x44070000U);
+            saw_viewport = true;
+        } else if (command == 6U) {
+            assert(object == 0U && payload == 3U);
+            assert(stream[cursor + 1U] == 20U);
+            assert(stream[cursor + 3U] == 4U);
+            saw_vertex_buffers = true;
+        } else if (command == 8U) {
+            assert(object == 0U && payload == 12U);
+            assert(stream[cursor + 2U] == 6U);
+            assert(stream[cursor + 3U] == 4U);
+            saw_draw = true;
+        } else {
+            assert(false && "unexpected command in persistent draw stream");
+        }
+        cursor += 1U + payload;
+        ++commands;
+    }
+    assert(cursor == dwords && commands == 4U);
+    assert(saw_framebuffer && saw_viewport &&
+           saw_vertex_buffers && saw_draw);
+
+    size_t unchanged = 99U;
+    assert(!nexus_virgl_encode_textured_quad_frame(
+        stream, NEXUS_VIRGL_TEXTURED_QUAD_DRAW_DWORDS - 1U,
+        10U, 4U, 1920U, 1080U, &unchanged));
+    assert(unchanged == 99U);
+    assert(!nexus_virgl_encode_textured_quad_frame(
+        stream, NEXUS_VIRGL_TEXTURED_QUAD_DRAW_DWORDS,
+        0U, 4U, 1920U, 1080U, &unchanged));
+}
+
 static void test_bounds_and_invalid_arguments(void) {
     uint32_t stream[NEXUS_VIRGL_CLEAR_SEQUENCE_DWORDS] = {0U};
     const uint32_t rgba[4] = {0U, 0U, 0U, 0x3F800000U};
@@ -142,6 +205,7 @@ static void test_bounds_and_invalid_arguments(void) {
 int main(void) {
     test_clear_stream_layout();
     test_textured_quad_stream();
+    test_textured_quad_persistent_frame_stream();
     test_bounds_and_invalid_arguments();
     puts("NEXUS VIRGL CLEAR PROTOCOL TESTS PASSED");
     return 0;

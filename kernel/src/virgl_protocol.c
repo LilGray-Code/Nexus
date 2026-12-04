@@ -308,6 +308,71 @@ bool nexus_virgl_encode_textured_quad(
 }
 
 
+
+bool nexus_virgl_encode_textured_quad_frame(
+    uint32_t *stream, size_t stream_capacity_dwords,
+    uint32_t surface_handle, uint32_t vertex_buffer_id,
+    uint32_t width, uint32_t height, size_t *stream_dwords) {
+    if (stream == NULL || stream_dwords == NULL ||
+        stream_capacity_dwords < NEXUS_VIRGL_TEXTURED_QUAD_DRAW_DWORDS ||
+        surface_handle == 0U || vertex_buffer_id == 0U ||
+        width == 0U || height == 0U ||
+        width > 16384U || height > 16384U) return false;
+
+    struct virgl_builder builder = {
+        .stream = stream,
+        .capacity = stream_capacity_dwords,
+        .count = 0U,
+        .failed = false
+    };
+    const uint32_t half_width_bits =
+        virgl_half_extent_float_bits(width);
+    const uint32_t half_height_bits =
+        virgl_half_extent_float_bits(height);
+
+    /* Rebind the existing surface and viewport, then the existing vertex
+     * buffer, and submit the same full-screen two-triangle draw. Shaders,
+     * sampler objects/views, rasterizer, blend, DSA and vertex elements stay
+     * bound in the persistent context from the first setup submission.
+     */
+    if (!virgl_command(&builder, 5U, 0U, 3U) ||
+        !virgl_push(&builder, 1U) ||
+        !virgl_push(&builder, 0U) ||
+        !virgl_push(&builder, surface_handle) ||
+        !virgl_command(&builder, 4U, 0U, 7U) ||
+        !virgl_push(&builder, 0U) ||
+        !virgl_push(&builder, half_width_bits) ||
+        !virgl_push(&builder, half_height_bits) ||
+        !virgl_push(&builder, 0x3F000000U) ||
+        !virgl_push(&builder, half_width_bits) ||
+        !virgl_push(&builder, half_height_bits) ||
+        !virgl_push(&builder, 0x3F000000U) ||
+        !virgl_command(&builder, 6U, 0U, 3U) ||
+        !virgl_push(&builder, 20U) ||
+        !virgl_push(&builder, 0U) ||
+        !virgl_push(&builder, vertex_buffer_id) ||
+        !virgl_command(&builder, 8U, 0U, 12U) ||
+        !virgl_push(&builder, 0U) ||
+        !virgl_push(&builder, 6U) ||
+        !virgl_push(&builder, 4U) ||
+        !virgl_push(&builder, 0U) ||
+        !virgl_push(&builder, 1U) ||
+        !virgl_push(&builder, 0U) ||
+        !virgl_push(&builder, 0U) ||
+        !virgl_push(&builder, 0U) ||
+        !virgl_push(&builder, 0U) ||
+        !virgl_push(&builder, 0U) ||
+        !virgl_push(&builder, UINT32_MAX) ||
+        !virgl_push(&builder, 0U) ||
+        builder.failed)
+        return false;
+
+    if (builder.count != NEXUS_VIRGL_TEXTURED_QUAD_DRAW_DWORDS)
+        return false;
+    *stream_dwords = builder.count;
+    return true;
+}
+
 bool nexus_virgl_encode_clear_rgba32(
     uint32_t *stream, size_t stream_capacity_dwords,
     uint32_t surface_handle, uint32_t resource_id,

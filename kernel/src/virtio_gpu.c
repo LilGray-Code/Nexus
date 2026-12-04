@@ -297,6 +297,9 @@ static uint64_t desktop_renderer_last_fence;
 static uint32_t desktop_renderer_stream[
     NEXUS_VIRGL_TEXTURED_QUAD_MAX_DWORDS];
 static size_t desktop_renderer_stream_dwords;
+static uint32_t desktop_renderer_draw_stream[
+    NEXUS_VIRGL_TEXTURED_QUAD_DRAW_DWORDS];
+static size_t desktop_renderer_draw_stream_dwords;
 static size_t gpu_find_tracked_resource(uint32_t resource_id);
 static bool gpu_resource_destroy_locked(uint32_t resource_id);
 static bool gpu_resource_unref(uint32_t resource_id);
@@ -843,6 +846,7 @@ bool virtio_gpu_start(uint64_t width, uint64_t height,
     desktop_renderer_vertex_physical = 0U;
     desktop_renderer_vertex_pages = 0U;
     desktop_renderer_stream_dwords = 0U;
+    desktop_renderer_draw_stream_dwords = 0U;
     desktop_renderer_frames_presented = 0U;
     desktop_renderer_frames_failed = 0U;
     desktop_renderer_readback_verified = false;
@@ -1734,6 +1738,50 @@ static bool gpu_transfer_3d_region(uint32_t resource_id,
     return submit_command(&request, sizeof(request));
 }
 
+
+static bool gpu_transfer_3d_buffer(uint32_t resource_id,
+                                   uint32_t byte_length) {
+    struct virtio_gpu_transfer_3d {
+        struct virtio_gpu_header header;
+        struct {
+            uint32_t x, y, z, width, height, depth;
+        } box;
+        uint64_t offset;
+        uint32_t resource_id;
+        uint32_t level;
+        uint32_t stride;
+        uint32_t layer_stride;
+    } __attribute__((packed));
+    _Static_assert(sizeof(struct virtio_gpu_transfer_3d) == 72U,
+                   "VirtIO GPU vertex-buffer transfer command ABI");
+    if (!active || !virgl_context_created ||
+        !virgl_command_submission_ready ||
+        resource_id == 0U || byte_length == 0U) return false;
+
+    /* PIPE_BUFFER data is linear; transfer the complete byte range from the
+     * attached guest backing into the host-side Virgl buffer object.
+     */
+    const struct virtio_gpu_transfer_3d request = {
+        .header = {
+            .type = VIRTIO_GPU_CMD_TRANSFER_TO_HOST_3D,
+            .flags = 0U,
+            .fence_id = 0U,
+            .context_id = VIRTIO_GPU_CONTEXT_ID,
+            .padding = 0U
+        },
+        .box = {
+            .x = 0U, .y = 0U, .z = 0U,
+            .width = byte_length, .height = 1U, .depth = 1U
+        },
+        .offset = 0U,
+        .resource_id = resource_id,
+        .level = 0U,
+        .stride = 0U,
+        .layer_stride = 0U
+    };
+    return submit_command(&request, sizeof(request));
+}
+
 static bool gpu_set_scanout_resource(uint32_t scanout_id,
                                      uint32_t resource_id,
                                      uint32_t x, uint32_t y,
@@ -1820,6 +1868,7 @@ static void gpu_desktop_reset_state(void) {
     desktop_renderer_texture_resource = 0U;
     desktop_renderer_vertex_resource = 0U;
     desktop_renderer_stream_dwords = 0U;
+    desktop_renderer_draw_stream_dwords = 0U;
     desktop_renderer_last_fence = 0U;
 }
 
@@ -1957,7 +2006,9 @@ bool virtio_gpu_3d_desktop_renderer_start(void) {
         gpu_write_le32(vertex_memory + i * 4U, vertices[i]);
     if (!gpu_attach_3d_backing(desktop_renderer_vertex_resource,
                                desktop_renderer_vertex_physical,
-                               vertex_bytes))
+                               vertex_bytes) ||
+        !gpu_transfer_3d_buffer(desktop_renderer_vertex_resource,
+                                vertex_bytes))
         goto fail;
 
     if (!nexus_virgl_encode_textured_quad(
@@ -1968,7 +2019,14 @@ bool virtio_gpu_3d_desktop_renderer_start(void) {
             desktop_renderer_vertex_resource,
             desktop_renderer_texture_resource,
             (uint32_t)width_pixels, (uint32_t)height_pixels,
-            &desktop_renderer_stream_dwords))
+            &desktop_renderer_stream_dwords) ||
+        !nexus_virgl_encode_textured_quad_frame(
+            desktop_renderer_draw_stream,
+            NEXUS_VIRGL_TEXTURED_QUAD_DRAW_DWORDS,
+            desktop_renderer_target_resource,
+            desktop_renderer_vertex_resource,
+            (uint32_t)width_pixels, (uint32_t)height_pixels,
+            &desktop_renderer_draw_stream_dwords))
         goto fail;
 
     desktop_renderer_initialized = true;
@@ -2009,10 +2067,14 @@ bool virtio_gpu_3d_desktop_present_regions(
     if (!transferred) return false;
 
     uint64_t fence = 0U;
+    const uint32_t *draw_stream = desktop_renderer_frames_presented == 0U
+        ? desktop_renderer_stream : desktop_renderer_draw_stream;
+    const size_t draw_stream_dwords =
+        desktop_renderer_frames_presented == 0U
+            ? desktop_renderer_stream_dwords
+            : desktop_renderer_draw_stream_dwords;
     if (!virtio_gpu_3d_submit(
-            desktop_renderer_stream,
-            desktop_renderer_stream_dwords * sizeof(uint32_t),
-            &fence))
+            draw_stream, draw_stream_dwords * sizeof(uint32_t), &fence))
         goto fail;
 
     if (!desktop_renderer_readback_verified) {

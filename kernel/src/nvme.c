@@ -183,7 +183,7 @@ static bool nvme_block_transfer(struct nvme_io_state *state,
     command->opcode = opcode;
     command->flags = 0U;
     command->command_id = command_id;
-    command->namespace_id = UINT32_MAX; /* Controller-wide SMART log. */
+    command->namespace_id = 1U; /* Namespace I/O targets NSID 1. */
     command->reserved = 0U;
     command->metadata_pointer = 0U;
     command->prp1 = state->dma_buffer_physical;

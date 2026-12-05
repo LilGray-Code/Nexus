@@ -167,7 +167,7 @@ static void test_textured_quad_uses_normalized_uvs(void) {
 }
 
 int main(void) {
-    test_textured_quad_uses_texel_space_uvs();
+    test_textured_quad_uses_normalized_uvs();
     test_clear_stream_layout();
     test_textured_quad_stream();
     test_bounds_and_invalid_arguments();

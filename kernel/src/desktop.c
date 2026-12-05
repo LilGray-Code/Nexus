@@ -2504,7 +2504,7 @@ static void desktop_monitor_draw(uint64_t x, uint64_t y,
             graphics_draw_text(second_column + 150U, row3 + 97U,
                 snapshot.processes[1].name, 1U,
                 primary_red, primary_green, primary_blue);
-        char runtime_line[80] = "CPU TICKS ";
+        char runtime_line[96] = "CPU TICKS ";
         used = 10U;
         format_u64(snapshot.processes[0].cpu_time_ticks, number);
         for (size_t i = 0U; number[i] != '\0' &&
@@ -2518,6 +2518,16 @@ static void desktop_monitor_draw(uint64_t x, uint64_t y,
         for (size_t i = 0U; number[i] != '\0' &&
              used + 1U < sizeof(runtime_line); ++i)
             runtime_line[used++] = number[i];
+        char mapped_bytes[24];
+        desktop_monitor_format_bytes(
+            snapshot.processes[0].peak_user_mapped_bytes, mapped_bytes);
+        const char mapped_label[] = " / MAP ";
+        for (size_t i = 0U; mapped_label[i] != '\0' &&
+             used + 1U < sizeof(runtime_line); ++i)
+            runtime_line[used++] = mapped_label[i];
+        for (size_t i = 0U; mapped_bytes[i] != '\0' &&
+             used + 1U < sizeof(runtime_line); ++i)
+            runtime_line[used++] = mapped_bytes[i];
         runtime_line[used] = '\0';
         graphics_draw_text(second_column + 12U, row3 + 118U,
             runtime_line, 1U, muted_red, muted_green, muted_blue);

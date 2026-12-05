@@ -117,6 +117,7 @@ bool nexus_system_monitor_collect(
 
     snapshot->uptime_seconds = timer_ticks() / 100U;
     snapshot->timer_frequency_hz = timer_frequency_hz();
+    snapshot->scheduler_valid = scheduler_get_stats(&snapshot->scheduler);
 
     const struct nexus_cpu_info *cpu = nexus_cpu_get_info();
     if (cpu != NULL) {

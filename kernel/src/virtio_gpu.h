@@ -82,6 +82,20 @@ struct nexus_virtio_gpu_3d_info {
     uint32_t resources_created_total;
     uint32_t clear_commands_fenced;
     uint32_t last_clear_resource_id;
+    bool desktop_renderer_initialized;
+    bool desktop_renderer_scanout_bound;
+    uint32_t desktop_renderer_target_resource;
+    uint32_t desktop_renderer_texture_resource;
+    uint64_t desktop_frames_presented;
+    uint64_t desktop_frames_failed;
+    bool desktop_readback_verified;
+    bool desktop_3d_mesh_verified;
+    bool desktop_textured_mesh_verified;
+    uint64_t desktop_last_fence;
+    uint64_t desktop_damage_regions_received;
+    uint64_t desktop_damage_upload_commands;
+    uint64_t desktop_damage_pixels_uploaded;
+    uint64_t desktop_full_frame_uploads;
 };
 
 bool virtio_gpu_display_get_info(
@@ -101,12 +115,26 @@ bool virtio_gpu_display_set_mode(uint32_t scanout_id,
 bool virtio_gpu_display_verify_mode(uint32_t scanout_id,
                                     uint32_t width, uint32_t height);
 bool virtio_gpu_3d_get_info(struct nexus_virtio_gpu_3d_info *info);
+/* Initialize the persistent Virgl textured-quad desktop compositor. The
+ * source is Nexus's CPU UI framebuffer; Virgl samples it and rasterizes the
+ * final full-screen frame into a GPU render-target resource.
+ */
+bool virtio_gpu_3d_desktop_renderer_start(void);
+bool virtio_gpu_3d_desktop_present_regions(
+    const struct nexus_graphics_damage *regions, size_t count);
+bool virtio_gpu_3d_desktop_renderer_stop(void);
+bool virtio_gpu_3d_desktop_renderer_active(void);
 /* Allocate a host-side Virgl resource and attach it to the active context. */
 bool virtio_gpu_3d_resource_create(
     const struct nexus_virtio_gpu_3d_resource_desc *description,
     uint32_t *resource_id);
 /* Detach and unreference a resource created by the API above. */
 bool virtio_gpu_3d_resource_destroy(uint32_t resource_id);
+bool virtio_gpu_3d_resource_attach_memory(uint32_t resource_id,
+                                          uint64_t physical,
+                                          uint64_t byte_length);
+bool virtio_gpu_3d_buffer_upload(uint32_t resource_id,
+                                const void *data, size_t byte_length);
 /*
  * Execute a Virgl color clear on a tracked 2D render-target resource.
  * rgba contains IEEE-754 binary32 channel bit patterns. A true return means
@@ -116,6 +144,12 @@ bool virtio_gpu_3d_resource_destroy(uint32_t resource_id);
 bool virtio_gpu_3d_clear_rgba32(uint32_t resource_id,
                                const uint32_t rgba[4],
                                uint64_t *completed_fence);
+bool virtio_gpu_3d_draw_colored_mesh(uint32_t color_resource_id,
+                                     uint32_t depth_resource_id,
+                                     uint32_t vertex_buffer_resource_id,
+                                     uint32_t vertex_count,
+                                     const uint32_t clear_rgba[4],
+                                     uint64_t *completed_fence);
 /* Submit a 4-byte-aligned Virgl command stream. Returns only after its fence
  * has been acknowledged; this call is synchronous and serialized.
  */

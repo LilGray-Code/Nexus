@@ -21,7 +21,10 @@ SECTIONS {
     .note.gnu.build-id : { *(.note.gnu.build-id) } :rodata
     . = ALIGN(0x1000);
     .data : { *(.data .data.*) } :data
+    . = ALIGN(0x1000);
+    __nexus_kernel_bss_start = .;
     .bss : { *(.bss .bss.*) *(COMMON) } :data
+    __nexus_kernel_bss_end = .;
     __nexus_kernel_virtual_end = .;
     /DISCARD/ : { *(.eh_frame*) *(.note .note.*) *(.comment) *(.got .got.*) }
 }

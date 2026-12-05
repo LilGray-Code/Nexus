@@ -23,6 +23,12 @@
 
 static bool nx_enabled;
 
+static uint64_t kernel_bss_virtual_base;
+static uint64_t kernel_bss_physical_base;
+static uint64_t kernel_bss_start;
+static uint64_t kernel_bss_end;
+static bool kernel_bss_mapping_configured;
+
 
 #define BOOT_PAGE_TABLE_MAX_FRAMES 8192U
 static uint64_t boot_page_table_frames[BOOT_PAGE_TABLE_MAX_FRAMES];
@@ -118,6 +124,200 @@ static bool allocate_table(uint64_t *physical,
     for (unsigned int i = 0; i < 512; ++i) table[i] = 0;
     *virtual_table = table;
     return true;
+}
+
+
+static bool paging_map_kernel_bss_page(
+    volatile uint64_t *root, unsigned int levels,
+    uint64_t virtual_address, uint64_t physical_address) {
+    if (root == NULL || levels < 4U || levels > 5U ||
+        (virtual_address & 0xFFFULL) != 0U ||
+        (physical_address & 0xFFFULL) != 0U ||
+        (physical_address & ~PAGE_ADDRESS_MASK) != 0U)
+        return false;
+
+    volatile uint64_t *table = root;
+    for (unsigned int level = levels; level > 1U; --level) {
+        const unsigned int shift = 12U + 9U * (level - 1U);
+        const size_t index =
+            (size_t)((virtual_address >> shift) & 0x1FFU);
+        uint64_t entry = table[index];
+
+        if ((entry & PAGE_PRESENT) == 0U) {
+            uint64_t child_physical = 0U;
+            volatile uint64_t *child_table = NULL;
+            if (!allocate_table(&child_physical, &child_table))
+                return false;
+            table[index] = (child_physical & PAGE_ADDRESS_MASK) |
+                           PAGE_PRESENT | PAGE_WRITABLE;
+            table = child_table;
+            continue;
+        }
+
+        if ((entry & PAGE_LARGE) != 0U) {
+            const unsigned int page_shift =
+                level == 3U ? 30U : (level == 2U ? 21U : 0U);
+            if (page_shift == 0U) return false;
+            const uint64_t page_mask = (1ULL << page_shift) - 1U;
+            const uint64_t mapped =
+                (entry & PAGE_ADDRESS_MASK & ~page_mask) |
+                (virtual_address & page_mask);
+            if (mapped != physical_address) {
+                serial_write("PAGING: BSS huge-page mismatch level/entry/mapped/expected=");
+                serial_write_hex(level);
+                serial_write("/");
+                serial_write_hex(entry);
+                serial_write("/");
+                serial_write_hex(mapped);
+                serial_write("/");
+                serial_write_hex(physical_address);
+                serial_write("\\r\\n");
+                return false;
+            }
+            return true;
+        }
+
+        if ((entry & PAGE_WRITABLE) == 0U) {
+            entry |= PAGE_WRITABLE;
+            table[index] = entry;
+        }
+        table = (volatile uint64_t *)memory_phys_to_virt(
+            entry & PAGE_ADDRESS_MASK);
+        if (table == NULL) {
+            serial_write("PAGING: BSS intermediate page-table HHDM missing level/entry=");
+            serial_write_hex(level);
+            serial_write("/");
+            serial_write_hex(entry);
+            serial_write("\\r\\n");
+            return false;
+        }
+    }
+
+    const size_t leaf_index =
+        (size_t)((virtual_address >> 12) & 0x1FFU);
+    uint64_t leaf = table[leaf_index];
+    if ((leaf & PAGE_PRESENT) != 0U &&
+        (leaf & PAGE_ADDRESS_MASK) != physical_address) {
+        /*
+         * The linker bounds and Limine executable-address response identify
+         * the authoritative physical backing for kernel BSS. A stale or
+         * corrupted 4 KiB leaf must not leave live kernel globals aliased to
+         * another frame (notably physical page zero). Repair only this
+         * linker-owned BSS leaf; large-page mismatches are rejected above.
+         */
+        serial_write("PAGING: repairing kernel BSS leaf va/old/expected=");
+        serial_write_hex(virtual_address);
+        serial_write("/");
+        serial_write_hex(leaf);
+        serial_write("/");
+        serial_write_hex(physical_address);
+        serial_write("\\r\\n");
+        leaf = physical_address | PAGE_PRESENT;
+    } else if ((leaf & PAGE_PRESENT) == 0U) {
+        leaf = physical_address | PAGE_PRESENT;
+    }
+
+    leaf |= PAGE_WRITABLE;
+    leaf &= ~PAGE_USER;
+    if (nx_enabled) leaf |= PAGE_NO_EXECUTE;
+    table[leaf_index] = leaf;
+    __asm__ volatile ("invlpg (%0)"
+                      : : "r"((uintptr_t)virtual_address) : "memory");
+    return true;
+}
+
+
+bool paging_kernel_mapping_present(uint64_t virtual_address) {
+    uint64_t cr3 = 0U, cr4 = 0U;
+    __asm__ volatile ("mov %%cr3, %0" : "=r"(cr3));
+    __asm__ volatile ("mov %%cr4, %0" : "=r"(cr4));
+    const unsigned int levels = (cr4 & CR4_LA57) != 0U ? 5U : 4U;
+    volatile uint64_t *table = (volatile uint64_t *)
+        memory_phys_to_virt(cr3 & PAGE_ADDRESS_MASK);
+    if (table == NULL) return false;
+
+    for (unsigned int level = levels; level > 1U; --level) {
+        const unsigned int shift = 12U + 9U * (level - 1U);
+        const size_t index =
+            (size_t)((virtual_address >> shift) & 0x1FFU);
+        const uint64_t entry = table[index];
+        if ((entry & PAGE_PRESENT) == 0U) return false;
+        if ((entry & PAGE_LARGE) != 0U)
+            return level == 2U || level == 3U;
+        table = (volatile uint64_t *)
+            memory_phys_to_virt(entry & PAGE_ADDRESS_MASK);
+        if (table == NULL) return false;
+    }
+
+    const size_t leaf_index =
+        (size_t)((virtual_address >> 12) & 0x1FFU);
+    return (table[leaf_index] & PAGE_PRESENT) != 0U;
+}
+
+bool paging_map_kernel_bss(uint64_t virtual_base, uint64_t physical_base,
+                           uint64_t bss_start, uint64_t bss_end) {
+    if (bss_start < virtual_base || bss_end <= bss_start ||
+        (physical_base & 0xFFFULL) != 0U ||
+        bss_end > UINT64_MAX - 0xFFFULL)
+        return false;
+
+    kernel_bss_virtual_base = virtual_base;
+    kernel_bss_physical_base = physical_base;
+    kernel_bss_start = bss_start;
+    kernel_bss_end = bss_end;
+    kernel_bss_mapping_configured = true;
+
+    const uint64_t first_page = bss_start & ~0xFFFULL;
+    const uint64_t end_page = (bss_end + 0xFFFULL) & ~0xFFFULL;
+    if (end_page <= first_page) return false;
+
+    uint64_t cr3 = 0U, cr4 = 0U;
+    __asm__ volatile ("mov %%cr3, %0" : "=r"(cr3));
+    __asm__ volatile ("mov %%cr4, %0" : "=r"(cr4));
+    const unsigned int levels = (cr4 & CR4_LA57) != 0U ? 5U : 4U;
+    volatile uint64_t *root = (volatile uint64_t *)
+        memory_phys_to_virt(cr3 & PAGE_ADDRESS_MASK);
+    if (root == NULL) {
+        serial_write("PAGING: BSS root HHDM missing cr3=");
+        serial_write_hex(cr3);
+        serial_write("\\r\\n");
+        return false;
+    }
+
+    uint64_t pages_checked = 0U;
+    uint64_t pages_mapped = 0U;
+    for (uint64_t page = first_page; page < end_page;
+         page += NEXUS_PAGE_SIZE) {
+        if (page < virtual_base) return false;
+        const uint64_t offset = page - virtual_base;
+        if (physical_base > UINT64_MAX - offset) return false;
+        const uint64_t physical_page = physical_base + offset;
+        if ((physical_page & 0xFFFULL) != 0U ||
+            !paging_map_kernel_bss_page(
+                root, levels, page, physical_page)) {
+            serial_write("PAGING: kernel BSS page mapping failed at virtual ");
+            serial_write_hex(page);
+            serial_write(" physical ");
+            serial_write_hex(physical_page);
+            serial_write("\r\n");
+            return false;
+        }
+        ++pages_checked;
+        if (page > UINT64_MAX - NEXUS_PAGE_SIZE) return false;
+    }
+
+    (void)pages_mapped;
+    serial_write("PAGING: kernel BSS mapping checked 4 KiB pages=");
+    serial_write_hex(pages_checked);
+    serial_write("\r\n");
+    return true;
+}
+
+bool paging_refresh_kernel_bss(void) {
+    if (!kernel_bss_mapping_configured) return false;
+    return paging_map_kernel_bss(kernel_bss_virtual_base,
+                                 kernel_bss_physical_base,
+                                 kernel_bss_start, kernel_bss_end);
 }
 
 /*

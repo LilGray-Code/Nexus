@@ -38,12 +38,14 @@
 #include "input.h"
 #include "serial.h"
 #include "memory.h"
+#include "paging.h"
 #include "timer.h"
 #include "text_buffer.h"
 #include "partition_plan.h"
 #include "installer_runtime.h"
 #include "diagnostics.h"
 #include "driver_manager.h"
+#include "system_monitor.h"
 #include "bluetooth_hci.h"
 #include "xhci.h"
 
@@ -69,7 +71,8 @@ enum desktop_view {
     DESKTOP_SETTINGS,
     DESKTOP_TERMINAL,
     DESKTOP_INSTALLER,
-    DESKTOP_STORE
+    DESKTOP_STORE,
+    DESKTOP_MONITOR
 };
 
 static enum desktop_view active_view = DESKTOP_HOME;
@@ -378,9 +381,11 @@ static int64_t pointer_x;
 static int64_t pointer_y;
 static int64_t pointer_remainder_x;
 static int64_t pointer_remainder_y;
+#ifdef NEXUS_POINTER_TRACE
 static int64_t desktop_cursor_trace_x;
 static int64_t desktop_cursor_trace_y;
 static bool desktop_cursor_trace_valid;
+#endif
 #define DESKTOP_CURSOR_SAVE_MAX 64U
 static uint32_t desktop_cursor_saved_pixels[
     DESKTOP_CURSOR_SAVE_MAX * DESKTOP_CURSOR_SAVE_MAX];
@@ -389,10 +394,17 @@ static bool desktop_cursor_save_valid;
 static struct nexus_graphics_surface desktop_firmware_surface;
 static struct nexus_graphics_surface desktop_render_surface;
 static bool desktop_virtio_gpu_active;
+static bool desktop_virtio_gpu_3d_active;
 static uint64_t desktop_virtio_backing_width;
 static uint64_t desktop_virtio_backing_height;
 static bool desktop_ready;
 static bool desktop_frame_clock_active;
+static uint64_t desktop_monitor_last_refresh_tick;
+static bool desktop_monitor_has_cpu_sample;
+static bool desktop_monitor_cpu_load_valid;
+static uint64_t desktop_monitor_previous_total_ticks;
+static uint64_t desktop_monitor_previous_busy_ticks;
+static uint8_t desktop_monitor_cpu_load_percent;
 static bool desktop_redraw_pending;
 static bool installer_session_mode;
 static uint32_t desktop_display_monitor_selection;
@@ -833,7 +845,7 @@ struct desktop_window_rect {
     uint64_t height;
 };
 
-#define DESKTOP_APP_COUNT 6U
+#define DESKTOP_APP_COUNT 7U
 struct desktop_app_window_state {
     bool valid;
     bool maximized;
@@ -931,6 +943,7 @@ static size_t desktop_app_index_for_view(enum desktop_view view) {
         case DESKTOP_TERMINAL: return 3U;
         case DESKTOP_INSTALLER: return 4U;
         case DESKTOP_STORE: return 5U;
+        case DESKTOP_MONITOR: return 6U;
         default: return DESKTOP_APP_COUNT;
     }
 }
@@ -1795,6 +1808,7 @@ static enum desktop_view desktop_view_for_app(size_t app_index) {
         case 3U: return DESKTOP_TERMINAL;
         case 4U: return DESKTOP_INSTALLER;
         case 5U: return DESKTOP_STORE;
+        case 6U: return DESKTOP_MONITOR;
         default: return DESKTOP_HOME;
     }
 }
@@ -1817,30 +1831,31 @@ static bool desktop_search_contains(const char *text, const char *query) {
 }
 
 static bool desktop_start_menu_app_matches(size_t app) {
-    static const char *const search_terms[6] = {
+    static const char *const search_terms[7] = {
         "FILES EXPLORER DOCUMENTS DATA FOLDERS",
         "WEB BROWSER INTERNET NETWORK",
         "SETTINGS PERSONALIZATION SYSTEM DISPLAY",
         "TERMINAL CONSOLE COMMAND",
         "INSTALL INSTALLER DISK DRIVE SETUP",
-        "STORE APP STORE SOFTWARE STEAM DISCORD SPOTIFY MARKETPLACE"
+        "STORE APP STORE SOFTWARE STEAM DISCORD SPOTIFY MARKETPLACE",
+        "SYSTEM MONITOR HARDWARE PERFORMANCE DRIVERS SERVICES"
     };
-    return app < 6U &&
+    return app < 7U &&
         desktop_search_contains(search_terms[app], start_menu_query);
 }
 
 static size_t desktop_start_menu_visible_app(size_t row) {
-    for (size_t app = 0U; app < 6U; ++app) {
+    for (size_t app = 0U; app < 7U; ++app) {
         if (!desktop_start_menu_app_matches(app)) continue;
         if (row == 0U) return app;
         --row;
     }
-    return 6U;
+    return 7U;
 }
 
 static size_t desktop_start_menu_visible_count(void) {
     size_t count = 0U;
-    for (size_t app = 0U; app < 6U; ++app)
+    for (size_t app = 0U; app < 7U; ++app)
         if (desktop_start_menu_app_matches(app)) ++count;
     return count;
 }
@@ -1888,6 +1903,10 @@ static void desktop_transition_view(enum desktop_view view,
     } else if (view == DESKTOP_SETTINGS) {
         scan_files_once();
         desktop_preferences_load();
+    } else if (view == DESKTOP_MONITOR) {
+        desktop_monitor_last_refresh_tick = 0U;
+        desktop_monitor_has_cpu_sample = false;
+        desktop_monitor_cpu_load_valid = false;
     } else if (view == DESKTOP_INSTALLER) {
         /* Present every detected drive immediately; do not hide the target list. */
         installer_drive_dropdown_open = true;
@@ -1908,7 +1927,7 @@ static void desktop_close_view(void) {
 }
 
 static void desktop_open_app(size_t app_index) {
-    if (app_index >= 6U) return;
+    if (app_index >= DESKTOP_APP_COUNT) return;
     desktop_open_view(desktop_view_for_app(app_index));
 }
 
@@ -1947,16 +1966,17 @@ static void desktop_draw_taskbar(uint64_t bottom_bar) {
                        desktop_theme_is_light() ? 49U : 247U,
                        desktop_theme_is_light() ? 69U : 255U);
 
-    static const char *const labels[6] = {
-        "FILES", "WEB", "SETTINGS", "TERMINAL", "INSTALL", "STORE"
+    static const char *const labels[7] = {
+        "FILES", "WEB", "SETTINGS", "TERMINAL", "INSTALL", "STORE", "MONITOR"
     };
-    static const uint8_t accents[6][3] = {
+    static const uint8_t accents[7][3] = {
         {45U, 177U, 202U}, {117U, 136U, 244U}, {82U, 198U, 155U},
-        {217U, 164U, 83U}, {239U, 177U, 119U}, {117U, 136U, 244U}
+        {217U, 164U, 83U}, {239U, 177U, 119U}, {117U, 136U, 244U},
+        {73U, 191U, 184U}
     };
     const uint64_t tab_width = 84U;
     const uint64_t tab_step = 86U;
-    for (size_t i = 0U; i < 6U; ++i) {
+    for (size_t i = 0U; i < 7U; ++i) {
         const uint64_t x = 110U + (uint64_t)i * tab_step;
         if (x + tab_width >= screen_width - 92U) break;
         const bool selected = active_view == desktop_view_for_app(i);
@@ -2008,7 +2028,7 @@ static void desktop_draw_taskbar(uint64_t bottom_bar) {
 static void desktop_draw_start_menu(uint64_t bottom_bar) {
     if (!start_menu_open) return;
     const uint64_t menu_width = screen_width > 340U ? 304U : screen_width - 24U;
-    const uint64_t menu_height = 294U;
+    const uint64_t menu_height = 332U;
     const uint64_t menu_x = 12U;
     uint64_t menu_y = screen_height - bottom_bar - menu_height + 4U;
     const uint64_t top_limit = clamp_min(screen_height / 16U, 34U) + 8U;
@@ -2059,20 +2079,22 @@ static void desktop_draw_start_menu(uint64_t bottom_bar) {
         desktop_theme_is_light() ? 65U : 245U,
         desktop_theme_is_light() ? 84U : 252U);
 
-    static const char *const names[6] = {
+    static const char *const names[7] = {
         "FILES - MANAGE YOUR DATA",
         "WEB - NETWORK TEXT BROWSER",
         "SETTINGS - SYSTEM OVERVIEW",
         "TERMINAL - COMMAND LINE",
         "INSTALL - DISK INSTALL WIZARD",
-        "STORE - GET APPS AND SERVICES"
+        "STORE - GET APPS AND SERVICES",
+        "MONITOR - LIVE SYSTEM HEALTH"
     };
-    static const uint8_t accents[6][3] = {
+    static const uint8_t accents[7][3] = {
         {45U, 177U, 202U}, {117U, 136U, 244U}, {82U, 198U, 155U},
-        {217U, 164U, 83U}, {239U, 177U, 119U}, {117U, 136U, 244U}
+        {217U, 164U, 83U}, {239U, 177U, 119U}, {117U, 136U, 244U},
+        {73U, 191U, 184U}
     };
     size_t visible_row = 0U;
-    for (size_t app = 0U; app < 6U; ++app) {
+    for (size_t app = 0U; app < 7U; ++app) {
         if (!desktop_start_menu_app_matches(app)) continue;
         const uint64_t row_y = menu_y + 80U +
                                (uint64_t)visible_row * 33U;
@@ -2107,6 +2129,508 @@ static void desktop_draw_start_menu(uint64_t bottom_bar) {
                        desktop_theme_is_light() ? 91U : 140U,
                        desktop_theme_is_light() ? 111U : 170U,
                        desktop_theme_is_light() ? 137U : 195U);
+}
+
+static void desktop_monitor_update_cpu_load(
+    const struct nexus_system_monitor_snapshot *snapshot) {
+    if (snapshot == NULL || !snapshot->scheduler_valid ||
+        !snapshot->scheduler.started) {
+        desktop_monitor_has_cpu_sample = false;
+        desktop_monitor_cpu_load_valid = false;
+        return;
+    }
+
+    const uint64_t total_ticks = snapshot->scheduler.timer_ticks;
+    const uint64_t busy_ticks = snapshot->scheduler.busy_ticks;
+    desktop_monitor_cpu_load_valid = false;
+    if (desktop_monitor_has_cpu_sample &&
+        total_ticks >= desktop_monitor_previous_total_ticks &&
+        busy_ticks >= desktop_monitor_previous_busy_ticks) {
+        const uint64_t elapsed = total_ticks -
+            desktop_monitor_previous_total_ticks;
+        const uint64_t busy = busy_ticks -
+            desktop_monitor_previous_busy_ticks;
+        if (elapsed != 0U && busy <= elapsed &&
+            busy <= UINT64_MAX / 100U) {
+            desktop_monitor_cpu_load_percent =
+                (uint8_t)((busy * 100U) / elapsed);
+            if (desktop_monitor_cpu_load_percent > 100U)
+                desktop_monitor_cpu_load_percent = 100U;
+            desktop_monitor_cpu_load_valid = true;
+        }
+    }
+    desktop_monitor_previous_total_ticks = total_ticks;
+    desktop_monitor_previous_busy_ticks = busy_ticks;
+    desktop_monitor_has_cpu_sample = true;
+}
+
+static void desktop_monitor_format_bytes(uint64_t bytes, char output[24]) {
+    const char *unit = "B";
+    uint64_t value = bytes;
+    if (bytes >= (1024ULL * 1024ULL * 1024ULL * 1024ULL)) {
+        value = bytes / (1024ULL * 1024ULL * 1024ULL * 1024ULL);
+        unit = "TiB";
+    } else if (bytes >= (1024ULL * 1024ULL * 1024ULL)) {
+        value = bytes / (1024ULL * 1024ULL * 1024ULL);
+        unit = "GiB";
+    } else if (bytes >= (1024ULL * 1024ULL)) {
+        value = bytes / (1024ULL * 1024ULL);
+        unit = "MiB";
+    } else if (bytes >= 1024ULL) {
+        value = bytes / 1024ULL;
+        unit = "KiB";
+    }
+    char number[21];
+    format_u64(value, number);
+    size_t used = 0U;
+    while (number[used] != '\0' && used + 1U < 24U) {
+        output[used] = number[used];
+        ++used;
+    }
+    if (used + 1U < 24U) output[used++] = ' ';
+    for (size_t i = 0U; unit[i] != '\0' && used + 1U < 24U; ++i)
+        output[used++] = unit[i];
+    output[used] = '\0';
+}
+
+static void desktop_monitor_format_ipv4(
+    const uint8_t address[4], char output[16]) {
+    size_t used = 0U;
+    for (size_t octet = 0U; octet < 4U; ++octet) {
+        char number[21];
+        format_u64(address[octet], number);
+        for (size_t i = 0U; number[i] != '\0' && used + 1U < 16U; ++i)
+            output[used++] = number[i];
+        if (octet != 3U && used + 1U < 16U) output[used++] = '.';
+    }
+    output[used] = '\0';
+}
+
+static void desktop_monitor_draw_card(uint64_t x, uint64_t y,
+                                      uint64_t width, uint64_t height,
+                                      const char *title) {
+    const bool light = desktop_theme_is_light();
+    const uint8_t background = light ? 235U : 24U;
+    const uint8_t border = light ? 188U : 69U;
+    graphics_blend_round_rect(x, y, width, height, 9U,
+                              background, background, background, 246U);
+    graphics_round_rect(x, y, width, height, 9U,
+                        border, light ? 202U : 103U,
+                        light ? 219U : 137U);
+    desktop_draw_accent(x + 10U, y + 7U, 22U, 2U);
+    graphics_draw_text(x + 12U, y + 15U, title, 1U,
+                      light ? 68U : 142U,
+                      light ? 83U : 174U,
+                      light ? 104U : 199U);
+}
+
+static void desktop_monitor_draw(uint64_t x, uint64_t y,
+                                 uint64_t panel_width) {
+    struct nexus_system_monitor_snapshot snapshot;
+    if (!nexus_system_monitor_collect(&snapshot)) {
+        graphics_draw_text(x, y, "SYSTEM SNAPSHOT UNAVAILABLE", 1U,
+                           239U, 177U, 119U);
+        return;
+    }
+
+    desktop_monitor_update_cpu_load(&snapshot);
+    const bool light = desktop_theme_is_light();
+    const uint8_t primary_red = light ? 36U : 237U;
+    const uint8_t primary_green = light ? 55U : 246U;
+    const uint8_t primary_blue = light ? 79U : 255U;
+    const uint8_t muted_red = light ? 91U : 165U;
+    const uint8_t muted_green = light ? 111U : 194U;
+    const uint8_t muted_blue = light ? 137U : 216U;
+    const uint64_t available_width = panel_width > 64U
+        ? panel_width - 64U : panel_width;
+    const uint64_t gap = 12U;
+    const uint64_t column_width = available_width > gap
+        ? (available_width - gap) / 2U : available_width;
+
+    graphics_draw_text_aa(x, y, "LIVE SYSTEM HEALTH", 114688U,
+                          primary_red, primary_green, primary_blue);
+    graphics_draw_text(x, y + 22U,
+        "READ-ONLY KERNEL SNAPSHOT  /  AUTOMATIC REFRESH",
+        1U, muted_red, muted_green, muted_blue);
+
+    const uint64_t row1 = y + 47U;
+    const uint64_t row2 = row1 + 113U;
+    const uint64_t row3 = row2 + 113U;
+    const uint64_t card_height = 101U;
+    const uint64_t second_column = x + column_width + gap;
+
+    desktop_monitor_draw_card(x, row1, column_width, card_height,
+                              "CPU / PROCESSOR");
+    desktop_monitor_draw_card(second_column, row1, column_width,
+                              card_height, "PHYSICAL MEMORY");
+    if (snapshot.cpu_valid) {
+        const char *brand = snapshot.cpu.brand[0] != '\0'
+            ? snapshot.cpu.brand : nexus_cpu_vendor_name();
+        graphics_draw_text(x + 12U, row1 + 36U, brand, 1U,
+                           primary_red, primary_green, primary_blue);
+        char cpu_line[96] = "FAMILY ";
+        char number[21];
+        size_t used = 7U;
+        format_u64(snapshot.cpu.family, number);
+        for (size_t i = 0U; number[i] != '\0' && used + 1U < sizeof(cpu_line); ++i)
+            cpu_line[used++] = number[i];
+        cpu_line[used] = '\0';
+        if (used + 7U < sizeof(cpu_line)) {
+            const char model_text[] = " MODEL ";
+            for (size_t i = 0U; model_text[i] != '\0'; ++i)
+                cpu_line[used++] = model_text[i];
+            format_u64(snapshot.cpu.model, number);
+            for (size_t i = 0U; number[i] != '\0' && used + 1U < sizeof(cpu_line); ++i)
+                cpu_line[used++] = number[i];
+            cpu_line[used] = '\0';
+        }
+        graphics_draw_text(x + 12U, row1 + 57U, cpu_line, 1U,
+                           muted_red, muted_green, muted_blue);
+        char core_line[80] = "CORES ";
+        format_u64(snapshot.cpu.physical_cores_per_package, number);
+        used = 6U;
+        for (size_t i = 0U; number[i] != '\0' && used + 1U < sizeof(core_line); ++i)
+            core_line[used++] = number[i];
+        const char threads[] = "  THREADS ";
+        for (size_t i = 0U; threads[i] != '\0' && used + 1U < sizeof(core_line); ++i)
+            core_line[used++] = threads[i];
+        format_u64(snapshot.cpu.logical_processors_per_package, number);
+        for (size_t i = 0U; number[i] != '\0' && used + 1U < sizeof(core_line); ++i)
+            core_line[used++] = number[i];
+        const char load_label[] = "  BSP LOAD ";
+        for (size_t i = 0U; load_label[i] != '\0' &&
+             used + 1U < sizeof(core_line); ++i)
+            core_line[used++] = load_label[i];
+        if (desktop_monitor_cpu_load_valid) {
+            format_u64(desktop_monitor_cpu_load_percent, number);
+            for (size_t i = 0U; number[i] != '\0' &&
+                 used + 1U < sizeof(core_line); ++i)
+                core_line[used++] = number[i];
+            if (used + 1U < sizeof(core_line)) core_line[used++] = '%';
+        } else {
+            const char unavailable[] = "--";
+            for (size_t i = 0U; unavailable[i] != '\0' &&
+                 used + 1U < sizeof(core_line); ++i)
+                core_line[used++] = unavailable[i];
+            if (used + 1U < sizeof(core_line)) core_line[used++] = '%';
+        }
+        core_line[used] = '\0';
+        graphics_draw_text(x + 12U, row1 + 78U, core_line, 1U,
+                           muted_red, muted_green, muted_blue);
+    } else {
+        graphics_draw_text(x + 12U, row1 + 40U,
+            "CPU IDENTIFICATION UNAVAILABLE", 1U, 239U, 177U, 119U);
+    }
+
+    if (snapshot.memory_valid) {
+        char total[24], free_memory[24], dma_free[24];
+        desktop_monitor_format_bytes(snapshot.memory.total_bytes, total);
+        desktop_monitor_format_bytes(snapshot.memory.free_bytes, free_memory);
+        desktop_monitor_format_bytes(snapshot.memory.dma32_free_bytes, dma_free);
+        graphics_draw_text(second_column + 12U, row1 + 36U,
+            total, 1U, primary_red, primary_green, primary_blue);
+        graphics_draw_text(second_column + 12U, row1 + 57U,
+            "FREE", 1U, muted_red, muted_green, muted_blue);
+        graphics_draw_text(second_column + 58U, row1 + 57U,
+            free_memory, 1U, primary_red, primary_green, primary_blue);
+        graphics_draw_text(second_column + 12U, row1 + 78U,
+            "DMA32 FREE", 1U, muted_red, muted_green, muted_blue);
+        graphics_draw_text(second_column + 94U, row1 + 78U,
+            dma_free, 1U, primary_red, primary_green, primary_blue);
+    } else {
+        graphics_draw_text(second_column + 12U, row1 + 40U,
+            "MEMORY ACCOUNTING UNAVAILABLE", 1U, 239U, 177U, 119U);
+    }
+
+    desktop_monitor_draw_card(x, row2, column_width, card_height,
+                              "NETWORK / CONNECTIVITY");
+    desktop_monitor_draw_card(second_column, row2, column_width,
+                              card_height, "DISPLAY / GRAPHICS");
+    if (snapshot.network_valid && snapshot.network.interface_ready) {
+        char network_line[64] = "INTERFACE ";
+        size_t used = 10U;
+        for (size_t i = 0U; snapshot.network.interface_name[i] != '\0' &&
+             used + 1U < sizeof(network_line); ++i)
+            network_line[used++] = snapshot.network.interface_name[i];
+        network_line[used] = '\0';
+        graphics_draw_text(x + 12U, row2 + 36U, network_line, 1U,
+            primary_red, primary_green, primary_blue);
+        graphics_draw_text(x + 12U, row2 + 57U,
+            snapshot.network.link_up ? "LINK UP" : "LINK DOWN",
+            1U, snapshot.network.link_up ? 108U : 239U,
+            snapshot.network.link_up ? 216U : 177U,
+            snapshot.network.link_up ? 229U : 119U);
+        if (snapshot.network.ipv4_configured) {
+            char address[16];
+            desktop_monitor_format_ipv4(snapshot.network.ipv4, address);
+            graphics_draw_text(x + 105U, row2 + 57U,
+                address, 1U, muted_red, muted_green, muted_blue);
+        } else {
+            graphics_draw_text(x + 105U, row2 + 57U,
+                "NO IPv4 LEASE", 1U, 239U, 177U, 119U);
+        }
+        char adapters[40] = "NETWORK ADAPTERS ";
+        char number[21];
+        format_u64(snapshot.network_adapter_count, number);
+        used = 17U;
+        for (size_t i = 0U; number[i] != '\0' && used + 1U < sizeof(adapters); ++i)
+            adapters[used++] = number[i];
+        adapters[used] = '\0';
+        graphics_draw_text(x + 12U, row2 + 78U, adapters, 1U,
+            muted_red, muted_green, muted_blue);
+    } else {
+        graphics_draw_text(x + 12U, row2 + 43U,
+            "NO ACTIVE NETWORK INTERFACE", 1U, 239U, 177U, 119U);
+    }
+
+    if (snapshot.display_valid) {
+        char resolution[64], number[21];
+        format_u64(snapshot.display_width, number);
+        size_t used = 0U;
+        for (size_t i = 0U; number[i] != '\0' && used + 1U < sizeof(resolution); ++i)
+            resolution[used++] = number[i];
+        if (used + 1U < sizeof(resolution)) resolution[used++] = 'x';
+        format_u64(snapshot.display_height, number);
+        for (size_t i = 0U; number[i] != '\0' && used + 1U < sizeof(resolution); ++i)
+            resolution[used++] = number[i];
+        resolution[used] = '\0';
+        graphics_draw_text(second_column + 12U, row2 + 36U,
+            resolution, 1U, primary_red, primary_green, primary_blue);
+        char output_line[72] = "OUTPUTS ";
+        format_u64(snapshot.connected_monitor_count, number);
+        used = 8U;
+        for (size_t i = 0U; number[i] != '\0' && used + 1U < sizeof(output_line); ++i)
+            output_line[used++] = number[i];
+        const char refresh[] = "  REFRESH HZ ";
+        for (size_t i = 0U; refresh[i] != '\0' && used + 1U < sizeof(output_line); ++i)
+            output_line[used++] = refresh[i];
+        format_u64(snapshot.display_refresh_hz, number);
+        for (size_t i = 0U; number[i] != '\0' && used + 1U < sizeof(output_line); ++i)
+            output_line[used++] = number[i];
+        output_line[used] = '\0';
+        graphics_draw_text(second_column + 12U, row2 + 57U,
+            output_line, 1U, muted_red, muted_green, muted_blue);
+    } else {
+        graphics_draw_text(second_column + 12U, row2 + 36U,
+            "DISPLAY MODE UNKNOWN", 1U, 239U, 177U, 119U);
+    }
+    const char *gpu_status = snapshot.gpu_valid &&
+        snapshot.gpu.desktop_renderer_initialized
+            ? (snapshot.gpu.desktop_readback_verified
+                ? "VIRGL TEXTURE READBACK VERIFIED"
+                : "VIRGL DRAW NOT VERIFIED")
+            : "NO ACTIVE 3D COMPOSITOR";
+    graphics_draw_text(second_column + 12U, row2 + 78U,
+        gpu_status, 1U, snapshot.gpu_valid &&
+            snapshot.gpu.desktop_renderer_initialized &&
+            snapshot.gpu.desktop_readback_verified ? 108U : muted_red,
+        snapshot.gpu_valid && snapshot.gpu.desktop_renderer_initialized &&
+            snapshot.gpu.desktop_readback_verified ? 216U : muted_green,
+        snapshot.gpu_valid && snapshot.gpu.desktop_renderer_initialized &&
+            snapshot.gpu.desktop_readback_verified ? 229U : muted_blue);
+
+    desktop_monitor_draw_card(x, row3, column_width, 150U,
+                              "STORAGE / DISCOVERED VOLUMES");
+    desktop_monitor_draw_card(second_column, row3, column_width,
+                              150U, "DRIVERS / SERVICES / PROCESSES");
+    if (snapshot.disk_count == 0U) {
+        graphics_draw_text(x + 12U, row3 + 40U,
+            "NO REGISTERED BLOCK DEVICES", 1U, muted_red, muted_green, muted_blue);
+    } else {
+        for (size_t i = 0U; i < snapshot.disk_count && i < 4U; ++i) {
+            char size_text[24];
+            desktop_monitor_format_bytes(snapshot.disks[i].capacity_bytes,
+                                         size_text);
+            graphics_draw_text(x + 12U, row3 + 34U + i * 20U,
+                snapshot.disks[i].name, 1U,
+                primary_red, primary_green, primary_blue);
+            graphics_draw_text(x + 110U, row3 + 34U + i * 20U,
+                size_text, 1U, muted_red, muted_green, muted_blue);
+        }
+    }
+    if (snapshot.nvme_health_valid) {
+        const struct nexus_nvme_health_info *health =
+            &snapshot.nvme_health;
+        char health_line[96] = "NVME ";
+        char number[21];
+        size_t used = 5U;
+        if (health->temperature_valid) {
+            const char temperature_label[] = "TEMP ";
+            for (size_t i = 0U; temperature_label[i] != '\0' &&
+                 used + 1U < sizeof(health_line); ++i)
+                health_line[used++] = temperature_label[i];
+            if (health->temperature_celsius < 0 &&
+                used + 1U < sizeof(health_line))
+                health_line[used++] = '-';
+            format_u64((uint64_t)(health->temperature_celsius < 0
+                ? -(int64_t)health->temperature_celsius
+                : health->temperature_celsius), number);
+            for (size_t i = 0U; number[i] != '\0' &&
+                 used + 1U < sizeof(health_line); ++i)
+                health_line[used++] = number[i];
+            if (used + 1U < sizeof(health_line))
+                health_line[used++] = 'C';
+        }
+        if (health->spare_valid) {
+            const char spare_label[] = "  SPARE ";
+            for (size_t i = 0U; spare_label[i] != '\0' &&
+                 used + 1U < sizeof(health_line); ++i)
+                health_line[used++] = spare_label[i];
+            format_u64(health->available_spare_percent, number);
+            for (size_t i = 0U; number[i] != '\0' &&
+                 used + 1U < sizeof(health_line); ++i)
+                health_line[used++] = number[i];
+            if (used + 1U < sizeof(health_line))
+                health_line[used++] = '%';
+        }
+        const char wear_label[] = "  USED ";
+        for (size_t i = 0U; wear_label[i] != '\0' &&
+             used + 1U < sizeof(health_line); ++i)
+            health_line[used++] = wear_label[i];
+        format_u64(health->percentage_used, number);
+        for (size_t i = 0U; number[i] != '\0' &&
+             used + 1U < sizeof(health_line); ++i)
+            health_line[used++] = number[i];
+        if (used + 1U < sizeof(health_line))
+            health_line[used++] = '%';
+        health_line[used] = '\0';
+        graphics_draw_text(x + 12U, row3 + 113U, health_line, 1U,
+            health->critical_warning == 0U ? primary_red : 239U,
+            health->critical_warning == 0U ? primary_green : 177U,
+            health->critical_warning == 0U ? primary_blue : 119U);
+
+        char health_detail[96] = "HOURS ";
+        used = 6U;
+        format_u64(health->power_on_hours_low, number);
+        for (size_t i = 0U; number[i] != '\0' &&
+             used + 1U < sizeof(health_detail); ++i)
+            health_detail[used++] = number[i];
+        const char unsafe_label[] = "  UNSAFE ";
+        for (size_t i = 0U; unsafe_label[i] != '\0' &&
+             used + 1U < sizeof(health_detail); ++i)
+            health_detail[used++] = unsafe_label[i];
+        format_u64(health->unsafe_shutdowns_low, number);
+        for (size_t i = 0U; number[i] != '\0' &&
+             used + 1U < sizeof(health_detail); ++i)
+            health_detail[used++] = number[i];
+        const char errors_label[] = "  ERRORS ";
+        for (size_t i = 0U; errors_label[i] != '\0' &&
+             used + 1U < sizeof(health_detail); ++i)
+            health_detail[used++] = errors_label[i];
+        format_u64(health->media_errors_low, number);
+        for (size_t i = 0U; number[i] != '\0' &&
+             used + 1U < sizeof(health_detail); ++i)
+            health_detail[used++] = number[i];
+        if (health->critical_warning != 0U) {
+            const char warning_label[] = "  WARN ";
+            for (size_t i = 0U; warning_label[i] != '\0' &&
+                 used + 1U < sizeof(health_detail); ++i)
+                health_detail[used++] = warning_label[i];
+            format_u64(health->critical_warning, number);
+            for (size_t i = 0U; number[i] != '\0' &&
+                 used + 1U < sizeof(health_detail); ++i)
+                health_detail[used++] = number[i];
+        }
+        health_detail[used] = '\0';
+        graphics_draw_text(x + 12U, row3 + 130U, health_detail, 1U,
+            muted_red, muted_green, muted_blue);
+    } else {
+        graphics_draw_text(x + 12U, row3 + 113U,
+            "NVME SMART HEALTH UNAVAILABLE",
+            1U, muted_red, muted_green, muted_blue);
+    }
+
+    char driver_line[80] = "DRIVERS ";
+    char number[21];
+    size_t used = 8U;
+    format_u64(snapshot.loaded_driver_count, number);
+    for (size_t i = 0U; number[i] != '\0' && used + 1U < sizeof(driver_line); ++i)
+        driver_line[used++] = number[i];
+    const char of[] = "/";
+    for (size_t i = 0U; of[i] != '\0' && used + 1U < sizeof(driver_line); ++i)
+        driver_line[used++] = of[i];
+    format_u64(snapshot.driver_count, number);
+    for (size_t i = 0U; number[i] != '\0' && used + 1U < sizeof(driver_line); ++i)
+        driver_line[used++] = number[i];
+    driver_line[used] = '\0';
+    graphics_draw_text(second_column + 12U, row3 + 34U,
+        driver_line, 1U, primary_red, primary_green, primary_blue);
+
+    char service_line[96] = "SERVICES RUNNING ";
+    used = 17U;
+    format_u64(snapshot.running_service_count, number);
+    for (size_t i = 0U; number[i] != '\0' && used + 1U < sizeof(service_line); ++i)
+        service_line[used++] = number[i];
+    const char failed_text[] = "  FAILED ";
+    for (size_t i = 0U; failed_text[i] != '\0' &&
+         used + 1U < sizeof(service_line); ++i)
+        service_line[used++] = failed_text[i];
+    format_u64(snapshot.failed_service_count, number);
+    for (size_t i = 0U; number[i] != '\0' && used + 1U < sizeof(service_line); ++i)
+        service_line[used++] = number[i];
+    service_line[used] = '\0';
+    graphics_draw_text(second_column + 12U, row3 + 55U,
+        service_line, 1U, muted_red, muted_green, muted_blue);
+
+    char process_line[96] = "NATIVE PROCESSES ";
+    used = 17U;
+    format_u64(snapshot.process_count, number);
+    for (size_t i = 0U; number[i] != '\0' && used + 1U < sizeof(process_line); ++i)
+        process_line[used++] = number[i];
+    const char contexts[] = "  THREADS ";
+    for (size_t i = 0U; contexts[i] != '\0' &&
+         used + 1U < sizeof(process_line); ++i)
+        process_line[used++] = contexts[i];
+    format_u64(snapshot.scheduler_valid
+        ? snapshot.scheduler.context_count : 0U, number);
+    for (size_t i = 0U; number[i] != '\0' && used + 1U < sizeof(process_line); ++i)
+        process_line[used++] = number[i];
+    process_line[used] = '\0';
+    graphics_draw_text(second_column + 12U, row3 + 76U,
+        process_line, 1U, muted_red, muted_green, muted_blue);
+    if (snapshot.process_count != 0U) {
+        graphics_draw_text(second_column + 12U, row3 + 97U,
+            snapshot.processes[0].name, 1U,
+            primary_red, primary_green, primary_blue);
+        if (snapshot.process_count > 1U)
+            graphics_draw_text(second_column + 150U, row3 + 97U,
+                snapshot.processes[1].name, 1U,
+                primary_red, primary_green, primary_blue);
+        char runtime_line[96] = "CPU TICKS ";
+        used = 10U;
+        format_u64(snapshot.processes[0].cpu_time_ticks, number);
+        for (size_t i = 0U; number[i] != '\0' &&
+             used + 1U < sizeof(runtime_line); ++i)
+            runtime_line[used++] = number[i];
+        const char wall_label[] = " / WALL ";
+        for (size_t i = 0U; wall_label[i] != '\0' &&
+             used + 1U < sizeof(runtime_line); ++i)
+            runtime_line[used++] = wall_label[i];
+        format_u64(snapshot.processes[0].wall_time_ticks, number);
+        for (size_t i = 0U; number[i] != '\0' &&
+             used + 1U < sizeof(runtime_line); ++i)
+            runtime_line[used++] = number[i];
+        char mapped_bytes[24];
+        desktop_monitor_format_bytes(
+            snapshot.processes[0].peak_user_mapped_bytes, mapped_bytes);
+        const char mapped_label[] = " / MAP ";
+        for (size_t i = 0U; mapped_label[i] != '\0' &&
+             used + 1U < sizeof(runtime_line); ++i)
+            runtime_line[used++] = mapped_label[i];
+        for (size_t i = 0U; mapped_bytes[i] != '\0' &&
+             used + 1U < sizeof(runtime_line); ++i)
+            runtime_line[used++] = mapped_bytes[i];
+        runtime_line[used] = '\0';
+        graphics_draw_text(second_column + 12U, row3 + 118U,
+            runtime_line, 1U, muted_red, muted_green, muted_blue);
+    } else {
+        graphics_draw_text(second_column + 12U, row3 + 97U,
+            "NO RETAINED PROCESSES", 1U, muted_red, muted_green, muted_blue);
+    }
+
+    graphics_draw_text(x, row3 + 156U,
+        "F6 OPEN  /  ESC HOME  /  SNAPSHOT IS READ-ONLY",
+        1U, muted_red, muted_green, muted_blue);
 }
 
 static void desktop_compose_shell(void) {
@@ -2271,6 +2795,7 @@ static void desktop_compose_shell(void) {
     if (active_view == DESKTOP_TERMINAL) window_title = "NEXUS TERMINAL";
     if (active_view == DESKTOP_INSTALLER) window_title = "NEXUS OS INSTALLER";
     if (active_view == DESKTOP_STORE) window_title = "NEXUS APP STORE";
+    if (active_view == DESKTOP_MONITOR) window_title = "SYSTEM MONITOR";
     graphics_draw_text_aa(panel_x + 33U, panel_y + 15U, window_title,
                            98304U,
                        desktop_settings.high_contrast
@@ -2311,17 +2836,17 @@ static void desktop_compose_shell(void) {
                            1U, 111U, 207U, 231U);
 
         const uint64_t tile_y = text_y + 76U;
-        uint64_t tile_width = (panel_width - 100U) / 5U;
+        uint64_t tile_width = (panel_width - 106U) / 6U;
         if (tile_width > 190U) tile_width = 190U;
-        static const char *const labels[5] = {
-            "FILES", "WEB", "SETTINGS", "TERMINAL", "INSTALL"
+        static const char *const labels[6] = {
+            "FILES", "WEB", "SETTINGS", "TERMINAL", "INSTALL", "MONITOR"
         };
-        static const uint8_t accent[5][3] = {
+        static const uint8_t accent[6][3] = {
             {45U, 177U, 202U}, {117U, 136U, 244U},
             {82U, 198U, 155U}, {217U, 164U, 83U},
-            {239U, 177U, 119U}
+            {239U, 177U, 119U}, {73U, 191U, 184U}
         };
-        for (uint32_t i = 0U; i < 5U; ++i) {
+        for (uint32_t i = 0U; i < 6U; ++i) {
             const uint64_t tile_x = panel_x + 28U +
                                     (uint64_t)i * (tile_width + 10U);
             graphics_blend_round_rect(tile_x, tile_y, tile_width, 74U, 10U,
@@ -4233,6 +4758,8 @@ static void desktop_compose_shell(void) {
         graphics_draw_text(text_x, text_y + 378U,
             "UP/DOWN OR PGUP/PGDN TO BROWSE THE FULL CATALOGUE",
             1U, 151U, 178U, 201U);
+    } else if (active_view == DESKTOP_MONITOR) {
+        desktop_monitor_draw(text_x, text_y, panel_width);
     } else if (active_view == DESKTOP_BROWSER) {
         graphics_draw_text(text_x, text_y, "NEXUS BROWSER - WEB SEARCH + SECURE WEB",
                            2, 239, 249, 255);
@@ -4497,8 +5024,13 @@ void desktop_set_installer_mode(bool enabled) {
     installer_session_mode = enabled;
 }
 
+uintptr_t desktop_browser_history_address(void) {
+    return (uintptr_t)&browser_history;
+}
+
 bool desktop_show(const struct limine_framebuffer *framebuffer) {
     desktop_ready = false;
+    desktop_virtio_gpu_3d_active = false;
     if (framebuffer == NULL || framebuffer->address == NULL ||
         framebuffer->memory_model != LIMINE_FRAMEBUFFER_RGB) {
         serial_write("DESKTOP: no compatible RGB framebuffer; keeping serial console\r\n");
@@ -4589,8 +5121,15 @@ bool desktop_show(const struct limine_framebuffer *framebuffer) {
         return false;
     }
     serial_write("DESKTOP: graphics surface validated\r\n");
-    if (!desktop_virtio_gpu_active)
+    if (!desktop_virtio_gpu_active) {
         gpu_set_firmware_framebuffer_active(true);
+    } else if (virtio_gpu_3d_desktop_renderer_start()) {
+        desktop_virtio_gpu_3d_active = true;
+        serial_write("DESKTOP: Virgl 3D textured GPU compositor enabled\r\n");
+    } else {
+        desktop_virtio_gpu_3d_active = false;
+        serial_write("DESKTOP: Virgl draw path unavailable; using VirtIO 2D presentation\r\n");
+    }
     const struct nexus_display_info *display_config =
         nexus_display_get_info();
     if (display_config != NULL) {
@@ -4604,6 +5143,11 @@ bool desktop_show(const struct limine_framebuffer *framebuffer) {
     }
     screen_width = graphics_width();
     screen_height = graphics_height();
+    serial_write("NEXUS FRAMEBUFFER SIZE width=");
+    serial_write_hex(screen_width);
+    serial_write(" height=");
+    serial_write_hex(screen_height);
+    serial_write("\r\n");
     uint32_t refresh_target_hz = 60U;
     if (display_config != NULL &&
         display_config->current_refresh_hz >= 30U &&
@@ -4621,6 +5165,16 @@ bool desktop_show(const struct limine_framebuffer *framebuffer) {
         serial_write("\r\n");
     }
     active_view = installer_session_mode ? DESKTOP_INSTALLER : DESKTOP_HOME;
+    uint64_t browser_history_cr3 = 0U;
+    __asm__ volatile ("mov %%cr3, %0" : "=r"(browser_history_cr3));
+    serial_write("PAGING: desktop browser-history CR3=");
+    serial_write_hex(browser_history_cr3);
+    if (!paging_refresh_kernel_bss() ||
+        !paging_kernel_mapping_present((uint64_t)(uintptr_t)&browser_history)) {
+        serial_write("ERROR: active CR3 is missing the kernel BSS mapping; desktop start aborted safely\r\n");
+        return false;
+    }
+    serial_write("PAGING: kernel BSS refreshed and verified in desktop CR3\r\n");
     nexus_browser_history_init(&browser_history);
     browser_address_length = 0U;
     browser_address[0] = '\0';
@@ -4666,12 +5220,14 @@ bool desktop_show(const struct limine_framebuffer *framebuffer) {
     mouse_middle_was_down = false;
     mouse_back_was_down = false;
     mouse_forward_was_down = false;
-    files_last_click_valid = false;
-    desktop_context_menu_kind = DESKTOP_CONTEXT_NONE;
-    desktop_context_menu_selected = 0U;
+#ifdef NEXUS_POINTER_TRACE
     desktop_cursor_trace_x = 0;
     desktop_cursor_trace_y = 0;
     desktop_cursor_trace_valid = false;
+#endif
+    files_last_click_valid = false;
+    desktop_context_menu_kind = DESKTOP_CONTEXT_NONE;
+    desktop_context_menu_selected = 0U;
     keyboard_left_shift = false;
     keyboard_right_shift = false;
     keyboard_left_control = false;
@@ -4767,7 +5323,10 @@ static void desktop_paint_pointer(void) {
     /* The pointer only paints the composed backbuffer. Scanout is deferred
      * to desktop_present_pending() and paced at the monitor's refresh target.
      */
-    /* Keep serial diagnostics out of the high-frequency pointer path. */
+#ifdef NEXUS_POINTER_TRACE
+    /* CI-only cursor telemetry lets QEMU assert real pointer motion. Release
+     * builds omit this path so the mouse renderer never blocks on serial I/O.
+     */
     const uint64_t trace_dx = !desktop_cursor_trace_valid ? 8U :
         (pointer_x >= desktop_cursor_trace_x
             ? (uint64_t)(pointer_x - desktop_cursor_trace_x)
@@ -4790,6 +5349,7 @@ static void desktop_paint_pointer(void) {
         desktop_cursor_trace_y = pointer_y;
         desktop_cursor_trace_valid = true;
     }
+#endif
 }
 
 /* If a full shell compose is pending, the frame presenter will paint the
@@ -4805,6 +5365,15 @@ bool desktop_present_pending(void) {
     if (desktop_frame_clock_active &&
         !nexus_frame_clock_due(timer_subticks())) return false;
 
+    if (active_view == DESKTOP_MONITOR) {
+        const uint64_t now = timer_ticks();
+        if (desktop_monitor_last_refresh_tick == 0U ||
+            now - desktop_monitor_last_refresh_tick >= 100U) {
+            desktop_monitor_last_refresh_tick = now;
+            desktop_redraw_pending = true;
+        }
+    }
+
     if (desktop_redraw_pending) {
         desktop_redraw_pending = false;
         desktop_compose_shell();
@@ -4818,12 +5387,26 @@ bool desktop_present_pending(void) {
         const size_t region_count = graphics_take_damage_regions(
             regions, NEXUS_GRAPHICS_MAX_DAMAGE_REGIONS);
         if (region_count == 0U) return false;
-        if (virtio_gpu_present_regions(regions, region_count)) {
+
+        bool gpu_presented = false;
+        bool two_d_fallback_safe = true;
+        if (desktop_virtio_gpu_3d_active) {
+            gpu_presented = virtio_gpu_3d_desktop_present_regions(
+                regions, region_count);
+            if (!gpu_presented) {
+                two_d_fallback_safe =
+                    virtio_gpu_3d_desktop_renderer_stop();
+                desktop_virtio_gpu_3d_active = false;
+                serial_write("DESKTOP: Virgl draw failed; restoring VirtIO 2D path\\r\\n");
+            }
+        }
+        if (!gpu_presented && two_d_fallback_safe)
+            gpu_presented = virtio_gpu_present_regions(regions, region_count);
+
+        if (gpu_presented) {
             presented = true;
         } else {
-            /* One complete firmware scanout copy recovers a failed VirtIO
-             * present. Subsequent frames return to the normal RAM backbuffer.
-             */
+            /* Preserve the CPU-built frame if both VirtIO paths fail. */
             const volatile uint8_t *source =
                 (const volatile uint8_t *)desktop_render_surface.address;
             volatile uint8_t *destination =
@@ -4841,16 +5424,18 @@ bool desktop_present_pending(void) {
                 for (uint64_t column = 0U; column < copy_bytes; ++column)
                     dst[column] = src[column];
             }
+            (void)virtio_gpu_3d_desktop_renderer_stop();
+            desktop_virtio_gpu_3d_active = false;
             virtio_gpu_stop();
             desktop_virtio_gpu_active = false;
             gpu_set_virtio_display_active(false);
             gpu_set_firmware_framebuffer_active(true);
             graphics_set_backbuffer_enabled(true);
             (void)graphics_init(&desktop_firmware_surface);
-            serial_write("DESKTOP: VirtIO present failed; firmware framebuffer fallback selected\r\n");
+            serial_write("DESKTOP: VirtIO present failed; firmware framebuffer fallback selected\\r\\n");
             presented = true;
         }
-    } else {
+    }else {
         struct nexus_graphics_damage damage;
         presented = graphics_present(&damage);
     }
@@ -5279,13 +5864,15 @@ static void files_run_selected(void) {
             case NEXUS_PROCESS_ERROR_IO:
                 message = "PROGRAM READ ERROR"; break;
             case NEXUS_PROCESS_ERROR_TOO_LARGE:
-                message = "PROGRAM EXCEEDS 128 KIB"; break;
+                message = "PROGRAM EXCEEDS 1 MIB"; break;
             case NEXUS_PROCESS_ERROR_TABLE_FULL:
                 message = "PROCESS TABLE FULL"; break;
             case NEXUS_PROCESS_ERROR_BAD_ELF:
                 message = "INVALID OR UNSUPPORTED NEXUS ELF"; break;
             case NEXUS_PROCESS_ERROR_EXECUTION:
                 message = "NATIVE PROGRAM EXECUTION FAILED"; break;
+            case NEXUS_PROCESS_ERROR_NO_MEMORY:
+                message = "INSUFFICIENT MEMORY FOR PROGRAM IMAGE"; break;
             default:
                 break;
         }
@@ -7163,7 +7750,7 @@ static void terminal_execute(void) {
     if (terminal_input[0] == 'h' && terminal_input[1] == 'e' &&
         terminal_input[2] == 'l' && terminal_input[3] == 'p' &&
         terminal_input[4] == '\0') {
-        const char *s = "help about diag firmware acpi cpu pci drivers driverlist drivererrors driverrescan driverload NAME driverunload NAME netdiag storage logs trace debug sdk mem uptime net dns HOST http HOST ls cat FILE run FILE ps touch write save rm clear";
+        const char *s = "help about diag firmware acpi cpu pci drivers driverlist drivererrors driverrescan driverload NAME driverunload NAME netdiag storage gpu logs trace performance perf debug sdk mem uptime net dns HOST http HOST ls cat FILE run FILE ps touch write save rm clear";
         size_t i = 0; while (s[i] != '\0' && i < sizeof(terminal_output)-1U) { terminal_output[i]=s[i]; ++i; }
         terminal_output[i]='\0';
     } else if (terminal_input[0]=='a' && terminal_input[1]=='b' &&
@@ -7562,10 +8149,11 @@ static void terminal_execute(void) {
                 case NEXUS_PROCESS_ERROR_NO_VOLUME: message = "no mounted volume"; break;
                 case NEXUS_PROCESS_ERROR_NOT_FOUND: message = "program not found"; break;
                 case NEXUS_PROCESS_ERROR_IO: message = "program read error"; break;
-                case NEXUS_PROCESS_ERROR_TOO_LARGE: message = "program exceeds 128 KiB limit"; break;
+                case NEXUS_PROCESS_ERROR_TOO_LARGE: message = "program exceeds 1 MiB limit"; break;
                 case NEXUS_PROCESS_ERROR_TABLE_FULL: message = "process table full"; break;
                 case NEXUS_PROCESS_ERROR_BAD_ELF: message = "invalid or unsupported ELF64 program"; break;
                 case NEXUS_PROCESS_ERROR_EXECUTION: message = "program execution failed"; break;
+                case NEXUS_PROCESS_ERROR_NO_MEMORY: message = "program staging memory unavailable"; break;
                 default: break;
             }
             size_t out = 0U;
@@ -8205,6 +8793,30 @@ void desktop_handle_input(const struct nexus_input_event *event) {
         mouse_back_was_down = back_down;
         mouse_forward_was_down = forward_down;
 
+#ifdef NEXUS_POINTER_TRACE
+        if (clicked && active_view == DESKTOP_INSTALLER) {
+            const struct desktop_window_rect trace_bounds =
+                desktop_window_bounds();
+            serial_write("NEXUS INSTALLER CLICK x=");
+            serial_write_hex((uint64_t)pointer_x);
+            serial_write(" y=");
+            serial_write_hex((uint64_t)pointer_y);
+            serial_write(" rel-x=");
+            serial_write_hex((uint64_t)(pointer_x -
+                (int64_t)(trace_bounds.x + 32U)));
+            serial_write(" rel-y=");
+            serial_write_hex((uint64_t)(pointer_y -
+                (int64_t)(trace_bounds.y + 48U)));
+            serial_write(" ui-state=");
+            serial_write_hex((uint64_t)installer_ui_state);
+            serial_write(" dropdown=");
+            serial_write_hex(installer_drive_dropdown_open ? 1U : 0U);
+            serial_write(" context-menu=");
+            serial_write_hex((uint64_t)desktop_context_menu_kind);
+            serial_write("\\r\\n");
+        }
+#endif
+
         /* Match common Windows mouse side-button behavior in the browser. */
         if (!installer_session_mode && active_view == DESKTOP_BROWSER &&
             (back_clicked || forward_clicked)) {
@@ -8256,7 +8868,7 @@ void desktop_handle_input(const struct nexus_input_event *event) {
             if (!installer_session_mode &&
                 (uint64_t)pointer_y >=
                     screen_height - clamp_min(screen_height / 11U, 48U)) {
-                for (size_t app = 0U; app < 6U; ++app) {
+                for (size_t app = 0U; app < 7U; ++app) {
                     const uint64_t tab_x = 110U + (uint64_t)app * 86U;
                     if ((uint64_t)pointer_x >= tab_x &&
                         (uint64_t)pointer_x < tab_x + 84U) {
@@ -8356,7 +8968,7 @@ void desktop_handle_input(const struct nexus_input_event *event) {
             if (start_menu_open) {
                 const uint64_t menu_width =
                     screen_width > 340U ? 304U : screen_width - 24U;
-                const uint64_t menu_height = 294U;
+                const uint64_t menu_height = 332U;
                 const uint64_t top_limit =
                     clamp_min(screen_height / 16U, 34U) + 8U;
                 uint64_t menu_y = taskbar_top > menu_height
@@ -8376,11 +8988,11 @@ void desktop_handle_input(const struct nexus_input_event *event) {
                     (uint64_t)pointer_y < menu_y + menu_height) {
                     const uint64_t rows_y = menu_y + 80U;
                     if ((uint64_t)pointer_y >= rows_y &&
-                        (uint64_t)pointer_y < rows_y + 6U * 33U) {
+                        (uint64_t)pointer_y < rows_y + 7U * 33U) {
                         const size_t row = (size_t)((uint64_t)pointer_y -
                             rows_y) / 33U;
                         const size_t app = desktop_start_menu_visible_app(row);
-                        if (app < 6U) {
+                        if (app < DESKTOP_APP_COUNT) {
                             desktop_open_app(app);
                             serial_write("NEXUS START MENU APP OPEN BY MOUSE index=");
                             serial_write_hex(app);
@@ -8405,7 +9017,7 @@ void desktop_handle_input(const struct nexus_input_event *event) {
                         : "NEXUS START MENU CLOSED BY MOUSE\r\n");
                     shell_click_handled = true;
                 } else {
-                    for (size_t app = 0U; app < 6U; ++app) {
+                    for (size_t app = 0U; app < DESKTOP_APP_COUNT; ++app) {
                         const uint64_t tab_x = 110U + (uint64_t)app * 86U;
                         if ((uint64_t)pointer_x >= tab_x &&
                             (uint64_t)pointer_x < tab_x + 84U) {
@@ -9176,10 +9788,10 @@ void desktop_handle_input(const struct nexus_input_event *event) {
             const uint64_t px = (screen_width - pw) / 2U;
             const uint64_t py = top + (screen_height - top - bottom - ph) / 2U;
             const uint64_t ty = py + 82U + 76U;
-            uint64_t tw = (pw - 100U) / 5U;
+            uint64_t tw = (pw - 106U) / 6U;
             if (tw > 190U) tw = 190U;
             if ((uint64_t)pointer_y >= ty && (uint64_t)pointer_y < ty + 74U) {
-                for (size_t app = 0U; app < 5U; ++app) {
+                for (size_t app = 0U; app < 6U; ++app) {
                     const uint64_t tx = px + 28U + (uint64_t)app * (tw + 10U);
                     if ((uint64_t)pointer_x >= tx &&
                         (uint64_t)pointer_x < tx + tw) {
@@ -9291,9 +9903,9 @@ void desktop_handle_input(const struct nexus_input_event *event) {
 
     if (active_view != DESKTOP_INSTALLER && keyboard_alt &&
         event->scancode == 0x0FU) {
-        size_t current_app = 5U;
+        size_t current_app = 6U;
         bool current_found = false;
-        for (size_t app = 0U; app < 6U; ++app) {
+        for (size_t app = 0U; app < DESKTOP_APP_COUNT; ++app) {
             if (desktop_view_for_app(app) == active_view) {
                 current_app = app;
                 current_found = true;
@@ -9302,10 +9914,10 @@ void desktop_handle_input(const struct nexus_input_event *event) {
         }
         size_t next_app;
         if (!current_found) {
-            next_app = keyboard_left_shift || keyboard_right_shift ? 5U : 0U;
+            next_app = keyboard_left_shift || keyboard_right_shift ? 6U : 0U;
         } else {
             next_app = keyboard_left_shift || keyboard_right_shift
-                ? (current_app + 5U) % 6U : (current_app + 1U) % 6U;
+                ? (current_app + 6U) % 7U : (current_app + 1U) % 7U;
         }
         desktop_open_app(next_app);
         draw_shell();
@@ -9383,7 +9995,7 @@ void desktop_handle_input(const struct nexus_input_event *event) {
         } else if (event->scancode == 0x1CU) {
             const size_t app =
                 desktop_start_menu_visible_app(start_menu_selection);
-            if (app < 6U) {
+            if (app < DESKTOP_APP_COUNT) {
                 desktop_open_app(app);
                 redraw = true;
             }
@@ -9881,6 +10493,7 @@ void desktop_handle_input(const struct nexus_input_event *event) {
         case 0x3DU: next_view = DESKTOP_SETTINGS; break;
         case 0x3EU: next_view = DESKTOP_TERMINAL; break;
         case 0x3FU: next_view = DESKTOP_INSTALLER; break;
+        case 0x40U: next_view = DESKTOP_MONITOR; break;
         case 0x01U: next_view = DESKTOP_HOME; break;
         default: return;
     }
@@ -9888,6 +10501,8 @@ void desktop_handle_input(const struct nexus_input_event *event) {
         scan_files_once();
         refresh_files_listing();
     }
+    if (next_view == DESKTOP_MONITOR)
+        desktop_monitor_last_refresh_tick = 0U;
     if (next_view == DESKTOP_INSTALLER) {
         installer_drive_dropdown_open = true;
         installer_refresh_plan();

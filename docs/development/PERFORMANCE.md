@@ -89,3 +89,23 @@ Do not compare a QEMU software renderer against a physical GPU and call the resu
 ## Not yet measured end-to-end
 
 No before/after whole-OS result is currently claimed for boot time, application startup, multicore utilization, GPU frame time, filesystem throughput/cache hit rate, interrupt-to-input latency, audio underruns/round-trip latency, network throughput, or NVMe/AHCI throughput. Those require repeatable QEMU and physical-hardware measurement jobs plus workload-specific correctness criteria.
+
+## Virgl 3D primitive pipeline
+
+The bounded Virgl protocol layer now emits a programmable triangle-list pipeline: TGSI vertex/fragment shaders, float4 clip-space positions, normalized RGBA8 vertex colors, BGRA8 color output, a Z32_FLOAT depth attachment, depth-test state, framebuffer binding, clear, viewport, vertex-buffer state and DRAW_VBO. Runtime resource validation, guest DMA backing tracking, vertex upload and a fenced mesh submission API are the next integration layer.
+
+The end-to-end acceptance test will render a colored triangle into the compositor target and read a sample pixel back from the GPU resource. A QEMU pass proves the selected VM host-renderer path only; it does not prove physical Intel/AMD/NVIDIA acceleration.
+
+This is an initial primitive foundation, not OpenGL/Vulkan or a full scene graph. Native GPU drivers, GPU virtual memory, resource heaps, shader compiler/linker, complete texture/sampler/blend/depth state, synchronization, scanout mode-setting, application APIs and physical-device tests remain necessary.
+
+## Adaptive GPU damage uploads
+
+The Virgl desktop presenter now plans source-texture uploads before using the control queue. It clips out-of-bounds rectangles, merges overlapping/adjacent or cost-effective near-neighbor rectangles, and uses one full-frame texture transfer when the remaining list reaches eight commands or merged dirty coverage reaches 45% of the display. This reduces synchronous transfer round trips on busy frames while preserving sparse uploads for pointer-sized updates.
+
+The runtime exposes received damage count, transfer command count, uploaded pixel count and full-frame upload count in its GPU diagnostic snapshot. The planner is bounded to 16 rectangles and has host tests for clipping, adjacency, near-neighbor merges, distant regions, dense frames, command-count fallback and invalid capacities. These metrics allow later frame-time tuning; they are not physical-GPU benchmarks.
+
+## Textured depth-tested 3D meshes
+
+The Virgl resource API supports guest-backed BGRA8 sampled textures with explicit row-pitch validation and transfer-to-host uploads. A reusable textured-mesh encoder binds separate color and Z32 depth surfaces, float3 clip-space positions, float2 texture coordinates, a linear clamp sampler, a perspective-correct texture shader and a depth-tested triangle-list draw. The runtime validates resource types, formats, bind flags, dimensions and guest backing before submitting a fenced draw. Shader, sampler, vertex-element, rasterizer, blend, depth and surface objects are destroyed after each draw so repeated submissions do not accumulate context objects.
+
+The QEMU release gate uploads a known 2x2 texture, draws a textured triangle into the desktop render target with a depth buffer, transfers the target back and verifies the center pixel. This validates textured rasterization and depth testing on the VM's selected host renderer; it does not establish native Intel/AMD/NVIDIA acceleration or a complete OpenGL/Vulkan implementation.

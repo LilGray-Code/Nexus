@@ -24,13 +24,18 @@ enum nexus_process_error {
     NEXUS_PROCESS_ERROR_TOO_LARGE,
     NEXUS_PROCESS_ERROR_TABLE_FULL,
     NEXUS_PROCESS_ERROR_BAD_ELF,
-    NEXUS_PROCESS_ERROR_EXECUTION
+    NEXUS_PROCESS_ERROR_EXECUTION,
+    NEXUS_PROCESS_ERROR_NO_MEMORY
 };
 
 struct nexus_process_info {
     uint32_t pid;
     enum nexus_process_state state;
     uint64_t exit_status;
+    uint64_t cpu_time_ticks;
+    uint64_t wall_time_ticks;
+    uint64_t image_size_bytes;
+    uint64_t peak_user_mapped_bytes;
     char name[NEXUS_PROCESS_NAME_MAX];
 };
 
@@ -39,7 +44,7 @@ struct nexus_process_result {
     uint64_t exit_status;
 };
 
-void process_init(void);
+bool process_init(void);
 bool process_spawn_elf(const char *name, const void *image, size_t image_size,
                        uint32_t *pid);
 bool process_run(uint32_t pid, uint64_t *exit_status);

@@ -81,6 +81,7 @@ struct nvme_io_state {
 };
 
 static struct nvme_io_state nvme_io;
+static struct nexus_nvme_health_info nvme_health;
 
 static bool nvme_map_page(uint64_t physical,
                           volatile uint32_t **mapped_page) {
@@ -182,7 +183,7 @@ static bool nvme_block_transfer(struct nvme_io_state *state,
     command->opcode = opcode;
     command->flags = 0U;
     command->command_id = command_id;
-    command->namespace_id = 1U;
+    command->namespace_id = 1U; /* Namespace I/O targets NSID 1. */
     command->reserved = 0U;
     command->metadata_pointer = 0U;
     command->prp1 = state->dma_buffer_physical;
@@ -329,6 +330,98 @@ static bool nvme_block_flush(void *context) {
     }
     state->busy = false;
     return success;
+}
+
+static bool nvme_read_health_log_page(
+    volatile uint32_t *registers,
+    volatile struct nvme_command *submission_queue,
+    volatile struct nvme_completion *completion_queue,
+    volatile uint32_t *doorbell_page,
+    uint32_t doorbell_stride_bytes) {
+    uint64_t health_physical = 0U;
+    volatile uint8_t *health_bytes = NULL;
+    if (!nvme_allocate_dma_page(&health_physical, &health_bytes)) {
+        serial_write("NVMe: SMART health DMA page unavailable; health monitoring disabled\r\n");
+        return false;
+    }
+
+    /* Admin queue commands 1-4 are used by controller/namespace identify and
+     * I/O queue creation above. Command 5 reads the standard 512-byte LID 02h.
+     */
+    volatile struct nvme_command *command = &submission_queue[4U];
+    command->opcode = 0x02U; /* Get Log Page. */
+    command->flags = 0U;
+    command->command_id = 5U;
+    command->namespace_id = 1U;
+    command->reserved = 0U;
+    command->metadata_pointer = 0U;
+    command->prp1 = health_physical;
+    command->prp2 = 0U;
+    command->cdw10 = (127U << 16) | 0x02U; /* 128 DWORDs, SMART/Health LID. */
+    command->cdw11 = 0U;
+    command->cdw12 = 0U;
+    command->cdw13 = 0U;
+    command->cdw14 = 0U;
+    command->cdw15 = 0U;
+
+    __asm__ volatile ("sfence" : : : "memory");
+    doorbell_page[0] = 5U;
+
+    bool completed = false;
+    uint16_t completion_status = 0U;
+    volatile struct nvme_completion *completion = &completion_queue[4U];
+    for (uint32_t spin = 0U; spin < NVME_POLL_LIMIT; ++spin) {
+        completion_status = completion->status;
+        if ((completion_status & 1U) != 0U) {
+            completed = true;
+            break;
+        }
+        const uint32_t controller_status =
+            registers[NVME_REG_CSTS / 4U];
+        if (controller_status == UINT32_MAX ||
+            (controller_status & NVME_CSTS_FATAL) != 0U) break;
+        __asm__ volatile ("pause");
+    }
+
+    if (!completed || completion->command_id != 5U ||
+        ((completion_status >> 1) & 0xFFU) != 0U ||
+        ((completion_status >> 9) & 0x07U) != 0U) {
+        serial_write("NVMe: SMART health log page unavailable, status=");
+        serial_write_hex(completion_status);
+        serial_write("\r\n");
+        return false;
+    }
+
+    __asm__ volatile ("sfence" : : : "memory");
+    doorbell_page[doorbell_stride_bytes / 4U] = 5U;
+    if (!nexus_nvme_health_parse(health_bytes,
+            NEXUS_NVME_HEALTH_LOG_BYTES, &nvme_health)) {
+        serial_write("NVMe: SMART health log page failed validation\r\n");
+        return false;
+    }
+
+    serial_write("NVMe: SMART temperature/spare/wear=");
+    serial_write_hex(nvme_health.temperature_kelvin);
+    serial_write("/");
+    serial_write_hex(nvme_health.available_spare_percent);
+    serial_write("/");
+    serial_write_hex(nvme_health.percentage_used);
+    serial_write("\r\n");
+    serial_write("NVMe: SMART power-on-hours/unsafe-shutdowns/media-errors=");
+    serial_write_hex((uint32_t)nvme_health.power_on_hours_low);
+    serial_write("/");
+    serial_write_hex((uint32_t)nvme_health.unsafe_shutdowns_low);
+    serial_write("/");
+    serial_write_hex((uint32_t)nvme_health.media_errors_low);
+    serial_write("\r\n");
+    serial_write("NEXUS NVME SMART HEALTH READY\r\n");
+    return true;
+}
+
+bool nvme_get_health_info(struct nexus_nvme_health_info *info) {
+    if (info == NULL || !nvme_health.valid) return false;
+    *info = nvme_health;
+    return true;
 }
 
 bool nvme_identify_probe(const struct nexus_pci_device *device) {
@@ -704,6 +797,13 @@ bool nvme_identify_probe(const struct nexus_pci_device *device) {
     __asm__ volatile ("sfence" : : : "memory");
     doorbell_page[doorbell_stride_bytes / 4U] = 4U;
 
+    /* Health data is supplemental and read-only; unsupported log pages do
+     * not prevent the namespace from being registered or installed.
+     */
+    (void)nvme_read_health_log_page(registers, submission_queue,
+                                    completion_queue, doorbell_page,
+                                    doorbell_stride_bytes);
+
     nvme_io = (struct nvme_io_state){
         .submission_queue = io_submission_queue,
         .completion_queue = io_completion_queue,
@@ -833,10 +933,10 @@ bool nvme_identify_probe(const struct nexus_pci_device *device) {
         serial_write(" VFS root entries=");
         serial_write_hex(vfs_root_entry_count());
     }
-    serial_write("\\r\\n");
+    serial_write("\r\n");
     if (!fat_mounted || !vfs_root_mounted() ||
         vfs_root_entry_count() < 2U) {
-        serial_write("FAT32: CI root directory self-test failed\\r\\n");
+        serial_write("FAT32: CI root directory self-test failed\r\n");
         return false;
     }
     /*
@@ -861,7 +961,7 @@ bool nvme_identify_probe(const struct nexus_pci_device *device) {
         }
     }
     if (!vfs_readme_listed) {
-        serial_write("VFS: CI root directory listing failed\\r\\n");
+        serial_write("VFS: CI root directory listing failed\r\n");
         return false;
     }
     struct nexus_vfs_file vfs_file;
@@ -870,18 +970,18 @@ bool nvme_identify_probe(const struct nexus_pci_device *device) {
     if (!vfs_open_readonly("README.TXT", &vfs_file) ||
         !vfs_read(&vfs_file, vfs_preview, sizeof(vfs_preview),
                   &vfs_bytes_read) || vfs_bytes_read == 0U) {
-        serial_write("VFS: CI read-only open/read failed\\r\\n");
+        serial_write("VFS: CI read-only open/read failed\r\n");
         return false;
     }
     vfs_close(&vfs_file);
     static const char vfs_expected[] = "Nexus OS read-only FAT32";
     for (size_t i = 0; i < sizeof(vfs_expected) - 1U; ++i) {
         if (vfs_preview[i] != (uint8_t)vfs_expected[i]) {
-            serial_write("VFS: CI file content mismatch\\r\\n");
+            serial_write("VFS: CI file content mismatch\r\n");
             return false;
         }
     }
-    serial_write("VFS: listed README.TXT and read file contents\\r\\n");
+    serial_write("VFS: listed README.TXT and read file contents\r\n");
     const struct nexus_fat32_entry *test_file = fat32_root_entry_at(0);
     if (test_file == NULL || test_file->size == 0U ||
         test_file->name[0] != 'R' || test_file->name[1] != 'E' ||
@@ -889,7 +989,7 @@ bool nvme_identify_probe(const struct nexus_pci_device *device) {
         test_file->name[4] != 'M' || test_file->name[5] != 'E' ||
         test_file->name[6] != '.' || test_file->name[7] != 'T' ||
         test_file->name[8] != 'X' || test_file->name[9] != 'T') {
-        serial_write("FAT32: CI README.TXT directory entry mismatch\\r\\n");
+        serial_write("FAT32: CI README.TXT directory entry mismatch\r\n");
         return false;
     }
     static const char expected_boundary[] =
@@ -901,17 +1001,17 @@ bool nvme_identify_probe(const struct nexus_pci_device *device) {
         !fat32_read_file(test_file, 500U,
                          (uint32_t)(sizeof(expected_boundary) - 1U),
                          file_data)) {
-        serial_write("FAT32: CI cross-cluster read self-test failed\\r\\n");
+        serial_write("FAT32: CI cross-cluster read self-test failed\r\n");
         return false;
     }
     for (uint32_t i = 0; i < sizeof(expected_boundary) - 1U; ++i) {
         if (file_data[i] != (uint8_t)expected_boundary[i]) {
-            serial_write("FAT32: fragmented cluster content mismatch\\r\\n");
+            serial_write("FAT32: fragmented cluster content mismatch\r\n");
             return false;
         }
     }
-    serial_write("FAT32: mounted volume, listed and read README.TXT\\r\\n");
-    serial_write("NEXUS FAT32 READ ONLY READY\\r\\n");
+    serial_write("FAT32: mounted volume, listed and read README.TXT\r\n");
+    serial_write("NEXUS FAT32 READ ONLY READY\r\n");
     serial_write("NEXUS GPT READ ONLY READY\r\n");
     /*
      * LBA 100 is deliberately unused in this disposable image; the FAT32

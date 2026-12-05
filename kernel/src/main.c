@@ -100,6 +100,23 @@ static volatile uint64_t requests_end[] = LIMINE_REQUESTS_END_MARKER;
 
 extern char __nexus_kernel_virtual_start[];
 extern char __nexus_kernel_virtual_end[];
+extern char __nexus_kernel_bss_start[];
+extern char __nexus_kernel_bss_end[];
+
+static bool probe_browser_history_mapping(const char *stage) {
+    const uint64_t address = (uint64_t)desktop_browser_history_address();
+    uint64_t cr3 = 0U;
+    __asm__ volatile ("mov %%cr3, %0" : "=r"(cr3));
+    const bool present = paging_kernel_mapping_present(address);
+    serial_write("PAGING: browser-history BSS probe ");
+    if (stage != NULL) serial_write(stage);
+    serial_write(" cr3=");
+    serial_write_hex(cr3);
+    serial_write(" address=");
+    serial_write_hex(address);
+    serial_write(present ? " present\r\n" : " NOT PRESENT\r\n");
+    return present;
+}
 
 static volatile uint32_t scheduler_count_a;
 static volatile uint32_t scheduler_count_b;
@@ -340,7 +357,7 @@ static bool service_desktop_start(void *c) {
     }
     return desktop_show(service_framebuffer);
 }
-static bool service_process_start(void *c) { (void)c; process_init(); return true; }
+static bool service_process_start(void *c) { (void)c; return process_init(); }
 static bool register_boot_services(void) {
     static const char *const graphics_dep[] = {"platform.pci"};
     static const char *const netdev_dep[] = {"platform.pci"};
@@ -575,17 +592,30 @@ void kmain(void) {
         serial_write("WARNING: CPU does not support NX page protection\r\n");
     }
 
+    if (!paging_map_kernel_bss(
+            kernel_address->virtual_base,
+            kernel_address->physical_base,
+            (uint64_t)(uintptr_t)__nexus_kernel_bss_start,
+            (uint64_t)(uintptr_t)__nexus_kernel_bss_end)) {
+        serial_write("ERROR: kernel BSS page mappings are incomplete\r\n");
+        halt_forever();
+    }
+    serial_write("NEXUS KERNEL BSS MAPPING READY\r\n");
+    (void)probe_browser_history_mapping("after-map");
+
     if (!memory_allocator_selftest()) {
         serial_write("ERROR: physical page reclamation self-test failed\r\n");
         halt_forever();
     }
     serial_write("NEXUS PAGE RECLAIM READY\r\n");
+    (void)probe_browser_history_mapping("after-memory-test");
 
     if (!paging_user_address_space_selftest()) {
         serial_write("ERROR: user address-space isolation self-test failed\r\n");
         halt_forever();
     }
     serial_write("NEXUS USER ADDRESS-SPACE ISOLATION READY\r\n");
+    (void)probe_browser_history_mapping("after-address-space-test");
 
     /* ELF loading tests allocate and map real pages; run only after memory and
        paging initialization, never before memory_init(). */
@@ -594,6 +624,7 @@ void kmain(void) {
         halt_forever();
     }
     serial_write("NEXUS ELF64 STATIC-PIE VALIDATION READY\r\n");
+    (void)probe_browser_history_mapping("after-elf-test");
 
     uint64_t first_page = 0;
     if (!memory_alloc_page(&first_page) ||
@@ -1087,6 +1118,11 @@ void kmain(void) {
         halt_forever();
     }
     serial_write("K2: timer IRQ preemption between kernel threads passed\r\n");
+    if (!scheduler_accounting_validate()) {
+        serial_write("ERROR: scheduler runtime/idle accounting invariant failed\\r\\n");
+        halt_forever();
+    }
+    serial_write("NEXUS SCHEDULER ACCOUNTING READY\\r\\n");
 
     const char *boot_command_line = NULL;
     if (executable_cmdline_request.response != NULL)
@@ -1105,6 +1141,7 @@ void kmain(void) {
         serial_write("WARNING: input service did not initialize\r\n");
     if (!nexus_service_manager_start("audio"))
         serial_write("AUDIO: service unavailable; continuing without audio\r\n");
+    (void)probe_browser_history_mapping("before-desktop-service");
     if (!nexus_service_manager_start("desktop"))
         serial_write("WARNING: desktop service did not initialize\r\n");
     const size_t newly_bound_drivers = nexus_driver_manager_rescan();
@@ -1240,6 +1277,6 @@ void kmain(void) {
                 pending_mouse_dx, pending_mouse_dy);
         /* Coalesce the input batch and present no more than one due frame. */
         (void)desktop_present_pending();
-        __asm__ volatile ("sti; hlt" : : : "memory");
+        scheduler_idle_wait();
     }
 }

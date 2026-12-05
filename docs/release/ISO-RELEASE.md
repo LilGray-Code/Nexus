@@ -104,3 +104,19 @@ controller, Secure Boot, or every third-party driver. Physical machine
 validation remains a separate requirement. The installer erases and
 repartitions its selected target disk: test on a disposable disk or VM and
 back up user data before installing.
+
+
+## 100 MiB image-size contract
+
+```sh
+stat --printf='%s\n' release/NexusOS-OriginalKernel-x86_64.iso
+# Must print exactly 104857600.
+sha256sum --check release/SHA256SUMS.txt
+```
+
+The ISO9660 filesystem contains the boot catalog and actual Nexus files.
+The appended zero-filled reserve is outside the declared ISO9660 volume and
+is ignored by ISO readers. The release verifier checks the primary volume
+descriptor, sector alignment, exact 100 MiB file length, and every byte in
+the reserved tail. The offline developer kit is available at
+`NEXUS/OFFLINE-KIT.TAR.GZ` on the mounted ISO.

@@ -10,6 +10,7 @@ on:
       - "kernel/src/trace.*"
       - "kernel/src/serial.*"
       - "kernel/src/scheduler.c"
+      - "kernel/src/frame_clock.*"
       - "kernel/src/desktop.c"
       - "kernel/Makefile"
       - "kernel/tests/developer_tools_test.c"
@@ -53,14 +54,15 @@ jobs:
         run: |
           cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
             -Ikernel/src -Ikernel/include \
-            kernel/src/diagnostics.c kernel/tests/developer_tools_test.c \
+            kernel/src/diagnostics.c kernel/src/frame_clock.c \
+            kernel/tests/developer_tools_test.c \
             -o /tmp/nexus-developer-tools-test
           /tmp/nexus-developer-tools-test
 
       - name: Compile kernel developer-tools integrations
         run: |
           flags="-std=gnu11 -Os -Wall -Wextra -Werror -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-common -m64 -march=x86-64 -mno-red-zone -mno-mmx -mno-sse -mno-sse2 -mgeneral-regs-only -mcmodel=kernel -Ikernel/include -Ikernel/src -Iinstaller"
-          for src in log_buffer trace diagnostics serial scheduler desktop main; do
+          for src in log_buffer trace frame_clock diagnostics serial scheduler desktop main; do
             cc $flags -c "kernel/src/$src.c" -o "/tmp/nexus-$src.o"
           done
 

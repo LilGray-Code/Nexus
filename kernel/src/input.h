@@ -34,7 +34,7 @@ void input_mouse_interrupt(void);
 size_t input_poll_ps2(void);
 /* Called by the boot CPU while draining the single-producer input queue. */
 bool input_pop_event(struct nexus_input_event *event);
-/* Number of input events dropped because the shared ring was full. */
+/* Number of input events dropped by motion backpressure or queue capacity. */
 uint32_t input_dropped_event_count(void);
 void input_usb_keyboard_report_state(struct nexus_usb_keyboard_state *state,
                                      const uint8_t report[8]);

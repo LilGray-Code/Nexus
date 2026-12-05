@@ -6,6 +6,13 @@
 
 This is an implementation ledger, not a hardware compatibility claim. A parser unit test does not prove that a USB device works through the complete controller, installer, and desktop path. Physical hardware results must be recorded separately.
 
+## December 5, 2026 — input queue and process-runtime startup hardening
+
+- The shared installer/desktop input ring now reserves 32 entries for keyboard events, mouse-button transitions and wheel input while dropping redundant pointer motion above a high-water mark. At hard capacity it evicts a state-neutral mouse-motion report before rejecting a new key, click or scroll transition. Adjacent mouse reports still coalesce, and losses remain counted.
+- Added a host regression test that floods the queue with alternating pointer/key events and verifies that a key-up transition survives both the reserve threshold and a full queue.
+- Native process-runtime startup now refreshes kernel BSS page mappings before touching the static process table. It refuses to report the service as running if the refresh or mapping check fails. The boot workflow asserts process-table initialization in both UEFI and BIOS runs.
+- This is defensive recovery for the previously observed non-present process-table BSS mapping. It does not yet identify the original source of page-table corruption, and it does not replace the separate SMP/driver-recovery stress test.
+
 ## Latest verified update — December 3, 2026
 
 The following is the current status snapshot; older chronological sections below are retained as history.

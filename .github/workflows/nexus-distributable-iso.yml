@@ -13,6 +13,9 @@ on:
       - "installer/**"
       - "toolchain/**"
       - ".github/workflows/nexus-distributable-iso.yml"
+  pull_request:
+    branches:
+      - nexus-original-kernel-roadmap
   workflow_dispatch:
 
 permissions:
@@ -35,9 +38,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          timeout -k 10s 5m sudo apt-get update
           timeout -k 10s 8m sudo apt-get install -y --no-install-recommends \
-            build-essential binutils curl git xorriso qemu-system-x86 ovmf \
-            file dosfstools mtools
+            build-essential binutils curl git xorriso qemu-system-x86 \
+            qemu-system-modules-opengl qemu-system-gui ovmf xvfb \
+            file dosfstools mtools libvirglrenderer1 libegl1 \
+            libgl1-mesa-dri libgbm1 mesa-utils
 
       - name: Test bundled native and web Store entries
         shell: bash
@@ -167,6 +173,36 @@ jobs:
             -o /tmp/nexus-bluetooth-uart-host-test
           /tmp/nexus-bluetooth-uart-host-test
 
+      - name: Test bounded Virgl textured-quad command encoder
+        shell: bash
+        run: |
+          set -euo pipefail
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/virgl_protocol.c \
+            kernel/tests/virgl_protocol_test.c \
+            -o /tmp/nexus-virgl-protocol-test
+          /tmp/nexus-virgl-protocol-test
+
+      - name: Test native System Monitor snapshots and bounded inventories
+        shell: bash
+        run: |
+          set -euo pipefail
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/include -Ikernel/src kernel/src/system_monitor.c \
+            kernel/tests/system_monitor_test.c \
+            -o /tmp/nexus-system-monitor-test
+          /tmp/nexus-system-monitor-test
+
+      - name: Test NVMe SMART health log parsing
+        shell: bash
+        run: |
+          set -euo pipefail
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/nvme_health.c \
+            kernel/tests/nvme_health_test.c \
+            -o /tmp/nexus-nvme-health-test
+          /tmp/nexus-nvme-health-test
+
       - name: Test signed package and catalog parser contracts
         shell: bash
         run: |
@@ -199,7 +235,10 @@ jobs:
           python3 build/release.py verify \
             --iso release/NexusOS-OriginalKernel-x86_64.iso \
             --kernel build/nexus-kernel.elf \
-            --system-pack build/system-pack/NEXUS-SYSTEM.NXP
+            --system-pack build/system-pack/NEXUS-SYSTEM.NXP \
+            --offline-kit build/offline-kit/NEXUS-OFFLINE-KIT.TAR.GZ
+          test "$(stat -c %s release/NexusOS-OriginalKernel-x86_64.iso)" -eq 104857600
+          grep -q "^ISO_TARGET_BYTES=104857600$" release/BUILD-INFO.txt
           (cd release && sha256sum --check SHA256SUMS.txt)
           echo "Exact distributable ISO size:"
           stat --printf='%n %s bytes\n' release/NexusOS-OriginalKernel-x86_64.iso
@@ -397,11 +436,57 @@ jobs:
           grep -q "NEXUS INSTALLER SESSION READY" distributable-uefi.log
           grep -q "NEXUS K0 BOOT COMPLETE" distributable-uefi.log
           if grep -q "VIRTIO GPU: 2D resource attached; CPU raster buffer now drives GPU scanout" distributable-uefi.log; then
-            echo "UEFI boot used the VirtIO-GPU 2D scanout path."
+            echo "UEFI boot used the legacy VirtIO-GPU 2D scanout marker."
+          elif grep -q "DESKTOP: VirtIO GPU 2D backend initialized" distributable-uefi.log; then
+            echo "UEFI boot succeeded with the current VirtIO-GPU 2D presentation path."
+          elif grep -q "DESKTOP: using firmware framebuffer backend" distributable-uefi.log; then
+            echo "UEFI boot succeeded with firmware-framebuffer fallback; VirtIO-GPU was unavailable."
           else
-            grep -q "DESKTOP: using firmware framebuffer backend" distributable-uefi.log
-            echo "UEFI boot succeeded with firmware-framebuffer fallback; VirtIO-GPU acceleration was not initialized."
+            echo "UEFI boot reached the kernel but did not report a recognized display backend."
+            exit 1
           fi
+
+      - name: Verify Virgl 3D desktop composition and GPU pixel readback
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f virgl-desktop-serial.log virgl-host-gl.log /tmp/nexus-virgl-qemu.log
+          # GitHub's headless runner must expose a real GLX context to GTK;
+          # Xvfb defaults vary, so explicitly enable GLX and Mesa software GL.
+          if ! timeout -k 2s 30s env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+            xvfb-run -a -s "-screen 0 1280x720x24 +extension GLX +render -noreset" \
+            glxinfo -B | tee virgl-host-gl.log; then
+            echo "Mesa GLX preflight did not complete within 30 seconds."
+            exit 1
+          fi
+          grep -qi llvmpipe virgl-host-gl.log
+          set +e
+          timeout -k 2s 50s env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+            xvfb-run -a -s "-screen 0 1280x720x24 +extension GLX +render -noreset" \
+            qemu-system-x86_64 \
+              -machine q35 -cpu qemu64 -m 1024M \
+              -device virtio-gpu-gl-pci,id=virgl0 \
+              -cdrom release/NexusOS-OriginalKernel-x86_64.iso \
+              -boot d -display gtk,gl=on \
+              -serial file:virgl-desktop-serial.log \
+              -monitor none -no-reboot -no-shutdown \
+              >/tmp/nexus-virgl-qemu.log 2>&1
+          status=$?
+          set -e
+          if [[ "$status" -ne 124 && "$status" -ne 137 && "$status" -ne 0 ]]; then
+            cat /tmp/nexus-virgl-qemu.log
+            echo "Virgl QEMU exited unexpectedly: $status"
+            exit "$status"
+          fi
+          cat /tmp/nexus-virgl-qemu.log
+          cat virgl-desktop-serial.log
+          grep -q "VIRTIO GPU: Virgl context and fence-backed command queue ready" virgl-desktop-serial.log
+          grep -q "VIRTIO GPU: persistent Virgl textured desktop renderer initialized" virgl-desktop-serial.log
+          grep -q "VIRTIO GPU: Virgl desktop render-target pixel readback passed" virgl-desktop-serial.log
+          grep -q "VIRTIO GPU: textured depth-tested mesh pixel readback passed" virgl-desktop-serial.log
+          grep -q "VIRTIO GPU: desktop Virgl frame presented after fenced textured draw" virgl-desktop-serial.log
+          grep -q "DESKTOP: Virgl 3D textured GPU compositor enabled" virgl-desktop-serial.log
+          ! grep -q "NEXUS CPU EXCEPTION" virgl-desktop-serial.log
 
       - name: Boot-check the distributable ISO with legacy BIOS
         shell: bash
@@ -436,8 +521,10 @@ jobs:
             release/RELEASE-MANIFEST.TXT
             build/nexus-kernel.elf
             build/system-pack/NEXUS-SYSTEM.NXP
+            build/offline-kit/NEXUS-OFFLINE-KIT.TAR.GZ
             distributable-uefi.log
             distributable-bios.log
+            virgl-host-gl.log
             installed-uefi-serial.log
             installed-bios-serial.log
           if-no-files-found: error

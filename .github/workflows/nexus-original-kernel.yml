@@ -345,6 +345,16 @@ jobs:
             -o /tmp/nexus-usb-mouse-input-test
           /tmp/nexus-usb-mouse-input-test
 
+      - name: Test bounded input queue under pointer-motion flood
+        run: |
+          set -euo pipefail
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -DNEXUS_INPUT_HOST_TEST -Ikernel/src \
+            kernel/src/input.c kernel/src/usb_hid.c \
+            kernel/tests/input_queue_test.c \
+            -o /tmp/nexus-input-queue-test
+          /tmp/nexus-input-queue-test
+
       - name: Test PS/2 extended keyboard sequences and IntelliMouse wheel
         run: |
           cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
@@ -360,6 +370,14 @@ jobs:
             -Ikernel/src kernel/src/gpu.c kernel/tests/gpu_test.c \
             -o /tmp/nexus-gpu-test
           /tmp/nexus-gpu-test
+
+      - name: Test bounded Virgl 3D mesh command encoding
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/virgl_protocol.c \
+            kernel/tests/virgl_protocol_test.c \
+            -o /tmp/nexus-virgl-protocol-test
+          /tmp/nexus-virgl-protocol-test
 
       - name: Test firmware inventory and SMBIOS checksum handling
         run: |
@@ -460,7 +478,7 @@ jobs:
       - name: Build dual-mode ISO
         run: |
           chmod +x build/build-iso.sh
-          EXTRA_CFLAGS="-DNEXUS_STORAGE_SELFTEST -DNEXUS_INSTALLER_ENABLE_DESTRUCTIVE_WRITES" ./build/build-iso.sh
+          EXTRA_CFLAGS="-DNEXUS_STORAGE_SELFTEST -DNEXUS_INSTALLER_ENABLE_DESTRUCTIVE_WRITES -DNEXUS_POINTER_TRACE" ./build/build-iso.sh
 
       - name: Install boot payloads to a disposable disk and boot installed UEFI target via USB mass storage
         shell: bash
@@ -544,6 +562,7 @@ jobs:
           cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/nexus-input-hub-installer-vars.fd
           python3 build/test-qemu-input.py \
             --mode installer \
+            --skip-installer-firmware-click \
             --topology hub \
             --iso release/NexusOS-OriginalKernel-x86_64.iso \
             --disk /tmp/nexus-input-hub-installer-target.img \
@@ -551,11 +570,15 @@ jobs:
             --firmware-code /usr/share/OVMF/OVMF_CODE_4M.fd \
             --firmware-vars /tmp/nexus-input-hub-installer-vars.fd
 
-      - name: Verify kernel ELF and ISO
+      - name: Verify kernel ELF, data placement, and ISO
         run: |
           file build/nexus-kernel.elf release/NexusOS-OriginalKernel-x86_64.iso
           readelf -h build/nexus-kernel.elf
           readelf -l build/nexus-kernel.elf
+          echo "Process manager and staging-buffer symbols:"
+          nm -S -n build/nexus-kernel.elf | grep -E 'processes|process_image|next_pid|wipe_process_image|clear_slot|process_init'
+          echo "Compiled process-image wipe routine:"
+          objdump -d -Mintel --disassemble=wipe_process_image build/nexus-kernel.elf
           (cd release && sha256sum --check SHA256SUMS.txt)
 
       - name: Boot test - UEFI (OVMF)
@@ -634,7 +657,7 @@ jobs:
           grep -q "NEXUS STORAGE DISCOVERY READY" uefi-serial.log
           grep -q "NEXUS E1000 TX READY" uefi-serial.log
           grep -Eq "NEXUS VIRTIO-NET TX/RX READY|VIRTIO NET: RX/TX virtqueue setup failed" uefi-serial.log
-          grep -Eq "VIRTIO GPU: 2D resource attached; CPU raster buffer now drives GPU scanout|DESKTOP: using firmware framebuffer backend" uefi-serial.log
+          grep -Eq "VIRTIO GPU: 2D resource attached; CPU raster buffer now drives GPU scanout|DESKTOP: VirtIO GPU 2D backend initialized|DESKTOP: using firmware framebuffer backend" uefi-serial.log
           grep -q "NEXUS DHCP READY" uefi-serial.log
           grep -q "PCI: functions discovered:" uefi-serial.log
           grep -q "NEXUS IOAPIC PROBE READY" uefi-serial.log
@@ -644,6 +667,7 @@ jobs:
           grep -q "NEXUS NVME IDENTIFY READY" uefi-serial.log
           grep -q "NVMe: model:" uefi-serial.log
           grep -q "NEXUS NVME NAMESPACE READY" uefi-serial.log
+          grep -q "NEXUS NVME SMART HEALTH READY" uefi-serial.log
           grep -q "NVMe: namespace count:" uefi-serial.log
           grep -q "NVMe: namespace logical block bytes:" uefi-serial.log
           grep -q "NEXUS NVME BLOCK DEVICE READY" uefi-serial.log
@@ -666,10 +690,12 @@ jobs:
           grep -q "AHCI: connected ports:" uefi-serial.log
           grep -q "AHCI: ports implemented:" uefi-serial.log
           grep -q "NEXUS K2 MULTITASKING SCHEDULER READY" uefi-serial.log
+          grep -q "NEXUS SCHEDULER ACCOUNTING READY" uefi-serial.log
           grep -q "NEXUS INSTALLER SESSION READY" uefi-serial.log
           grep -q "NEXUS INSTALLER WRITE GATE ENABLED" uefi-serial.log
           grep -q "NEXUS BOOT MODE: DEDICATED INSTALLER" uefi-serial.log
           grep -q "NEXUS KEYBOARD INPUT READY" uefi-serial.log
+          grep -q "NEXUS PROCESS TABLE READY" uefi-serial.log
           grep -q "NEXUS K0 BOOT COMPLETE" uefi-serial.log
 
       - name: Boot-test the Realtek RTL8139-only internet path
@@ -878,14 +904,16 @@ jobs:
           grep -q "NEXUS STORAGE DISCOVERY READY" bios-serial.log
           grep -q "STORAGE: controller " bios-serial.log
           grep -q "NEXUS K2 MULTITASKING SCHEDULER READY" bios-serial.log
+          grep -q "NEXUS SCHEDULER ACCOUNTING READY" bios-serial.log
           grep -q "NEXUS BOOT MODE: DEDICATED INSTALLER" bios-serial.log
+          grep -q "NEXUS PROCESS TABLE READY" bios-serial.log
           grep -q "NEXUS K0 BOOT COMPLETE" bios-serial.log
 
       - name: Test the graphical installer on a disposable NVMe target
         shell: bash
         run: |
           set -euo pipefail
-          EXTRA_CFLAGS="-DNEXUS_INSTALLER_ENABLE_DESTRUCTIVE_WRITES" ./build/build-iso.sh
+          EXTRA_CFLAGS="-DNEXUS_INSTALLER_ENABLE_DESTRUCTIVE_WRITES -DNEXUS_POINTER_TRACE" ./build/build-iso.sh
           truncate -s 16G /tmp/nexus-ui-target.img
           cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/nexus-ui-vars.fd
           rm -f /tmp/nexus-installer-qmp.sock installer-ui-serial.log
@@ -1081,7 +1109,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          EXTRA_CFLAGS="-DNEXUS_INSTALLER_ENABLE_DESTRUCTIVE_WRITES" ./build/build-iso.sh
+          EXTRA_CFLAGS="-DNEXUS_INSTALLER_ENABLE_DESTRUCTIVE_WRITES -DNEXUS_POINTER_TRACE" ./build/build-iso.sh
           truncate -s 16G /tmp/nexus-sata-target.img /tmp/nexus-sata-decoy.img
           cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/nexus-sata-vars.fd
           rm -f /tmp/nexus-sata-installer-qmp.sock installer-sata-serial.log

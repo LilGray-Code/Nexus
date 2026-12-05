@@ -15,6 +15,12 @@ bool paging_map_mmio_page(uint64_t physical_address,
 bool paging_map_mmio_page_temporary(
     uint64_t physical_address, volatile uint32_t **virtual_address);
 bool paging_enable_nx(void);
+/* Ensure the kernel's zero-initialized image range has valid mappings. */
+bool paging_map_kernel_bss(uint64_t virtual_base, uint64_t physical_base,
+                          uint64_t bss_start, uint64_t bss_end);
+bool paging_kernel_mapping_present(uint64_t virtual_address);
+/* Re-apply the kernel BSS mapping to the currently active CR3. */
+bool paging_refresh_kernel_bss(void);
 /* Reserve every page-table frame reachable from the active CR3. */
 bool paging_reserve_boot_page_tables(void);
 bool paging_nx_enabled(void);

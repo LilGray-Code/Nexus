@@ -33,41 +33,44 @@ framebuffer desktop; it is not a Linux, Debian, or FreeBSD distribution.
   or modifying them. This is discovery/resource inventory only: Intel, AMD,
   and NVIDIA command engines are not initialized, no native 3D driver is
   shipped for those devices, and their 2D/3D acceleration flags remain false.
-- VirtIO GPU continues to provide a real 2D resource/scanout/transfer command
-  path, but the desktop pixels are still rasterized by the CPU and uploaded
-  through TRANSFER_TO_HOST_2D; this is host scanout, not accelerated desktop
-  rendering. When a VirtIO GPU advertises VIRGL and returns a supported Virgl
-  capset, the driver now negotiates optional VIRGL/CONTEXT_INIT features,
-  creates a Virgl context, and exposes a bounded 64 KiB command-stream submit
-  path. Every submit requests a fence and waits for the matching completion
-  response. The driver also supports a bounded set of 64 host-side 3D
-  resources using RESOURCE_CREATE_3D, context attach/detach, and RESOURCE_UNREF,
-  with tracked handles and cleanup retries. For a tracked 2D render-target
-  resource it can encode and submit a real Virgl surface-create, framebuffer
-  bind, color-clear, unbind, and surface-destroy command stream; it increments
-  its fenced-clear counter only after the matching completion fence returns.
-  The command stream encoder has host-side layout/bounds regression coverage.
-  This is a first device-rendering workload, not an accelerated desktop: Nexus
-  does not read pixels back to verify the clear result, and a Virgl host may
-  execute through either a physical GPU or a software renderer. Consequently
-  the kernel still does not label this as verified hardware acceleration.
-  The driver also queries the
-  VirtIO-GPU display-info table (up to 16 virtual scanouts), prefers an enabled
-  output matching the firmware surface size, and selects an enabled fallback
-  output when the exact mode is unavailable. The desktop still binds one
-  scanout and does not yet provide independent per-monitor framebuffers,
-  hotplug mode management, HDR, VRR, or hardware composition. These resources
-  are not yet exposed as guest-mapped VRAM and are not used as render targets
-  by the desktop. This proves only context/queue/resource protocol operations,
-  not successful 3D
-  drawing: the kernel still does not compile shaders, execute a draw workload,
-  or present GPU-rendered frames. The 2D/3D acceleration flags therefore remain
-  false. There is no Vulkan ICD, OpenGL/Mesa Gallium frontend,
-  shader compiler, userspace graphics ABI, asynchronous GPU scheduler, or
-  general GPU memory manager yet. The driver records advertised Venus and
-  gfxstream capsets when present, but does not create those context types or
-  implement their Vulkan/GLES streaming protocols; capset detection is not
-  Vulkan compatibility or Vulkan API support.
+- VirtIO GPU has two desktop paths. The compatible 2D backend continues to
+  provide scanout and a safe upload fallback. When a device advertises VIRGL
+  and a compatible capset, Nexus now also creates a persistent Virgl context,
+  allocates tracked target/texture/vertex resources, uploads the CPU-built UI
+  surface as a texture, and submits a TGSI-shader textured full-screen quad
+  through DRAW_VBO. The host GPU renderer rasterizes that quad into a Virgl
+  render target, which is then bound and flushed to the display scanout. Every
+  draw is fence-backed; the GPU Terminal command exposes renderer state,
+  presented/failed frame counts, and the last completion fence. The renderer is
+  enabled only after a real fenced draw and scanout flush succeeds. A failed
+  3D path attempts to return to the existing VirtIO 2D presentation path, then
+  to the firmware framebuffer. The CPU still rasterizes the UI widgets and
+  glyphs into the source surface; the GPU performs the final textured
+  composition/draw, not yet every primitive in the UI. A Virgl host may execute
+  through a physical GPU or a software renderer, so guest-side fence success
+  does not establish which host device did the work. The QEMU Virgl test uses
+  the host's Virgl renderer and is distinct from physical-GPU certification.
+  This is not yet a general OpenGL/Vulkan API: there is no guest OpenGL/Mesa
+  frontend, Vulkan ICD, reusable shader compiler, asynchronous GPU scheduler,
+  complete GPU memory manager, or native Intel/AMD/NVIDIA command-engine driver.
+  The driver also queries up to 16 VirtIO scanouts, but independent
+  per-monitor framebuffers, hotplug mode recovery, HDR and VRR remain future
+  work. Advertised Venus/gfxstream capsets are discovery only, not Vulkan/GLES
+  compatibility.
+- A native System Monitor view (F6, the MONITOR Home tile, Start, or the
+  taskbar) collects bounded, read-only state from the custom kernel's CPU,
+  physical-memory/DMA allocator, process, disk, Ethernet, PnP/driver, service,
+  display and VirtIO-GPU interfaces. It reports measured busy/idle scheduler
+  ticks and recent BSP utilization at 10 ms timer resolution, per-context
+  runtime/dispatch counts, and native ELF execution CPU/wall time plus peak
+  private user-mapped page bytes from the ELF segments and stack. It also reads
+  the standard NVMe SMART/Health log when available, including controller
+  temperature, available spare, wear percentage, power-on hours, unsafe
+  shutdowns, media errors and error-log count. These are explicitly BSP and
+  synchronous-process metrics, not whole-package multicore utilization or
+  total per-process kernel page-table memory. Unsupported or unavailable
+  devices are reported as unavailable. SATA SMART, fan/battery sensors and
+  physical Intel/AMD/NVIDIA GPU engine telemetry remain unimplemented.
 - A framebuffer desktop with Home, Files, Browser, Settings, Terminal, and
   Installer views, plus keyboard and mouse input. The shell supports movable,
   resizable app windows, left/right edge snapping, top-edge maximize, minimize,
@@ -274,7 +277,7 @@ Linux compatibility runtime. User changes still belong on the writable Nexus
 Data volume, not in the immutable boot pack.
 
 - Performance work includes a tested contiguous-copy optimization for the kernel log ring and a before/after microbenchmark. See [`docs/development/PERFORMANCE.md`](docs/development/PERFORMANCE.md) for host results, measurement limits, and subsystem-specific optimization guardrails.
-- Kernel developer diagnostics include a bounded 4 KiB serial-log history, a 128-event boot/scheduler trace ring, and read-only Terminal commands for CPU, PCI, driver, network, storage, and system summaries. The current tools and known limitations are documented in [`docs/development/DEVELOPER-TOOLS.md`](docs/development/DEVELOPER-TOOLS.md); this is not yet a userspace PTY shell or full kernel debugger.
+- Kernel developer diagnostics include a bounded 4 KiB serial-log history, a 128-event boot/scheduler trace ring, and read-only Terminal commands for CPU, PCI, driver, network, storage, frame-pacing, and system summaries. The current tools and known limitations are documented in [`docs/development/DEVELOPER-TOOLS.md`](docs/development/DEVELOPER-TOOLS.md); this is not yet a userspace PTY shell or full kernel debugger.
 - Hardware support is tracked by a bounded PCI PnP/driver registry with subsystem-aware matching, dependency-gated loading, guarded unload/update, failure history, and recovery rescans. See the [hardware compatibility matrix](docs/hardware/DRIVER-COMPATIBILITY.md) and [machine-readable compatibility database](docs/hardware/driver-compatibility.csv) for the exact devices and limitations; detected hardware is not automatically treated as supported.
 - QA is organized in a [subsystem test matrix](docs/quality/test-matrix.csv) with a [testing strategy and evidence policy](docs/quality/TESTING-STRATEGY.md). The central quality workflow audits coverage and runs sanitized host smoke tests; focused workflows cover storage/filesystems, networking/Wi-Fi, USB, graphics/display, security, installers, BIOS/UEFI QEMU and distributable ISO boots. Physical validation remains explicitly pending until a machine-specific report is recorded in [the hardware validation template](docs/quality/PHYSICAL-HARDWARE-VALIDATION.md).
 

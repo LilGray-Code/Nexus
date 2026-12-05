@@ -4,6 +4,8 @@
 #include "memory.h"
 #include "paging.h"
 #include "serial.h"
+#include "scheduler.h"
+#include "timer.h"
 #include "usermode.h"
 #include "vfs.h"
 
@@ -20,6 +22,10 @@ struct nexus_process {
     uint64_t entry_point;
     uint64_t stack_pointer;
     uint64_t exit_status;
+    uint64_t cpu_time_ticks;
+    uint64_t wall_time_ticks;
+    uint64_t image_size_bytes;
+    uint64_t peak_user_mapped_bytes;
     char name[NEXUS_PROCESS_NAME_MAX];
     uint8_t kernel_stack[PROCESS_KERNEL_STACK_SIZE]
         __attribute__((aligned(16)));
@@ -27,8 +33,10 @@ struct nexus_process {
 
 static struct nexus_process processes[NEXUS_PROCESS_MAX];
 static uint32_t next_pid = 1U;
-static uint8_t process_image[PROCESS_MAX_IMAGE_SIZE]
-    __attribute__((aligned(16)));
+#define PROCESS_IMAGE_PAGE_COUNT \
+    ((PROCESS_MAX_IMAGE_SIZE + NEXUS_PAGE_SIZE - 1U) / NEXUS_PAGE_SIZE)
+static uint8_t *process_image;
+static uint64_t process_image_physical;
 
 #define PROCESS_PTE_PRESENT 0x001ULL
 #define PROCESS_PTE_LARGE   0x080ULL
@@ -112,9 +120,73 @@ static bool process_kernel_mapping_probe(const char *stage,
     return false;
 }
 
-static void wipe_process_image(void) {
+/*
+ * ELF file staging is backed by allocator-owned contiguous pages and accessed
+ * through the HHDM. Keeping a megabyte in static BSS depended on every byte of
+ * that large image segment remaining mapped by the bootloader page tables;
+ * some valid UEFI layouts leave sparse BSS pages unmapped.
+ */
+static bool process_calculate_user_mapped_bytes(
+    const struct nexus_elf64_image *image, uint64_t *result) {
+    if (image == NULL || result == NULL ||
+        image->segment_count > NEXUS_ELF64_MAX_LOAD_SEGMENTS) return false;
+
+    /* One dedicated user stack page is always mapped by the ELF loader. */
+    uint64_t total = NEXUS_PAGE_SIZE;
+    for (uint16_t i = 0U; i < image->segment_count; ++i) {
+        const struct nexus_elf64_segment *segment = &image->segments[i];
+        if (segment->memory_size == 0U ||
+            segment->virtual_address > UINT64_MAX - segment->memory_size)
+            return false;
+        const uint64_t start =
+            segment->virtual_address & ~(NEXUS_PAGE_SIZE - 1U);
+        const uint64_t byte_end =
+            segment->virtual_address + segment->memory_size;
+        if (byte_end > UINT64_MAX - (NEXUS_PAGE_SIZE - 1U)) return false;
+        const uint64_t end =
+            (byte_end + NEXUS_PAGE_SIZE - 1U) & ~(NEXUS_PAGE_SIZE - 1U);
+        if (end < start || end - start > UINT64_MAX - total) return false;
+        total += end - start;
+    }
+    *result = total;
+    return true;
+}
+
+static bool process_image_buffer_init(void) {
+    if (process_image != NULL) return true;
+
+    uint64_t physical = 0U;
+    if (!memory_alloc_contiguous_pages(PROCESS_IMAGE_PAGE_COUNT, 0U,
+                                       &physical)) {
+        serial_write("PROCESS: unable to allocate contiguous ELF staging pages\r\n");
+        return false;
+    }
+    uint8_t *mapped = (uint8_t *)memory_phys_to_virt(physical);
+    if (mapped == NULL) {
+        (void)memory_free_contiguous_pages(
+            physical, PROCESS_IMAGE_PAGE_COUNT);
+        serial_write("PROCESS: ELF staging pages have no HHDM mapping\r\n");
+        return false;
+    }
+
+    process_image_physical = physical;
+    process_image = mapped;
+    for (size_t i = 0U; i < PROCESS_MAX_IMAGE_SIZE; ++i)
+        process_image[i] = 0U;
+
+    serial_write("PROCESS: allocator-backed ELF image buffer physical/bytes=");
+    serial_write_hex(process_image_physical);
+    serial_write("/");
+    serial_write_hex(PROCESS_MAX_IMAGE_SIZE);
+    serial_write("\r\n");
+    return true;
+}
+
+static void wipe_process_image(size_t length) {
+    if (process_image == NULL) return;
+    if (length > PROCESS_MAX_IMAGE_SIZE) length = PROCESS_MAX_IMAGE_SIZE;
     volatile uint8_t *bytes = process_image;
-    for (size_t i = 0U; i < PROCESS_MAX_IMAGE_SIZE; ++i) bytes[i] = 0U;
+    for (size_t i = 0U; i < length; ++i) bytes[i] = 0U;
 }
 
 static void clear_slot(struct nexus_process *process) {
@@ -197,15 +269,23 @@ static bool copy_process_name(char destination[NEXUS_PROCESS_NAME_MAX],
     return true;
 }
 
-void process_init(void) {
+bool process_init(void) {
+    if (!paging_refresh_kernel_bss()) {
+        serial_write("PROCESS: kernel BSS mapping refresh failed during init\r\n");
+        return false;
+    }
     for (size_t i = 0; i < NEXUS_PROCESS_MAX; ++i) {
         if (!process_kernel_mapping_probe("init", &processes[i].exit_status)) {
             serial_write("PROCESS: process table mapping failed during init\r\n");
-            return;
+            return false;
         }
         clear_slot(&processes[i]);
     }
     next_pid = 1U;
+    if (!process_image_buffer_init())
+        serial_write("PROCESS: file-based ELF execution unavailable until staging memory is allocated\r\n");
+    serial_write("NEXUS PROCESS TABLE READY\r\n");
+    return true;
 }
 
 bool process_spawn_elf(const char *name, const void *image, size_t image_size,
@@ -218,6 +298,9 @@ bool process_spawn_elf(const char *name, const void *image, size_t image_size,
 
     struct nexus_elf64_image parsed;
     if (!nexus_elf64_parse(image, image_size, &parsed)) return false;
+    uint64_t mapped_user_bytes = 0U;
+    if (!process_calculate_user_mapped_bytes(&parsed, &mapped_user_bytes))
+        return false;
 
     struct nexus_process *process = find_available_slot();
     if (process == NULL) return false;
@@ -244,6 +327,10 @@ bool process_spawn_elf(const char *name, const void *image, size_t image_size,
     process->entry_point = entry_point;
     process->stack_pointer = stack_pointer;
     process->exit_status = UINT64_MAX;
+    process->cpu_time_ticks = 0U;
+    process->wall_time_ticks = 0U;
+    process->image_size_bytes = image_size;
+    process->peak_user_mapped_bytes = mapped_user_bytes;
     for (size_t i = 0; i < NEXUS_PROCESS_NAME_MAX; ++i) {
         process->name[i] = process_name[i];
     }
@@ -259,6 +346,9 @@ bool process_run(uint32_t pid, uint64_t *exit_status) {
                                       &process->exit_status)) return false;
 
     process->state = NEXUS_PROCESS_RUNNING;
+    const uint64_t process_cpu_start =
+        scheduler_current_runtime_ticks();
+    const uint64_t process_wall_start = timer_ticks();
     const uint64_t process_root = process->address_space;
     const uint64_t process_entry = process->entry_point;
     const uint64_t process_stack = process->stack_pointer;
@@ -268,6 +358,19 @@ bool process_run(uint32_t pid, uint64_t *exit_status) {
     const bool executed =
         usermode_execute(process_root, process_entry, process_stack,
                          kernel_stack_top, &status);
+    const uint64_t process_cpu_end =
+        scheduler_current_runtime_ticks();
+    const uint64_t process_wall_end = timer_ticks();
+    const uint64_t cpu_elapsed = process_cpu_end >= process_cpu_start
+        ? process_cpu_end - process_cpu_start : 0U;
+    const uint64_t wall_elapsed = process_wall_end >= process_wall_start
+        ? process_wall_end - process_wall_start : 0U;
+    process->cpu_time_ticks =
+        UINT64_MAX - process->cpu_time_ticks < cpu_elapsed
+            ? UINT64_MAX : process->cpu_time_ticks + cpu_elapsed;
+    process->wall_time_ticks =
+        UINT64_MAX - process->wall_time_ticks < wall_elapsed
+            ? UINT64_MAX : process->wall_time_ticks + wall_elapsed;
     if (!process_kernel_mapping_probe("after user return",
                                       &process->exit_status)) {
         serial_write("PROCESS: kernel mapping lost during user execution\r\n");
@@ -324,6 +427,11 @@ static bool process_execute_file_internal(
         if (error != NULL) *error = NEXUS_PROCESS_ERROR_TOO_LARGE;
         return false;
     }
+    if (!process_image_buffer_init()) {
+        vfs_close(&file);
+        if (error != NULL) *error = NEXUS_PROCESS_ERROR_NO_MEMORY;
+        return false;
+    }
 
     size_t total_read = 0U;
     while (total_read < file_size) {
@@ -334,7 +442,11 @@ static bool process_execute_file_internal(
         if (!vfs_read(&file, process_image + total_read, amount,
                       &bytes_read) || bytes_read == 0U) {
             vfs_close(&file);
-            wipe_process_image();
+            const size_t partial_bytes = total_read <= PROCESS_MAX_IMAGE_SIZE -
+                (bytes_read <= amount ? bytes_read : amount)
+                ? total_read + (bytes_read <= amount ? bytes_read : amount)
+                : PROCESS_MAX_IMAGE_SIZE;
+            wipe_process_image(partial_bytes);
             if (error != NULL) *error = NEXUS_PROCESS_ERROR_IO;
             return false;
         }
@@ -343,16 +455,16 @@ static bool process_execute_file_internal(
     vfs_close(&file);
 
     if (!has_available_slot()) {
-        wipe_process_image();
+        wipe_process_image(total_read);
         if (error != NULL) *error = NEXUS_PROCESS_ERROR_TABLE_FULL;
         return false;
     }
 
     uint32_t pid = 0U;
     const bool spawned = process_spawn_elf(name, process_image, total_read, &pid);
-    /* The ELF loader has copied the image into its address space; erase the
-     * shared staging buffer before running untrusted user code. */
-    wipe_process_image();
+    /* The ELF loader has copied the image into its address space; erase only
+     * the bytes actually read before running untrusted user code. */
+    wipe_process_image(total_read);
     if (!spawned) {
         if (error != NULL) *error = NEXUS_PROCESS_ERROR_BAD_ELF;
         return false;
@@ -396,6 +508,11 @@ bool process_get_info(size_t slot, struct nexus_process_info *info) {
     info->pid = processes[slot].pid;
     info->state = processes[slot].state;
     info->exit_status = processes[slot].exit_status;
+    info->cpu_time_ticks = processes[slot].cpu_time_ticks;
+    info->wall_time_ticks = processes[slot].wall_time_ticks;
+    info->image_size_bytes = processes[slot].image_size_bytes;
+    info->peak_user_mapped_bytes =
+        processes[slot].peak_user_mapped_bytes;
     for (size_t i = 0; i < NEXUS_PROCESS_NAME_MAX; ++i) {
         info->name[i] = processes[slot].name[i];
     }

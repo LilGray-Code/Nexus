@@ -196,18 +196,24 @@ static bool paging_map_kernel_bss_page(
     const size_t leaf_index =
         (size_t)((virtual_address >> 12) & 0x1FFU);
     uint64_t leaf = table[leaf_index];
-    if ((leaf & PAGE_PRESENT) != 0U) {
-        if ((leaf & PAGE_ADDRESS_MASK) != physical_address) {
-            serial_write("PAGING: BSS leaf mismatch va/leaf/expected=");
-            serial_write_hex(virtual_address);
-            serial_write("/");
-            serial_write_hex(leaf);
-            serial_write("/");
-            serial_write_hex(physical_address);
-            serial_write("\\r\\n");
-            return false;
-        }
-    } else {
+    if ((leaf & PAGE_PRESENT) != 0U &&
+        (leaf & PAGE_ADDRESS_MASK) != physical_address) {
+        /*
+         * The linker bounds and Limine executable-address response identify
+         * the authoritative physical backing for kernel BSS. A stale or
+         * corrupted 4 KiB leaf must not leave live kernel globals aliased to
+         * another frame (notably physical page zero). Repair only this
+         * linker-owned BSS leaf; large-page mismatches are rejected above.
+         */
+        serial_write("PAGING: repairing kernel BSS leaf va/old/expected=");
+        serial_write_hex(virtual_address);
+        serial_write("/");
+        serial_write_hex(leaf);
+        serial_write("/");
+        serial_write_hex(physical_address);
+        serial_write("\\r\\n");
+        leaf = physical_address | PAGE_PRESENT;
+    } else if ((leaf & PAGE_PRESENT) == 0U) {
         leaf = physical_address | PAGE_PRESENT;
     }
 

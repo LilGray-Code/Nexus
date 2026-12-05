@@ -2453,7 +2453,7 @@ static void desktop_monitor_draw(uint64_t x, uint64_t y,
             &snapshot.nvme_health;
         char health_line[96] = "NVME ";
         char number[21];
-        used = 5U;
+        size_t used = 5U;
         if (health->temperature_valid) {
             const char temperature_label[] = "TEMP ";
             for (size_t i = 0U; temperature_label[i] != '\0' &&

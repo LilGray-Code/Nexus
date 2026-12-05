@@ -99,6 +99,11 @@ static void test_textured_quad_stream(void) {
             assert(object == 0U && payload == 12U);
             assert(stream[cursor + 2U] == 6U);
             assert(stream[cursor + 3U] == 4U);
+            assert(stream[cursor + 4U] == 0U); /* non-indexed */
+            assert(stream[cursor + 5U] == 1U); /* one instance */
+            assert(stream[cursor + 10U] == 0U); /* min vertex */
+            assert(stream[cursor + 11U] == 5U); /* max vertex: six vertices */
+            assert(stream[cursor + 12U] == 0U); /* no stream-output count */
             found_draw = true;
         }
         cursor += 1U + payload;

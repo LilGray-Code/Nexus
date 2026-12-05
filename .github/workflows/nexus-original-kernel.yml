@@ -345,6 +345,16 @@ jobs:
             -o /tmp/nexus-usb-mouse-input-test
           /tmp/nexus-usb-mouse-input-test
 
+      - name: Test bounded input queue under pointer-motion flood
+        run: |
+          set -euo pipefail
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -DNEXUS_INPUT_HOST_TEST -Ikernel/src \
+            kernel/src/input.c kernel/src/usb_hid.c \
+            kernel/tests/input_queue_test.c \
+            -o /tmp/nexus-input-queue-test
+          /tmp/nexus-input-queue-test
+
       - name: Test PS/2 extended keyboard sequences and IntelliMouse wheel
         run: |
           cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
@@ -677,6 +687,7 @@ jobs:
           grep -q "NEXUS INSTALLER WRITE GATE ENABLED" uefi-serial.log
           grep -q "NEXUS BOOT MODE: DEDICATED INSTALLER" uefi-serial.log
           grep -q "NEXUS KEYBOARD INPUT READY" uefi-serial.log
+          grep -q "NEXUS PROCESS TABLE READY" uefi-serial.log
           grep -q "NEXUS K0 BOOT COMPLETE" uefi-serial.log
 
       - name: Boot-test the Realtek RTL8139-only internet path
@@ -887,6 +898,7 @@ jobs:
           grep -q "NEXUS K2 MULTITASKING SCHEDULER READY" bios-serial.log
           grep -q "NEXUS SCHEDULER ACCOUNTING READY" bios-serial.log
           grep -q "NEXUS BOOT MODE: DEDICATED INSTALLER" bios-serial.log
+          grep -q "NEXUS PROCESS TABLE READY" bios-serial.log
           grep -q "NEXUS K0 BOOT COMPLETE" bios-serial.log
 
       - name: Test the graphical installer on a disposable NVMe target

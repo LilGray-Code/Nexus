@@ -357,7 +357,7 @@ static bool service_desktop_start(void *c) {
     }
     return desktop_show(service_framebuffer);
 }
-static bool service_process_start(void *c) { (void)c; process_init(); return true; }
+static bool service_process_start(void *c) { (void)c; return process_init(); }
 static bool register_boot_services(void) {
     static const char *const graphics_dep[] = {"platform.pci"};
     static const char *const netdev_dep[] = {"platform.pci"};

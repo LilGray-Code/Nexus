@@ -269,17 +269,23 @@ static bool copy_process_name(char destination[NEXUS_PROCESS_NAME_MAX],
     return true;
 }
 
-void process_init(void) {
+bool process_init(void) {
+    if (!paging_refresh_kernel_bss()) {
+        serial_write("PROCESS: kernel BSS mapping refresh failed during init\r\n");
+        return false;
+    }
     for (size_t i = 0; i < NEXUS_PROCESS_MAX; ++i) {
         if (!process_kernel_mapping_probe("init", &processes[i].exit_status)) {
             serial_write("PROCESS: process table mapping failed during init\r\n");
-            return;
+            return false;
         }
         clear_slot(&processes[i]);
     }
     next_pid = 1U;
     if (!process_image_buffer_init())
         serial_write("PROCESS: file-based ELF execution unavailable until staging memory is allocated\r\n");
+    serial_write("NEXUS PROCESS TABLE READY\r\n");
+    return true;
 }
 
 bool process_spawn_elf(const char *name, const void *image, size_t image_size,

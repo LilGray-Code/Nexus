@@ -12,6 +12,10 @@
 #define PS2_COMMAND_PORT 0x64U
 #define INPUT_EVENT_QUEUE_SIZE NEXUS_INPUT_EVENT_QUEUE_SIZE
 #define INPUT_EVENT_QUEUE_MASK (INPUT_EVENT_QUEUE_SIZE - 1U)
+/* Leave 32 slots for keyboard, click and wheel transitions under motion floods. */
+#define INPUT_EVENT_QUEUE_RESERVED 32U
+#define INPUT_EVENT_QUEUE_MOTION_LIMIT \
+    (INPUT_EVENT_QUEUE_SIZE - 1U - INPUT_EVENT_QUEUE_RESERVED)
 _Static_assert((INPUT_EVENT_QUEUE_SIZE & INPUT_EVENT_QUEUE_MASK) == 0U,
                "input event queue size must be a power of two");
 #define GAMEPAD_QUEUE_SIZE 64U
@@ -30,6 +34,9 @@ static volatile uint8_t gamepad_tail;
 static volatile uint8_t event_head;
 static volatile uint8_t event_tail;
 static volatile uint32_t event_drop_count;
+/* Mouse button state at the consumer boundary is the baseline for the first
+ * unread event in the ring. */
+static uint32_t delivered_mouse_buttons;
 static uint8_t mouse_packet[4];
 static uint8_t mouse_packet_index;
 static uint8_t mouse_packet_length = PS2_MOUSE_PACKET_STANDARD;
@@ -186,12 +193,55 @@ void input_test_keyboard_scancode(uint8_t scancode) {
 }
 #endif
 
+static uint8_t input_queue_depth(void) {
+    return (uint8_t)(event_tail - event_head);
+}
+
+/* Find the pointer button state immediately preceding an unread queue offset.
+ * Keyboard entries do not alter pointer state and are skipped. */
+static uint32_t input_queue_buttons_before(uint8_t offset) {
+    for (uint8_t back = offset; back > 0U; --back) {
+        const uint8_t index = (uint8_t)(
+            (event_head + back - 1U) & INPUT_EVENT_QUEUE_MASK);
+        if (event_queue[index].type == NEXUS_INPUT_MOUSE)
+            return event_queue[index].mouse_buttons;
+    }
+    return delivered_mouse_buttons;
+}
+
+static uint32_t input_queue_last_mouse_buttons(uint8_t depth) {
+    return input_queue_buttons_before(depth);
+}
+
+/* An unread mouse report is expendable only when it carries no wheel data and
+ * does not change button state. This protects clicks and both scroll axes. */
+static bool input_queue_entry_is_motion(uint8_t offset, uint8_t depth) {
+    if (offset >= depth) return false;
+    const uint8_t index = (uint8_t)(
+        (event_head + offset) & INPUT_EVENT_QUEUE_MASK);
+    const struct nexus_input_event *queued = &event_queue[index];
+    return queued->type == NEXUS_INPUT_MOUSE &&
+           queued->mouse_wheel == 0 &&
+           queued->mouse_horizontal_wheel == 0 &&
+           queued->mouse_buttons == input_queue_buttons_before(offset);
+}
+
+static void input_queue_remove(uint8_t offset, uint8_t depth) {
+    for (uint8_t i = offset; (uint8_t)(i + 1U) < depth; ++i) {
+        const uint8_t destination = (uint8_t)(
+            (event_head + i) & INPUT_EVENT_QUEUE_MASK);
+        const uint8_t source = (uint8_t)(
+            (event_head + i + 1U) & INPUT_EVENT_QUEUE_MASK);
+        event_queue[destination] = event_queue[source];
+    }
+    event_tail = (uint8_t)((event_tail - 1U) & INPUT_EVENT_QUEUE_MASK);
+}
+
 static void queue_event(const struct nexus_input_event *event) {
     if (event == NULL) return;
 
-    /* Mouse reports can arrive much faster than the framebuffer is redrawn.
-     * Combine adjacent motion reports only while the button state is identical:
-     * press/release edges therefore remain distinct and keep their ordering. */
+    /* Combine adjacent mouse reports only while the button state is identical;
+     * press/release edges therefore remain distinct and ordered. */
     if (event->type == NEXUS_INPUT_MOUSE && event_head != event_tail) {
         const uint8_t previous_index = (uint8_t)(
             (event_tail - 1U) & INPUT_EVENT_QUEUE_MASK);
@@ -223,15 +273,40 @@ static void queue_event(const struct nexus_input_event *event) {
         }
     }
 
-    const uint8_t next = (uint8_t)((event_tail + 1U) & INPUT_EVENT_QUEUE_MASK);
-    if (next == event_head) {
-        /* Preserve queued key/button transitions and make overload observable. */
+    uint8_t depth = input_queue_depth();
+    const bool pointer_motion =
+        event->type == NEXUS_INPUT_MOUSE &&
+        event->mouse_wheel == 0 &&
+        event->mouse_horizontal_wheel == 0 &&
+        event->mouse_buttons == input_queue_last_mouse_buttons(depth);
+
+    /* High-rate pointer reports yield before consuming transition capacity. */
+    if (pointer_motion && depth >= INPUT_EVENT_QUEUE_MOTION_LIMIT) {
         if (event_drop_count != UINT32_MAX) ++event_drop_count;
         return;
     }
+
+    const uint8_t capacity = (uint8_t)(INPUT_EVENT_QUEUE_SIZE - 1U);
+    if (depth >= capacity) {
+        /* At hard capacity, reclaim a state-neutral motion report before
+         * rejecting a new key make/break, click or wheel transition. */
+        bool reclaimed = false;
+        for (uint8_t offset = 0U; offset < depth; ++offset) {
+            if (!input_queue_entry_is_motion(offset, depth)) continue;
+            input_queue_remove(offset, depth);
+            depth = (uint8_t)(depth - 1U);
+            reclaimed = true;
+            break;
+        }
+        if (!reclaimed) {
+            if (event_drop_count != UINT32_MAX) ++event_drop_count;
+            return;
+        }
+    }
+
     event_queue[event_tail] = *event;
     __asm__ volatile ("" : : : "memory");
-    event_tail = next;
+    event_tail = (uint8_t)((event_tail + 1U) & INPUT_EVENT_QUEUE_MASK);
 }
 
 static uint64_t input_interrupt_save(void) {
@@ -258,6 +333,7 @@ bool input_init(void) {
     event_head = 0;
     event_tail = 0;
     event_drop_count = 0U;
+    delivered_mouse_buttons = 0U;
     gamepad_head = 0U;
     gamepad_tail = 0U;
     mouse_packet_index = 0U;
@@ -516,6 +592,8 @@ bool input_pop_event(struct nexus_input_event *event) {
     }
     __asm__ volatile ("" : : : "memory");
     *event = event_queue[event_head];
+    if (event->type == NEXUS_INPUT_MOUSE)
+        delivered_mouse_buttons = event->mouse_buttons;
     event_head = (uint8_t)((event_head + 1U) & INPUT_EVENT_QUEUE_MASK);
     input_interrupt_restore(interrupt_flags);
     return true;

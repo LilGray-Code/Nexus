@@ -62,12 +62,13 @@ framebuffer desktop; it is not a Linux, Debian, or FreeBSD distribution.
   physical-memory/DMA allocator, process, disk, Ethernet, PnP/driver, service,
   display and VirtIO-GPU interfaces. It reports measured busy/idle scheduler
   ticks and recent BSP utilization at 10 ms timer resolution, per-context
-  runtime/dispatch counts, and native ELF execution CPU/wall-time. These are
+  runtime/dispatch counts, and native ELF execution CPU/wall time plus peak
+  private user-mapped page bytes from the ELF segments and stack. These are
   explicitly BSP and synchronous-process metrics, not whole-package multicore
-  utilization or per-process resident memory. Missing subsystems are shown as
-  unavailable. Temperature, fan, battery and physical Intel/AMD/NVIDIA GPU
-  engine telemetry remain unavailable until their actual sensor/driver paths
-  exist.
+  utilization or total per-process kernel page-table memory. Missing
+  subsystems are shown as unavailable. Temperature, fan, battery and physical
+  Intel/AMD/NVIDIA GPU engine telemetry remain unavailable until their actual
+  sensor/driver paths exist.
 - A framebuffer desktop with Home, Files, Browser, Settings, Terminal, and
   Installer views, plus keyboard and mouse input. The shell supports movable,
   resizable app windows, left/right edge snapping, top-edge maximize, minimize,

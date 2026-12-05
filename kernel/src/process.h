@@ -35,6 +35,7 @@ struct nexus_process_info {
     uint64_t cpu_time_ticks;
     uint64_t wall_time_ticks;
     uint64_t image_size_bytes;
+    uint64_t peak_user_mapped_bytes;
     char name[NEXUS_PROCESS_NAME_MAX];
 };
 

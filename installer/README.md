@@ -204,18 +204,19 @@ The ISO and installed Limine configuration request a 1920x1080, 32-bit
 framebuffer. Limine automatically selects another available mode when that
 resolution is unavailable. Nexus identifies the PCI display adapter (Intel,
 AMD, NVIDIA, VirtIO, VMware, or QEMU where recognized) and shows the active
-display/render path in Settings. The GPU supplies scanout through the firmware
-framebuffer while the Nexus CPU renderer draws the desktop; solid fills use
-the CPU's REP STOSD store path, and text/rounded surfaces use fractional
-coverage and alpha blending to reduce jagged edges.
+display/render path in Settings. The CPU still rasterizes desktop widgets and
+glyphs into a source surface. On a compatible VirtIO GPU that advertises Virgl,
+Nexus can additionally create a persistent Virgl context, submit a TGSI-shader
+textured quad through DRAW_VBO, wait for the draw fence, and flush the render
+target to scanout. If that path fails, Nexus falls back to VirtIO 2D and then
+the firmware framebuffer.
 
-This is **not yet GPU command acceleration**. Intel, AMD, NVIDIA, VirtIO GPU,
-OpenGL, Vulkan, and DirectX accelerated rendering backends are not implemented.
-The current desktop uses the GPU for framebuffer scanout and the CPU for
-composition/drawing. A real accelerated desktop still requires a
-device-specific command engine driver, GPU memory management, command
-submission, synchronization, and recovery; detection alone never enables or
-claims hardware rendering.
+Virgl support is conditional, not a universal PC GPU driver. The release QEMU
+test uses a Mesa llvmpipe host renderer, which may execute the work in software;
+a successful guest fence/readback does not prove a physical GPU performed it.
+Native Intel, AMD, and NVIDIA command-engine drivers, a guest OpenGL frontend,
+Vulkan, DirectX, and general-purpose GPU shader/runtime support are not
+implemented. Hardware detection alone never enables or claims those features.
 
 ## Recovery and test coverage
 

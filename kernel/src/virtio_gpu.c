@@ -1739,13 +1739,21 @@ static bool gpu_verify_desktop_readback(void) {
     uint32_t samples_checked = 0U;
     for (uint32_t row = 1U; row <= 5U; ++row) {
         const uint64_t y = ((uint64_t)row * height_pixels) / 6U;
+        /*
+         * The source desktop surface is top-down. TRANSFER_FROM_HOST_3D
+         * reads the GL render target in bottom-up order because this Virgl
+         * resource does not set VIRGL_RESOURCE_Y_0_TOP. Compare GL readback
+         * row y against the corresponding top-down source row height-1-y.
+         */
+        const uint64_t source_y = height_pixels - 1U - y;
         for (uint32_t column = 1U; column <= 5U; ++column) {
             const uint64_t x = ((uint64_t)column * width_pixels) / 6U;
-            const uint64_t offset = y * pitch_bytes + x * 4U;
+            const uint64_t source_offset = source_y * pitch_bytes + x * 4U;
+            const uint64_t rendered_offset = y * pitch_bytes + x * 4U;
             uint8_t expected[3];
             for (size_t channel = 0U; channel < 3U; ++channel) {
-                expected[channel] = source[offset + channel];
-                const uint8_t actual = rendered[offset + channel];
+                expected[channel] = source[source_offset + channel];
+                const uint8_t actual = rendered[rendered_offset + channel];
                 const int difference = (int)actual - (int)expected[channel];
                 if (difference < -3 || difference > 3) {
                     serial_write("VIRTIO GPU: Virgl readback pixel mismatch x/y/channel/expected/actual=");

@@ -368,9 +368,7 @@ void scheduler_wait(void) {
             }
         }
         if (!runnable) break;
-        scheduler_idle_enter();
-        __asm__ volatile ("sti; hlt" : : : "memory");
-        scheduler_idle_exit();
+        scheduler_idle_wait();
         /* Timer IRQs wake expired contexts; this is the main-context safe point. */
         scheduler_yield();
     }
@@ -414,6 +412,19 @@ void scheduler_idle_exit(void) {
     const bool restore_if =
         (interrupt_flags() & RFLAGS_INTERRUPT_ENABLE) != 0U;
     __asm__ volatile ("cli" : : : "memory");
+    if (current_thread != NULL)
+        current_thread->waiting_for_interrupt = false;
+    restore_interrupt_state(restore_if);
+}
+
+void scheduler_idle_wait(void) {
+    const bool restore_if =
+        (interrupt_flags() & RFLAGS_INTERRUPT_ENABLE) != 0U;
+    __asm__ volatile ("cli" : : : "memory");
+    if (current_thread != NULL)
+        current_thread->waiting_for_interrupt = true;
+    /* No timer IRQ can arrive between publishing idle and entering HLT. */
+    __asm__ volatile ("sti; hlt; cli" : : : "memory");
     if (current_thread != NULL)
         current_thread->waiting_for_interrupt = false;
     restore_interrupt_state(restore_if);

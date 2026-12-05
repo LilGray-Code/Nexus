@@ -430,14 +430,17 @@ jobs:
           rm -f virgl-desktop-serial.log virgl-host-gl.log /tmp/nexus-virgl-qemu.log
           # GitHub's headless runner must expose a real GLX context to GTK;
           # Xvfb defaults vary, so explicitly enable GLX and Mesa software GL.
-          LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+          if ! timeout -k 2s 30s env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
             xvfb-run -a -s "-screen 0 1280x720x24 +extension GLX +render -noreset" \
-            glxinfo -B | tee virgl-host-gl.log
+            glxinfo -B | tee virgl-host-gl.log; then
+            echo "Mesa GLX preflight did not complete within 30 seconds."
+            exit 1
+          fi
           grep -qi llvmpipe virgl-host-gl.log
           set +e
-          LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+          timeout -k 2s 50s env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
             xvfb-run -a -s "-screen 0 1280x720x24 +extension GLX +render -noreset" \
-            timeout -k 2s 40s qemu-system-x86_64 \
+            qemu-system-x86_64 \
               -machine q35 -cpu qemu64 -m 1024M \
               -device virtio-gpu-gl-pci,id=virgl0 \
               -cdrom release/NexusOS-OriginalKernel-x86_64.iso \

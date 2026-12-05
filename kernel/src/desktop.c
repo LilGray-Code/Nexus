@@ -1826,30 +1826,31 @@ static bool desktop_search_contains(const char *text, const char *query) {
 }
 
 static bool desktop_start_menu_app_matches(size_t app) {
-    static const char *const search_terms[6] = {
+    static const char *const search_terms[7] = {
         "FILES EXPLORER DOCUMENTS DATA FOLDERS",
         "WEB BROWSER INTERNET NETWORK",
         "SETTINGS PERSONALIZATION SYSTEM DISPLAY",
         "TERMINAL CONSOLE COMMAND",
         "INSTALL INSTALLER DISK DRIVE SETUP",
-        "STORE APP STORE SOFTWARE STEAM DISCORD SPOTIFY MARKETPLACE"
+        "STORE APP STORE SOFTWARE STEAM DISCORD SPOTIFY MARKETPLACE",
+        "SYSTEM MONITOR HARDWARE PERFORMANCE DRIVERS SERVICES"
     };
-    return app < 6U &&
+    return app < 7U &&
         desktop_search_contains(search_terms[app], start_menu_query);
 }
 
 static size_t desktop_start_menu_visible_app(size_t row) {
-    for (size_t app = 0U; app < 6U; ++app) {
+    for (size_t app = 0U; app < 7U; ++app) {
         if (!desktop_start_menu_app_matches(app)) continue;
         if (row == 0U) return app;
         --row;
     }
-    return 6U;
+    return 7U;
 }
 
 static size_t desktop_start_menu_visible_count(void) {
     size_t count = 0U;
-    for (size_t app = 0U; app < 6U; ++app)
+    for (size_t app = 0U; app < 7U; ++app)
         if (desktop_start_menu_app_matches(app)) ++count;
     return count;
 }
@@ -1917,7 +1918,7 @@ static void desktop_close_view(void) {
 }
 
 static void desktop_open_app(size_t app_index) {
-    if (app_index >= 6U) return;
+    if (app_index >= DESKTOP_APP_COUNT) return;
     desktop_open_view(desktop_view_for_app(app_index));
 }
 
@@ -1956,16 +1957,17 @@ static void desktop_draw_taskbar(uint64_t bottom_bar) {
                        desktop_theme_is_light() ? 49U : 247U,
                        desktop_theme_is_light() ? 69U : 255U);
 
-    static const char *const labels[6] = {
-        "FILES", "WEB", "SETTINGS", "TERMINAL", "INSTALL", "STORE"
+    static const char *const labels[7] = {
+        "FILES", "WEB", "SETTINGS", "TERMINAL", "INSTALL", "STORE", "MONITOR"
     };
-    static const uint8_t accents[6][3] = {
+    static const uint8_t accents[7][3] = {
         {45U, 177U, 202U}, {117U, 136U, 244U}, {82U, 198U, 155U},
-        {217U, 164U, 83U}, {239U, 177U, 119U}, {117U, 136U, 244U}
+        {217U, 164U, 83U}, {239U, 177U, 119U}, {117U, 136U, 244U},
+        {73U, 191U, 184U}
     };
     const uint64_t tab_width = 84U;
     const uint64_t tab_step = 86U;
-    for (size_t i = 0U; i < 6U; ++i) {
+    for (size_t i = 0U; i < 7U; ++i) {
         const uint64_t x = 110U + (uint64_t)i * tab_step;
         if (x + tab_width >= screen_width - 92U) break;
         const bool selected = active_view == desktop_view_for_app(i);
@@ -8677,7 +8679,7 @@ void desktop_handle_input(const struct nexus_input_event *event) {
             if (!installer_session_mode &&
                 (uint64_t)pointer_y >=
                     screen_height - clamp_min(screen_height / 11U, 48U)) {
-                for (size_t app = 0U; app < 6U; ++app) {
+                for (size_t app = 0U; app < 7U; ++app) {
                     const uint64_t tab_x = 110U + (uint64_t)app * 86U;
                     if ((uint64_t)pointer_x >= tab_x &&
                         (uint64_t)pointer_x < tab_x + 84U) {
@@ -9712,7 +9714,7 @@ void desktop_handle_input(const struct nexus_input_event *event) {
 
     if (active_view != DESKTOP_INSTALLER && keyboard_alt &&
         event->scancode == 0x0FU) {
-        size_t current_app = 5U;
+        size_t current_app = 6U;
         bool current_found = false;
         for (size_t app = 0U; app < 6U; ++app) {
             if (desktop_view_for_app(app) == active_view) {
@@ -9723,10 +9725,10 @@ void desktop_handle_input(const struct nexus_input_event *event) {
         }
         size_t next_app;
         if (!current_found) {
-            next_app = keyboard_left_shift || keyboard_right_shift ? 5U : 0U;
+            next_app = keyboard_left_shift || keyboard_right_shift ? 6U : 0U;
         } else {
             next_app = keyboard_left_shift || keyboard_right_shift
-                ? (current_app + 5U) % 6U : (current_app + 1U) % 6U;
+                ? (current_app + 6U) % 7U : (current_app + 1U) % 7U;
         }
         desktop_open_app(next_app);
         draw_shell();

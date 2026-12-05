@@ -80,7 +80,8 @@ static void test_textured_quad_stream(void) {
         if (command == 1U && object == 6U) {
             assert(payload == 6U);
             assert(stream[cursor + 2U] == 3U);
-            assert(stream[cursor + 3U] == 1U);
+            assert((stream[cursor + 3U] & 0x00FFFFFFU) == 1U);
+            assert((stream[cursor + 3U] >> 24) == 2U);
             found_texture_view = true;
         }
         if (command == 4U) {

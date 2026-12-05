@@ -400,6 +400,11 @@ static uint64_t desktop_virtio_backing_height;
 static bool desktop_ready;
 static bool desktop_frame_clock_active;
 static uint64_t desktop_monitor_last_refresh_tick;
+static bool desktop_monitor_has_cpu_sample;
+static bool desktop_monitor_cpu_load_valid;
+static uint64_t desktop_monitor_previous_total_ticks;
+static uint64_t desktop_monitor_previous_busy_ticks;
+static uint8_t desktop_monitor_cpu_load_percent;
 static bool desktop_redraw_pending;
 static bool installer_session_mode;
 static uint32_t desktop_display_monitor_selection;
@@ -2122,6 +2127,39 @@ static void desktop_draw_start_menu(uint64_t bottom_bar) {
                        desktop_theme_is_light() ? 137U : 195U);
 }
 
+static void desktop_monitor_update_cpu_load(
+    const struct nexus_system_monitor_snapshot *snapshot) {
+    if (snapshot == NULL || !snapshot->scheduler_valid ||
+        !snapshot->scheduler.started) {
+        desktop_monitor_has_cpu_sample = false;
+        desktop_monitor_cpu_load_valid = false;
+        return;
+    }
+
+    const uint64_t total_ticks = snapshot->scheduler.timer_ticks;
+    const uint64_t busy_ticks = snapshot->scheduler.busy_ticks;
+    desktop_monitor_cpu_load_valid = false;
+    if (desktop_monitor_has_cpu_sample &&
+        total_ticks >= desktop_monitor_previous_total_ticks &&
+        busy_ticks >= desktop_monitor_previous_busy_ticks) {
+        const uint64_t elapsed = total_ticks -
+            desktop_monitor_previous_total_ticks;
+        const uint64_t busy = busy_ticks -
+            desktop_monitor_previous_busy_ticks;
+        if (elapsed != 0U && busy <= elapsed &&
+            busy <= UINT64_MAX / 100U) {
+            desktop_monitor_cpu_load_percent =
+                (uint8_t)((busy * 100U) / elapsed);
+            if (desktop_monitor_cpu_load_percent > 100U)
+                desktop_monitor_cpu_load_percent = 100U;
+            desktop_monitor_cpu_load_valid = true;
+        }
+    }
+    desktop_monitor_previous_total_ticks = total_ticks;
+    desktop_monitor_previous_busy_ticks = busy_ticks;
+    desktop_monitor_has_cpu_sample = true;
+}
+
 static void desktop_monitor_format_bytes(uint64_t bytes, char output[24]) {
     const char *unit = "B";
     uint64_t value = bytes;
@@ -2191,6 +2229,7 @@ static void desktop_monitor_draw(uint64_t x, uint64_t y,
         return;
     }
 
+    desktop_monitor_update_cpu_load(&snapshot);
     const bool light = desktop_theme_is_light();
     const uint8_t primary_red = light ? 36U : 237U;
     const uint8_t primary_green = light ? 55U : 246U;
@@ -2254,6 +2293,23 @@ static void desktop_monitor_draw(uint64_t x, uint64_t y,
         format_u64(snapshot.cpu.logical_processors_per_package, number);
         for (size_t i = 0U; number[i] != '\0' && used + 1U < sizeof(core_line); ++i)
             core_line[used++] = number[i];
+        const char load_label[] = "  BSP LOAD ";
+        for (size_t i = 0U; load_label[i] != '\0' &&
+             used + 1U < sizeof(core_line); ++i)
+            core_line[used++] = load_label[i];
+        if (desktop_monitor_cpu_load_valid) {
+            format_u64(desktop_monitor_cpu_load_percent, number);
+            for (size_t i = 0U; number[i] != '\0' &&
+                 used + 1U < sizeof(core_line); ++i)
+                core_line[used++] = number[i];
+            if (used + 1U < sizeof(core_line)) core_line[used++] = '%';
+        } else {
+            const char unavailable[] = "--";
+            for (size_t i = 0U; unavailable[i] != '\0' &&
+                 used + 1U < sizeof(core_line); ++i)
+                core_line[used++] = unavailable[i];
+            if (used + 1U < sizeof(core_line)) core_line[used++] = '%';
+        }
         core_line[used] = '\0';
         graphics_draw_text(x + 12U, row1 + 78U, core_line, 1U,
                            muted_red, muted_green, muted_blue);
@@ -2420,9 +2476,17 @@ static void desktop_monitor_draw(uint64_t x, uint64_t y,
     graphics_draw_text(second_column + 12U, row3 + 55U,
         service_line, 1U, muted_red, muted_green, muted_blue);
 
-    char process_line[96] = "NATIVE PROCESS SLOTS ";
-    used = 21U;
+    char process_line[96] = "NATIVE PROCESSES ";
+    used = 17U;
     format_u64(snapshot.process_count, number);
+    for (size_t i = 0U; number[i] != '\0' && used + 1U < sizeof(process_line); ++i)
+        process_line[used++] = number[i];
+    const char contexts[] = "  THREADS ";
+    for (size_t i = 0U; contexts[i] != '\0' &&
+         used + 1U < sizeof(process_line); ++i)
+        process_line[used++] = contexts[i];
+    format_u64(snapshot.scheduler_valid
+        ? snapshot.scheduler.context_count : 0U, number);
     for (size_t i = 0U; number[i] != '\0' && used + 1U < sizeof(process_line); ++i)
         process_line[used++] = number[i];
     process_line[used] = '\0';
@@ -2436,6 +2500,23 @@ static void desktop_monitor_draw(uint64_t x, uint64_t y,
             graphics_draw_text(second_column + 150U, row3 + 97U,
                 snapshot.processes[1].name, 1U,
                 primary_red, primary_green, primary_blue);
+        char runtime_line[80] = "CPU TICKS ";
+        used = 10U;
+        format_u64(snapshot.processes[0].cpu_time_ticks, number);
+        for (size_t i = 0U; number[i] != '\0' &&
+             used + 1U < sizeof(runtime_line); ++i)
+            runtime_line[used++] = number[i];
+        const char wall_label[] = " / WALL ";
+        for (size_t i = 0U; wall_label[i] != '\0' &&
+             used + 1U < sizeof(runtime_line); ++i)
+            runtime_line[used++] = wall_label[i];
+        format_u64(snapshot.processes[0].wall_time_ticks, number);
+        for (size_t i = 0U; number[i] != '\0' &&
+             used + 1U < sizeof(runtime_line); ++i)
+            runtime_line[used++] = number[i];
+        runtime_line[used] = '\0';
+        graphics_draw_text(second_column + 12U, row3 + 118U,
+            runtime_line, 1U, muted_red, muted_green, muted_blue);
     } else {
         graphics_draw_text(second_column + 12U, row3 + 97U,
             "NO RETAINED PROCESSES", 1U, muted_red, muted_green, muted_blue);

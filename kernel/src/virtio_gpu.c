@@ -1356,12 +1356,12 @@ bool virtio_gpu_3d_resource_attach_memory(uint32_t resource_id,
                (d.format == NEXUS_VIRGL_FORMAT_B8G8R8A8_UNORM ||
                 d.format == NEXUS_VIRGL_FORMAT_Z32_FLOAT)) {
         if (d.depth != 1U || d.array_size != 1U ||
-            d.width > UINT64_MAX / 4U ||
-            d.height > UINT64_MAX / ((uint64_t)d.width * 4U)) {
+            d.width == 0U || d.height == 0U) {
             gpu_resource_table_unlock();
             return false;
         }
-        minimum = (uint64_t)d.width * d.height * 4U;
+        /* resource_create bounds both dimensions to the Virgl limit. */
+        minimum = (uint64_t)d.width * (uint64_t)d.height * 4U;
     } else {
         gpu_resource_table_unlock();
         return false;

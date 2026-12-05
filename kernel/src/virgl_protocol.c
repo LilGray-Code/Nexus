@@ -866,24 +866,3 @@ bool nexus_virgl_encode_textured_mesh(
     *stream_dwords = b.count;
     return true;
 }
-
-        !virgl_command(&b, 3U, (uint8_t)object_surface, 1U) ||
-        !virgl_push(&b, color_surface) ||
-        !virgl_command(&b, 3U, (uint8_t)object_sampler_view, 1U) ||
-        !virgl_push(&b, sampler_view) ||
-        !virgl_command(&b, 3U, (uint8_t)object_sampler_state, 1U) ||
-        !virgl_push(&b, sampler_state) ||
-        !virgl_command(&b, 3U, (uint8_t)object_vertex_elements, 1U) ||
-        !virgl_push(&b, ve) ||
-        !virgl_command(&b, 3U, (uint8_t)object_rasterizer, 1U) ||
-        !virgl_push(&b, rs) ||
-        !virgl_command(&b, 3U, (uint8_t)object_blend, 1U) ||
-        !virgl_push(&b, blend) ||
-        !virgl_command(&b, 3U, (uint8_t)object_dsa, 1U) ||
-        !virgl_push(&b, dsa) ||
-        !virgl_command(&b, 3U, 4U, 1U) || !virgl_push(&b, vs) ||
-        !virgl_command(&b, 3U, 4U, 1U) || !virgl_push(&b, fs) || b.failed)
-        return false;
-    *stream_dwords = b.count;
-    return true;
-}

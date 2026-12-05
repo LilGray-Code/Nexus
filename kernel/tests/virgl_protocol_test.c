@@ -168,6 +168,10 @@ static void test_textured_quad_uses_normalized_uvs(void) {
 
 
 static void test_depth_tested_color_mesh_stream(void) {
+    assert(NEXUS_VIRGL_PIPE_BIND_DEPTH_STENCIL == 1U);
+    assert(NEXUS_VIRGL_PIPE_BIND_RENDER_TARGET == 2U);
+    assert(NEXUS_VIRGL_PIPE_CLEAR_DEPTH == 1U);
+    assert(NEXUS_VIRGL_PIPE_CLEAR_COLOR0 == 4U);
     uint32_t stream[NEXUS_VIRGL_COLOR_MESH_MAX_DWORDS] = {0U};
     const uint32_t clear[4] = {0U, 0U, 0U, 0x3F800000U};
     size_t dwords = 0U;

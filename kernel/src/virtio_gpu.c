@@ -1833,13 +1833,16 @@ static bool gpu_verify_desktop_target_clear(void) {
 
 
 static bool gpu_verify_desktop_color_mesh(void) {
+    uint32_t probe_stage = 0U;
     if (!active || !virgl_context_created || !virgl_command_submission_ready ||
         desktop_renderer_target_resource == 0U ||
         desktop_renderer_target_physical == 0U ||
         width_pixels < 32U || height_pixels < 32U ||
         width_pixels > 16384U || height_pixels > 16384U ||
-        pitch_bytes > UINT32_MAX)
+        pitch_bytes > UINT32_MAX) {
+        serial_write("VIRTIO GPU: 3D mesh probe rejected renderer dimensions/state\\r\\n");
         return false;
+    }
 
     struct virtio_gpu_transfer_3d {
         struct virtio_gpu_header header;
@@ -1879,26 +1882,32 @@ static bool gpu_verify_desktop_color_mesh(void) {
         .last_level = 0U, .nr_samples = 0U, .flags = 0U
     };
 
+    probe_stage = 1U;
     if (!virtio_gpu_3d_resource_create(&depth_description, &depth_resource))
         goto cleanup;
     depth_live = true;
+    probe_stage = 2U;
     if (!memory_alloc_contiguous_pages(depth_pages, 0x100000000ULL,
                                        &depth_physical))
         goto cleanup;
     depth_pages_live = true;
+    probe_stage = 3U;
     if (!virtio_gpu_3d_resource_attach_memory(
             depth_resource, depth_physical, depth_bytes))
         goto cleanup;
 
+    probe_stage = 4U;
     if (!virtio_gpu_3d_resource_create(&vertex_description, &vertex_resource))
         goto cleanup;
     vertex_live = true;
+    probe_stage = 5U;
     if (!memory_alloc_contiguous_pages(1U, 0x100000000ULL,
                                        &vertex_physical))
         goto cleanup;
     vertex_pages_live = true;
+    probe_stage = 6U;
     if (!virtio_gpu_3d_resource_attach_memory(
-            vertex_resource, vertex_physical, vertex_bytes))
+            vertex_resource, vertex_physical, NEXUS_PAGE_SIZE))
         goto cleanup;
 
     const struct nexus_virgl_color_vertex vertices[3] = {
@@ -1909,11 +1918,13 @@ static bool gpu_verify_desktop_color_mesh(void) {
         {{0x00000000U, 0x3F400000U, 0x00000000U, 0x3F800000U},
          {255U, 32U, 16U, 255U}}
     };
+    probe_stage = 7U;
     if (!virtio_gpu_3d_buffer_upload(
             vertex_resource, vertices, (size_t)vertex_bytes))
         goto cleanup;
     const uint32_t clear_rgba[4] = {0U, 0U, 0U, 0x3F800000U};
     uint64_t fence = 0U;
+    probe_stage = 8U;
     if (!virtio_gpu_3d_draw_colored_mesh(
             desktop_renderer_target_resource, depth_resource,
             vertex_resource, 3U, clear_rgba, &fence) || fence == 0U)
@@ -1928,27 +1939,47 @@ static bool gpu_verify_desktop_color_mesh(void) {
             .context_id = VIRTIO_GPU_CONTEXT_ID, .padding = 0U
         },
         .box = {
-            .x = (uint32_t)x, .y = (uint32_t)y, .z = 0U,
-            .width = 1U, .height = 1U, .depth = 1U
+            .x = 0U, .y = 0U, .z = 0U,
+            .width = (uint32_t)width_pixels,
+            .height = (uint32_t)height_pixels, .depth = 1U
         },
-        .offset = y * pitch_bytes + x * 4U,
+        .offset = 0U,
         .resource_id = desktop_renderer_target_resource,
         .level = 0U, .stride = (uint32_t)pitch_bytes, .layer_stride = 0U
     };
+    probe_stage = 9U;
     if (!submit_command(&readback, sizeof(readback))) goto cleanup;
     volatile const uint8_t *target =
         (volatile const uint8_t *)memory_phys_to_virt(
             desktop_renderer_target_physical);
-    if (target == NULL) goto cleanup;
+    if (target == NULL) {
+        probe_stage = 10U;
+        goto cleanup;
+    }
     const uint64_t pixel = y * pitch_bytes + x * 4U;
     const uint8_t expected[4] = {16U, 32U, 255U, 255U};
     for (size_t i = 0U; i < 4U; ++i) {
         const int delta = (int)target[pixel + i] - (int)expected[i];
-        if (delta < -4 || delta > 4) goto cleanup;
+        if (delta < -4 || delta > 4) {
+            serial_write("VIRTIO GPU: triangle sample BGRA channel/value/expected=");
+            serial_write_hex(i);
+            serial_write("/");
+            serial_write_hex(target[pixel + i]);
+            serial_write("/");
+            serial_write_hex(expected[i]);
+            serial_write("\\r\\n");
+            probe_stage = 11U;
+            goto cleanup;
+        }
     }
     passed = true;
 
 cleanup:
+    if (!passed) {
+        serial_write("VIRTIO GPU: depth-tested mesh probe failed stage=");
+        serial_write_hex(probe_stage);
+        serial_write("\\r\\n");
+    }
     if (vertex_live && virtio_gpu_3d_resource_destroy(vertex_resource))
         vertex_live = false;
     if (depth_live && virtio_gpu_3d_resource_destroy(depth_resource))

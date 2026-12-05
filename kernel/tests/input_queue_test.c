@@ -6,6 +6,7 @@
 
 void serial_write(const char *text) { (void)text; }
 void serial_write_hex(uint64_t value) { (void)value; }
+void pic_irq_unmask(uint8_t irq) { (void)irq; }
 
 static void submit_mouse(uint32_t buttons, int16_t dx, int16_t dy, int16_t wheel) {
     const struct nexus_usb_mouse_event event = {

@@ -287,7 +287,7 @@ bool nexus_virgl_encode_textured_quad(
         !virgl_push(&builder, 0U) || !virgl_push(&builder, 1U) ||
         !virgl_push(&builder, 0U) || !virgl_push(&builder, 0U) ||
         !virgl_push(&builder, 0U) || !virgl_push(&builder, 0U) ||
-        !virgl_push(&builder, 0U) || !virgl_push(&builder, UINT32_MAX) ||
+        !virgl_push(&builder, 0U) || !virgl_push(&builder, 5U) ||
         !virgl_push(&builder, 0U) || builder.failed)
         return false;
 

@@ -323,13 +323,158 @@ static void test_damage_upload_planner(void) {
         touching, 3U, 0U, 100U, output,
         NEXUS_VIRGL_DAMAGE_MAX_REGIONS, &output_count, &full_frame));
 }
+
+static void test_depth_tested_textured_mesh_stream(void) {
+    uint32_t stream[NEXUS_VIRGL_TEXTURED_MESH_MAX_DWORDS] = {0U};
+    const uint32_t clear[4] = {0U, 0U, 0U, 0x3F800000U};
+    size_t dwords = 0U;
+    assert(nexus_virgl_encode_textured_mesh(
+        stream, NEXUS_VIRGL_TEXTURED_MESH_MAX_DWORDS,
+        2U, 3U, 4U, 5U, 1280U, 720U, 6U, clear, &dwords));
+    assert(dwords > 100U && dwords < NEXUS_VIRGL_TEXTURED_MESH_MAX_DWORDS);
+    bool depth_surface = false, color_surface = false, dsa = false;
+    bool sampler_view = false, sampler_state = false;
+    bool framebuffer_depth = false, vertex_layout = false, draw = false;
+    bool destroyed_sampler_view = false, destroyed_sampler_state = false;
+    bool destroyed_vertex_layout = false, destroyed_rasterizer = false;
+    bool destroyed_blend = false, destroyed_dsa = false;
+    bool destroyed_vertex_shader = false, destroyed_fragment_shader = false;
+    bool destroyed_color_surface = false, destroyed_depth_surface = false;
+    bool unbound_sampler_view = false, unbound_sampler_state = false;
+    bool unbound_vertex_shader = false, unbound_fragment_shader = false;
+    bool destroyed_sampler_view = false, destroyed_sampler_state = false;
+    bool destroyed_vertex_layout = false, destroyed_rasterizer = false;
+    bool destroyed_blend = false, destroyed_dsa = false;
+    bool destroyed_vertex_shader = false, destroyed_fragment_shader = false;
+    bool destroyed_color_surface = false, destroyed_depth_surface = false;
+    size_t cursor = 0U;
+    while (cursor < dwords) {
+        const uint32_t header = stream[cursor];
+        const uint32_t cmd = header & 0xFFU;
+        const uint32_t obj = (header >> 8) & 0xFFU;
+        const uint32_t payload = header >> 16;
+        assert((uint64_t)cursor + payload + 1U <= dwords);
+        if (cmd == 1U && obj == 8U) {
+            assert(payload == 5U);
+            if (stream[cursor + 1U] == 49U) {
+                assert(stream[cursor + 2U] == 2U);
+                assert(stream[cursor + 3U] == NEXUS_VIRGL_FORMAT_B8G8R8A8_UNORM);
+                color_surface = true;
+            } else if (stream[cursor + 1U] == 50U) {
+                assert(stream[cursor + 2U] == 3U);
+                assert(stream[cursor + 3U] == NEXUS_VIRGL_FORMAT_Z32_FLOAT);
+                depth_surface = true;
+            }
+        }
+        if (cmd == 1U && obj == 3U) {
+            assert(payload == 5U);
+            assert((stream[cursor + 2U] & 0xFU) == 0xFU);
+            dsa = true;
+        }
+        if (cmd == 1U && obj == 6U) {
+            assert(payload == 6U);
+            assert(stream[cursor + 2U] == 5U);
+            assert(stream[cursor + 3U] ==
+                   (NEXUS_VIRGL_FORMAT_B8G8R8A8_UNORM |
+                    (NEXUS_VIRGL_PIPE_TEXTURE_2D << 24)));
+            sampler_view = true;
+        }
+        if (cmd == 1U && obj == 7U) {
+            assert(payload == 9U);
+            sampler_state = true;
+        }
+        if (cmd == 5U && payload == 3U) {
+            assert(stream[cursor + 1U] == 1U);
+            assert(stream[cursor + 2U] == 50U);
+            assert(stream[cursor + 3U] == 49U);
+            framebuffer_depth = true;
+        }
+        if (cmd == 1U && obj == 5U) {
+            assert(payload == 9U);
+            assert(stream[cursor + 5U] == NEXUS_VIRGL_FORMAT_R32G32B32_FLOAT);
+            assert(stream[cursor + 9U] == NEXUS_VIRGL_FORMAT_R32G32_FLOAT);
+            vertex_layout = true;
+        }
+        if (cmd == 8U) {
+            assert(payload == 12U);
+            assert(stream[cursor + 2U] == 6U);
+            assert(stream[cursor + 3U] == NEXUS_VIRGL_PIPE_PRIMITIVE_TRIANGLES);
+            assert(stream[cursor + 11U] == 5U);
+            draw = true;
+        }
+        if (cmd == 3U && payload == 1U) {
+            const uint32_t handle = stream[cursor + 1U];
+            if (obj == 6U && handle == 47U) destroyed_sampler_view = true;
+            if (obj == 7U && handle == 48U) destroyed_sampler_state = true;
+            if (obj == 5U && handle == 43U) destroyed_vertex_layout = true;
+            if (obj == 2U && handle == 44U) destroyed_rasterizer = true;
+            if (obj == 1U && handle == 45U) destroyed_blend = true;
+            if (obj == 3U && handle == 46U) destroyed_dsa = true;
+            if (obj == 4U && handle == 41U) destroyed_vertex_shader = true;
+            if (obj == 4U && handle == 42U) destroyed_fragment_shader = true;
+            if (obj == 8U && handle == 49U) destroyed_color_surface = true;
+            if (obj == 8U && handle == 50U) destroyed_depth_surface = true;
+        }
+        if (cmd == 10U && payload == 3U &&
+            stream[cursor + 1U] == 1U &&
+            stream[cursor + 2U] == 0U &&
+            stream[cursor + 3U] == 0U)
+            unbound_sampler_view = true;
+        if (cmd == 18U && payload == 3U &&
+            stream[cursor + 1U] == 1U &&
+            stream[cursor + 2U] == 0U &&
+            stream[cursor + 3U] == 0U)
+            unbound_sampler_state = true;
+        if (cmd == 31U && payload == 2U && stream[cursor + 1U] == 0U) {
+            if (stream[cursor + 2U] == 0U) unbound_vertex_shader = true;
+            if (stream[cursor + 2U] == 1U) unbound_fragment_shader = true;
+        }
+        if (cmd == 3U && payload == 1U) {
+            const uint32_t handle = stream[cursor + 1U];
+            if (obj == 6U && handle == 47U) destroyed_sampler_view = true;
+            if (obj == 7U && handle == 48U) destroyed_sampler_state = true;
+            if (obj == 5U && handle == 43U) destroyed_vertex_layout = true;
+            if (obj == 2U && handle == 44U) destroyed_rasterizer = true;
+            if (obj == 1U && handle == 45U) destroyed_blend = true;
+            if (obj == 3U && handle == 46U) destroyed_dsa = true;
+            if (obj == 4U && handle == 41U) destroyed_vertex_shader = true;
+            if (obj == 4U && handle == 42U) destroyed_fragment_shader = true;
+            if (obj == 8U && handle == 49U) destroyed_color_surface = true;
+            if (obj == 8U && handle == 50U) destroyed_depth_surface = true;
+        }
+        cursor += payload + 1U;
+    }
+    assert(cursor == dwords);
+    assert(depth_surface && color_surface && dsa && sampler_view &&
+           sampler_state && framebuffer_depth && vertex_layout && draw);
+    assert(destroyed_sampler_view && destroyed_sampler_state &&
+           destroyed_vertex_layout && destroyed_rasterizer &&
+           destroyed_blend && destroyed_dsa &&
+           destroyed_vertex_shader && destroyed_fragment_shader &&
+           destroyed_color_surface && destroyed_depth_surface);
+    assert(unbound_sampler_view && unbound_sampler_state &&
+           unbound_vertex_shader && unbound_fragment_shader);
+    assert(destroyed_sampler_view && destroyed_sampler_state &&
+           destroyed_vertex_layout && destroyed_rasterizer &&
+           destroyed_blend && destroyed_dsa &&
+           destroyed_vertex_shader && destroyed_fragment_shader &&
+           destroyed_color_surface && destroyed_depth_surface);
+    size_t unchanged = 123U;
+    assert(!nexus_virgl_encode_textured_mesh(
+        stream, NEXUS_VIRGL_TEXTURED_MESH_MAX_DWORDS,
+        2U, 2U, 4U, 5U, 1280U, 720U, 3U, clear, &unchanged));
+    assert(unchanged == 123U);
+    assert(!nexus_virgl_encode_textured_mesh(
+        stream, 16U, 2U, 3U, 4U, 5U, 1280U, 720U, 3U, clear, &unchanged));
+}
 int main(void) {
+    test_depth_tested_textured_mesh_stream();
     test_damage_upload_planner();
     test_depth_tested_color_mesh_stream();
     test_textured_quad_uses_normalized_uvs();
     test_clear_stream_layout();
     test_textured_quad_stream();
     test_bounds_and_invalid_arguments();
-    puts("NEXUS VIRGL 3D MESH, DAMAGE PLANNER AND DESKTOP TESTS PASSED");
+    puts("NEXUS VIRGL TEXTURED 3D MESH, DEPTH, DAMAGE AND DESKTOP TESTS PASSED");
     return 0;
 }

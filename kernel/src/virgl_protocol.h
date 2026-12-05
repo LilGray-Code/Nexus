@@ -18,6 +18,10 @@
 #define NEXUS_VIRGL_CLEAR_SEQUENCE_DWORDS 24U
 #define NEXUS_VIRGL_TEXTURED_QUAD_MAX_DWORDS 256U
 #define NEXUS_VIRGL_COLOR_MESH_MAX_DWORDS 384U
+#define NEXUS_VIRGL_TEXTURED_MESH_MAX_DWORDS 512U
+#define NEXUS_VIRGL_FORMAT_R32G32_FLOAT 29U
+#define NEXUS_VIRGL_FORMAT_R32G32B32_FLOAT 30U
+#define NEXUS_VIRGL_PIPE_PRIMITIVE_TRIANGLES 4U
 #define NEXUS_VIRGL_COLOR_MESH_MAX_VERTICES 4096U
 #define NEXUS_VIRGL_DAMAGE_MAX_REGIONS 16U
 #define NEXUS_VIRGL_DAMAGE_FULL_FRAME_REGION_THRESHOLD 8U
@@ -88,5 +92,19 @@ bool nexus_virgl_plan_damage_uploads(
     uint32_t screen_width, uint32_t screen_height,
     struct nexus_virgl_rect *output, size_t output_capacity,
     size_t *output_count, bool *full_frame);
+
+struct nexus_virgl_textured_vertex {
+    uint32_t position[3];
+    uint32_t texcoord[2];
+};
+_Static_assert(sizeof(struct nexus_virgl_textured_vertex) == 20U,
+               "Nexus Virgl textured vertex ABI");
+
+bool nexus_virgl_encode_textured_mesh(
+    uint32_t *stream, size_t stream_capacity_dwords,
+    uint32_t color_resource_id, uint32_t depth_resource_id,
+    uint32_t vertex_buffer_resource_id, uint32_t texture_resource_id,
+    uint32_t width, uint32_t height, uint32_t vertex_count,
+    const uint32_t clear_rgba[4], size_t *stream_dwords);
 
 #endif

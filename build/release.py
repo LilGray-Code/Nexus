@@ -206,7 +206,7 @@ def source_manifest(kernel: Path, pack: Path, offline_kit: Path) -> str:
         "BOOT_MODE=Dedicated installer; installed target starts desktop",
         "FIRMWARE=Limine BIOS and UEFI boot paths; ACPI and SMBIOS discovery",
         "EXTERNAL_FIRMWARE_BLOBS=No proprietary firmware blobs are bundled",
-        "RENDERING=CPU UI raster with optional fenced VirtIO/Virgl programmable triangle+depth probe and textured GPU composition; fallback to VirtIO 2D then firmware framebuffer; no native Intel/AMD/NVIDIA GPU driver is claimed",
+        "RENDERING=CPU UI raster plus Virgl textured GPU composition; reusable color/textured triangle-list meshes with Z32 depth, checked texture upload, fenced submission and GPU pixel readback on compatible VirtIO hosts; fallback to VirtIO 2D/framebuffer; native Intel/AMD/NVIDIA drivers not claimed",
         "SYSTEM_MONITOR=Live BSP scheduler accounting, native ELF run time and mapped-page footprint, driver/service inventory, display/GPU state and NVMe SMART health when available",
         "",
     ]

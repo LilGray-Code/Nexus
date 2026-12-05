@@ -514,10 +514,28 @@ bool nexus_virgl_encode_color_mesh(
 
     if (!virgl_command(&b, 5U, 0U, 2U) ||
         !virgl_push(&b, 0U) || !virgl_push(&b, 0U) ||
+        !virgl_bind_object(&b, (uint8_t)object_vertex_elements, 0U) ||
+        !virgl_bind_object(&b, (uint8_t)object_rasterizer, 0U) ||
+        !virgl_bind_object(&b, (uint8_t)object_blend, 0U) ||
+        !virgl_bind_object(&b, (uint8_t)object_dsa, 0U) ||
+        !virgl_command(&b, 31U, 0U, 2U) ||
+        !virgl_push(&b, 0U) || !virgl_push(&b, shader_vertex) ||
+        !virgl_command(&b, 31U, 0U, 2U) ||
+        !virgl_push(&b, 0U) || !virgl_push(&b, shader_fragment) ||
         !virgl_command(&b, 3U, (uint8_t)object_surface, 1U) ||
         !virgl_push(&b, depth_surface) ||
         !virgl_command(&b, 3U, (uint8_t)object_surface, 1U) ||
-        !virgl_push(&b, color_surface) || b.failed)
+        !virgl_push(&b, color_surface) ||
+        !virgl_command(&b, 3U, (uint8_t)object_vertex_elements, 1U) ||
+        !virgl_push(&b, ve) ||
+        !virgl_command(&b, 3U, (uint8_t)object_rasterizer, 1U) ||
+        !virgl_push(&b, rs) ||
+        !virgl_command(&b, 3U, (uint8_t)object_blend, 1U) ||
+        !virgl_push(&b, blend) ||
+        !virgl_command(&b, 3U, (uint8_t)object_dsa, 1U) ||
+        !virgl_push(&b, dsa) ||
+        !virgl_command(&b, 3U, 4U, 1U) || !virgl_push(&b, vs) ||
+        !virgl_command(&b, 3U, 4U, 1U) || !virgl_push(&b, fs) || b.failed)
         return false;
     *stream_dwords = b.count;
     return true;
@@ -628,5 +646,244 @@ bool nexus_virgl_plan_damage_uploads(
     if (work_count > output_capacity || output == NULL) return false;
     for (size_t i = 0U; i < work_count; ++i) output[i] = work[i];
     *output_count = work_count;
+    return true;
+}
+
+bool nexus_virgl_encode_textured_mesh(
+    uint32_t *stream, size_t stream_capacity_dwords,
+    uint32_t color_resource_id, uint32_t depth_resource_id,
+    uint32_t vertex_buffer_resource_id, uint32_t texture_resource_id,
+    uint32_t width, uint32_t height, uint32_t vertex_count,
+    const uint32_t clear_rgba[4], size_t *stream_dwords) {
+    if (stream == NULL || clear_rgba == NULL || stream_dwords == NULL ||
+        stream_capacity_dwords == 0U ||
+        color_resource_id == 0U || depth_resource_id == 0U ||
+        vertex_buffer_resource_id == 0U || texture_resource_id == 0U ||
+        color_resource_id == depth_resource_id ||
+        color_resource_id == vertex_buffer_resource_id ||
+        color_resource_id == texture_resource_id ||
+        depth_resource_id == vertex_buffer_resource_id ||
+        depth_resource_id == texture_resource_id ||
+        vertex_buffer_resource_id == texture_resource_id ||
+        width == 0U || height == 0U ||
+        width > 16384U || height > 16384U ||
+        vertex_count < 3U ||
+        vertex_count > NEXUS_VIRGL_COLOR_MESH_MAX_VERTICES ||
+        (vertex_count % 3U) != 0U)
+        return false;
+
+    static const char vertex_shader[] =
+        "VERT\n"
+        "DCL IN[0]\n"
+        "DCL IN[1]\n"
+        "DCL OUT[0], POSITION\n"
+        "DCL OUT[1], GENERIC[0]\n"
+        "MOV OUT[0], IN[0]\n"
+        "MOV OUT[1], IN[1]\n"
+        "END\n";
+    static const char fragment_shader[] =
+        "FRAG\n"
+        "DCL IN[0], GENERIC[0], PERSPECTIVE\n"
+        "DCL OUT[0], COLOR\n"
+        "DCL SAMP[0]\n"
+        "DCL SVIEW[0], 2D, FLOAT\n"
+        "TEX OUT[0], IN[0], SAMP[0], 2D\n"
+        "END\n";
+
+    const uint32_t vs = 41U, fs = 42U, ve = 43U, rs = 44U;
+    const uint32_t blend = 45U, dsa = 46U, sampler_view = 47U;
+    const uint32_t sampler_state = 48U, color_surface = 49U;
+    const uint32_t depth_surface = 50U;
+    const uint32_t shader_vertex = 0U, shader_fragment = 1U;
+    const uint32_t object_blend = 1U, object_rasterizer = 2U;
+    const uint32_t object_dsa = 3U, object_vertex_elements = 5U;
+    const uint32_t object_sampler_view = 6U, object_sampler_state = 7U;
+    const uint32_t object_surface = 8U;
+    const uint32_t identity_swizzle =
+        0U | (1U << 3) | (2U << 6) | (3U << 9);
+    const uint32_t sampler_view_format =
+        NEXUS_VIRGL_FORMAT_B8G8R8A8_UNORM |
+        (NEXUS_VIRGL_PIPE_TEXTURE_2D << 24);
+    const uint32_t sampler_wrap = 2U;
+    const uint32_t sampler_linear = 1U;
+    const uint32_t sampler_mip_none = 2U;
+    const uint32_t sampler_words =
+        sampler_wrap | (sampler_wrap << 3) | (sampler_wrap << 6) |
+        (sampler_linear << 9) | (sampler_mip_none << 11) |
+        (sampler_linear << 13);
+    const uint32_t depth_state =
+        1U | (1U << 1) | (NEXUS_VIRGL_PIPE_FUNC_LEQUAL << 2);
+    struct virgl_builder b = {
+        .stream = stream, .capacity = stream_capacity_dwords,
+        .count = 0U, .failed = false
+    };
+
+    if (!virgl_emit_shader(&b, vs, shader_vertex, vertex_shader) ||
+        !virgl_command(&b, 31U, 0U, 2U) ||
+        !virgl_push(&b, vs) || !virgl_push(&b, shader_vertex) ||
+        !virgl_emit_shader(&b, fs, shader_fragment, fragment_shader) ||
+        !virgl_command(&b, 31U, 0U, 2U) ||
+        !virgl_push(&b, fs) || !virgl_push(&b, shader_fragment))
+        return false;
+
+    if (!virgl_command(&b, 1U, (uint8_t)object_surface, 5U) ||
+        !virgl_push(&b, color_surface) ||
+        !virgl_push(&b, color_resource_id) ||
+        !virgl_push(&b, NEXUS_VIRGL_FORMAT_B8G8R8A8_UNORM) ||
+        !virgl_push(&b, 0U) || !virgl_push(&b, 0U) ||
+        !virgl_command(&b, 1U, (uint8_t)object_surface, 5U) ||
+        !virgl_push(&b, depth_surface) ||
+        !virgl_push(&b, depth_resource_id) ||
+        !virgl_push(&b, NEXUS_VIRGL_FORMAT_Z32_FLOAT) ||
+        !virgl_push(&b, 0U) || !virgl_push(&b, 0U))
+        return false;
+
+    /* POSITION float3 at byte 0, TEXCOORD float2 at byte 12, stride 20. */
+    if (!virgl_command(&b, 1U, (uint8_t)object_vertex_elements, 9U) ||
+        !virgl_push(&b, ve) ||
+        !virgl_push(&b, 0U) || !virgl_push(&b, 0U) ||
+        !virgl_push(&b, 0U) ||
+        !virgl_push(&b, NEXUS_VIRGL_FORMAT_R32G32B32_FLOAT) ||
+        !virgl_push(&b, 12U) || !virgl_push(&b, 0U) ||
+        !virgl_push(&b, 0U) ||
+        !virgl_push(&b, NEXUS_VIRGL_FORMAT_R32G32_FLOAT) ||
+        !virgl_bind_object(&b, (uint8_t)object_vertex_elements, ve))
+        return false;
+
+    if (!virgl_command(&b, 1U, (uint8_t)object_rasterizer, 9U) ||
+        !virgl_push(&b, rs) ||
+        !virgl_push(&b, (1U << 1) | (1U << 29)) ||
+        !virgl_push(&b, 0x3F800000U) ||
+        !virgl_push(&b, 0U) || !virgl_push(&b, 0U) ||
+        !virgl_push(&b, 0x3F800000U) ||
+        !virgl_push(&b, 0U) || !virgl_push(&b, 0U) ||
+        !virgl_push(&b, 0U) ||
+        !virgl_bind_object(&b, (uint8_t)object_rasterizer, rs))
+        return false;
+
+    if (!virgl_command(&b, 1U, (uint8_t)object_blend, 11U) ||
+        !virgl_push(&b, blend) ||
+        !virgl_push(&b, 0U) || !virgl_push(&b, 0U) ||
+        !virgl_push(&b, 0xFU << 27))
+        return false;
+    for (size_t i = 0U; i < 7U; ++i)
+        if (!virgl_push(&b, 0U)) return false;
+    if (!virgl_bind_object(&b, (uint8_t)object_blend, blend) ||
+        !virgl_command(&b, 1U, (uint8_t)object_dsa, 5U) ||
+        !virgl_push(&b, dsa) || !virgl_push(&b, depth_state) ||
+        !virgl_push(&b, 0U) || !virgl_push(&b, 0U) ||
+        !virgl_push(&b, 0U) ||
+        !virgl_bind_object(&b, (uint8_t)object_dsa, dsa))
+        return false;
+
+    if (!virgl_command(&b, 1U, (uint8_t)object_sampler_view, 6U) ||
+        !virgl_push(&b, sampler_view) ||
+        !virgl_push(&b, texture_resource_id) ||
+        !virgl_push(&b, sampler_view_format) ||
+        !virgl_push(&b, 0U) || !virgl_push(&b, 0U) ||
+        !virgl_push(&b, identity_swizzle) ||
+        !virgl_command(&b, 1U, (uint8_t)object_sampler_state, 9U) ||
+        !virgl_push(&b, sampler_state) ||
+        !virgl_push(&b, sampler_words))
+        return false;
+    for (size_t i = 0U; i < 7U; ++i)
+        if (!virgl_push(&b, 0U)) return false;
+    if (!virgl_command(&b, 10U, 0U, 3U) ||
+        !virgl_push(&b, shader_fragment) || !virgl_push(&b, 0U) ||
+        !virgl_push(&b, sampler_view) ||
+        !virgl_command(&b, 18U, 0U, 3U) ||
+        !virgl_push(&b, shader_fragment) || !virgl_push(&b, 0U) ||
+        !virgl_push(&b, sampler_state))
+        return false;
+
+    if (!virgl_command(&b, 5U, 0U, 3U) ||
+        !virgl_push(&b, 1U) || !virgl_push(&b, depth_surface) ||
+        !virgl_push(&b, color_surface) ||
+        !virgl_command(&b, 7U, 0U, 8U) ||
+        !virgl_push(&b, NEXUS_VIRGL_PIPE_CLEAR_COLOR0 |
+                         NEXUS_VIRGL_PIPE_CLEAR_DEPTH) ||
+        !virgl_push(&b, clear_rgba[0]) || !virgl_push(&b, clear_rgba[1]) ||
+        !virgl_push(&b, clear_rgba[2]) || !virgl_push(&b, clear_rgba[3]) ||
+        !virgl_push(&b, 0U) || !virgl_push(&b, 0x3FF00000U) ||
+        !virgl_push(&b, 0U))
+        return false;
+
+    if (!virgl_command(&b, 4U, 0U, 7U) ||
+        !virgl_push(&b, 0U) ||
+        !virgl_push(&b, virgl_half_integer_bits(width)) ||
+        !virgl_push(&b, virgl_half_integer_bits(height)) ||
+        !virgl_push(&b, 0x3F000000U) ||
+        !virgl_push(&b, virgl_half_integer_bits(width)) ||
+        !virgl_push(&b, virgl_half_integer_bits(height)) ||
+        !virgl_push(&b, 0x3F000000U) ||
+        !virgl_command(&b, 6U, 0U, 3U) ||
+        !virgl_push(&b, (uint32_t)sizeof(struct nexus_virgl_textured_vertex)) ||
+        !virgl_push(&b, 0U) || !virgl_push(&b, vertex_buffer_resource_id) ||
+        !virgl_command(&b, 8U, 0U, 12U) ||
+        !virgl_push(&b, 0U) || !virgl_push(&b, vertex_count) ||
+        !virgl_push(&b, NEXUS_VIRGL_PIPE_PRIMITIVE_TRIANGLES) ||
+        !virgl_push(&b, 0U) || !virgl_push(&b, 1U) ||
+        !virgl_push(&b, 0U) || !virgl_push(&b, 0U) ||
+        !virgl_push(&b, 0U) || !virgl_push(&b, 0U) ||
+        !virgl_push(&b, vertex_count - 1U) || !virgl_push(&b, 0U))
+        return false;
+
+    if (!virgl_command(&b, 5U, 0U, 2U) ||
+        !virgl_push(&b, 0U) || !virgl_push(&b, 0U) ||
+        !virgl_command(&b, 10U, 0U, 3U) ||
+        !virgl_push(&b, shader_fragment) || !virgl_push(&b, 0U) ||
+        !virgl_push(&b, 0U) ||
+        !virgl_command(&b, 18U, 0U, 3U) ||
+        !virgl_push(&b, shader_fragment) || !virgl_push(&b, 0U) ||
+        !virgl_push(&b, 0U) ||
+        !virgl_bind_object(&b, (uint8_t)object_vertex_elements, 0U) ||
+        !virgl_bind_object(&b, (uint8_t)object_rasterizer, 0U) ||
+        !virgl_bind_object(&b, (uint8_t)object_blend, 0U) ||
+        !virgl_bind_object(&b, (uint8_t)object_dsa, 0U) ||
+        !virgl_command(&b, 31U, 0U, 2U) ||
+        !virgl_push(&b, 0U) || !virgl_push(&b, shader_vertex) ||
+        !virgl_command(&b, 31U, 0U, 2U) ||
+        !virgl_push(&b, 0U) || !virgl_push(&b, shader_fragment) ||
+        !virgl_command(&b, 3U, (uint8_t)object_surface, 1U) ||
+        !virgl_push(&b, depth_surface) ||
+        !virgl_command(&b, 3U, (uint8_t)object_surface, 1U) ||
+        !virgl_push(&b, color_surface) ||
+        !virgl_command(&b, 3U, (uint8_t)object_sampler_view, 1U) ||
+        !virgl_push(&b, sampler_view) ||
+        !virgl_command(&b, 3U, (uint8_t)object_sampler_state, 1U) ||
+        !virgl_push(&b, sampler_state) ||
+        !virgl_command(&b, 3U, (uint8_t)object_vertex_elements, 1U) ||
+        !virgl_push(&b, ve) ||
+        !virgl_command(&b, 3U, (uint8_t)object_rasterizer, 1U) ||
+        !virgl_push(&b, rs) ||
+        !virgl_command(&b, 3U, (uint8_t)object_blend, 1U) ||
+        !virgl_push(&b, blend) ||
+        !virgl_command(&b, 3U, (uint8_t)object_dsa, 1U) ||
+        !virgl_push(&b, dsa) ||
+        !virgl_command(&b, 3U, 4U, 1U) || !virgl_push(&b, vs) ||
+        !virgl_command(&b, 3U, 4U, 1U) || !virgl_push(&b, fs) || b.failed)
+        return false;
+    *stream_dwords = b.count;
+    return true;
+}
+
+        !virgl_command(&b, 3U, (uint8_t)object_surface, 1U) ||
+        !virgl_push(&b, color_surface) ||
+        !virgl_command(&b, 3U, (uint8_t)object_sampler_view, 1U) ||
+        !virgl_push(&b, sampler_view) ||
+        !virgl_command(&b, 3U, (uint8_t)object_sampler_state, 1U) ||
+        !virgl_push(&b, sampler_state) ||
+        !virgl_command(&b, 3U, (uint8_t)object_vertex_elements, 1U) ||
+        !virgl_push(&b, ve) ||
+        !virgl_command(&b, 3U, (uint8_t)object_rasterizer, 1U) ||
+        !virgl_push(&b, rs) ||
+        !virgl_command(&b, 3U, (uint8_t)object_blend, 1U) ||
+        !virgl_push(&b, blend) ||
+        !virgl_command(&b, 3U, (uint8_t)object_dsa, 1U) ||
+        !virgl_push(&b, dsa) ||
+        !virgl_command(&b, 3U, 4U, 1U) || !virgl_push(&b, vs) ||
+        !virgl_command(&b, 3U, 4U, 1U) || !virgl_push(&b, fs) || b.failed)
+        return false;
+    *stream_dwords = b.count;
     return true;
 }

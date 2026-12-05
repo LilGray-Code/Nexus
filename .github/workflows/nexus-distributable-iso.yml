@@ -483,6 +483,7 @@ jobs:
           grep -q "VIRTIO GPU: Virgl context and fence-backed command queue ready" virgl-desktop-serial.log
           grep -q "VIRTIO GPU: persistent Virgl textured desktop renderer initialized" virgl-desktop-serial.log
           grep -q "VIRTIO GPU: Virgl desktop render-target pixel readback passed" virgl-desktop-serial.log
+          grep -q "VIRTIO GPU: textured depth-tested mesh pixel readback passed" virgl-desktop-serial.log
           grep -q "VIRTIO GPU: desktop Virgl frame presented after fenced textured draw" virgl-desktop-serial.log
           grep -q "DESKTOP: Virgl 3D textured GPU compositor enabled" virgl-desktop-serial.log
           ! grep -q "NEXUS CPU EXCEPTION" virgl-desktop-serial.log

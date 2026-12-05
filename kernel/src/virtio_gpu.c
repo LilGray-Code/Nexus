@@ -2022,7 +2022,7 @@ bool virtio_gpu_3d_desktop_renderer_start(void) {
     const uint32_t vertex_bytes = 6U * 5U * sizeof(uint32_t);
     const struct nexus_virtio_gpu_3d_resource_desc vertex_description = {
         .target = NEXUS_VIRGL_PIPE_BUFFER,
-        .format = 0U,
+        .format = NEXUS_VIRGL_FORMAT_R8_UNORM,
         .bind = NEXUS_VIRGL_PIPE_BIND_VERTEX_BUFFER,
         .width = vertex_bytes,
         .height = 1U,

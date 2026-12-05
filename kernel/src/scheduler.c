@@ -25,6 +25,9 @@ struct nexus_thread {
     volatile enum nexus_thread_state state;
     volatile uint64_t wake_tick;
     bool saved_interrupts_enabled;
+    bool waiting_for_interrupt;
+    uint64_t runtime_ticks;
+    uint64_t dispatch_count;
     uint8_t stack[NEXUS_THREAD_STACK_SIZE] __attribute__((aligned(16)));
 };
 
@@ -33,8 +36,31 @@ static struct nexus_thread threads[NEXUS_MAX_THREADS];
 static size_t thread_count;
 static struct nexus_thread *current_thread;
 static bool scheduler_started;
+static bool scheduler_initialized;
+static uint64_t scheduler_tick_count;
+static uint64_t scheduler_busy_tick_count;
+static uint64_t scheduler_idle_tick_count;
+static uint64_t scheduler_context_switch_count;
 /* IRQ-context preemption remains opt-in outside scheduler-safe execution windows. */
 static bool preemption_enabled;
+
+static void increment_saturated(uint64_t *value) {
+    if (value != NULL && *value != UINT64_MAX) ++*value;
+}
+
+static enum nexus_scheduler_context_state public_context_state(
+    enum nexus_thread_state state) {
+    switch (state) {
+        case NEXUS_THREAD_RUNNABLE:
+            return NEXUS_SCHEDULER_CONTEXT_RUNNABLE;
+        case NEXUS_THREAD_SLEEPING:
+            return NEXUS_SCHEDULER_CONTEXT_SLEEPING;
+        case NEXUS_THREAD_FINISHED:
+            return NEXUS_SCHEDULER_CONTEXT_FINISHED;
+        default:
+            return NEXUS_SCHEDULER_CONTEXT_UNUSED;
+    }
+}
 
 extern void arch_context_switch(uintptr_t *old_stack, uintptr_t new_stack);
 
@@ -76,6 +102,9 @@ void scheduler_init(void) {
     main_thread.state = NEXUS_THREAD_RUNNABLE;
     main_thread.wake_tick = 0U;
     main_thread.saved_interrupts_enabled = false;
+    main_thread.waiting_for_interrupt = false;
+    main_thread.runtime_ticks = 0U;
+    main_thread.dispatch_count = 0U;
 
     for (size_t i = 0; i < NEXUS_MAX_THREADS; ++i) {
         threads[i].saved_stack = 0U;
@@ -84,11 +113,19 @@ void scheduler_init(void) {
         threads[i].state = NEXUS_THREAD_UNUSED;
         threads[i].wake_tick = 0U;
         threads[i].saved_interrupts_enabled = false;
+        threads[i].waiting_for_interrupt = false;
+        threads[i].runtime_ticks = 0U;
+        threads[i].dispatch_count = 0U;
     }
 
     thread_count = 0U;
     current_thread = &main_thread;
     scheduler_started = false;
+    scheduler_initialized = true;
+    scheduler_tick_count = 0U;
+    scheduler_busy_tick_count = 0U;
+    scheduler_idle_tick_count = 0U;
+    scheduler_context_switch_count = 0U;
     preemption_enabled = false;
 }
 
@@ -121,6 +158,9 @@ bool scheduler_create_thread(nexus_thread_entry_t entry, void *argument) {
     thread->state = NEXUS_THREAD_RUNNABLE;
     thread->wake_tick = 0U;
     thread->saved_interrupts_enabled = true;
+    thread->waiting_for_interrupt = false;
+    thread->runtime_ticks = 0U;
+    thread->dispatch_count = 0U;
 
     uintptr_t stack_top =
         (uintptr_t)(thread->stack + sizeof(thread->stack));
@@ -176,6 +216,8 @@ void scheduler_start(void) {
 
     struct nexus_thread *next = next_runnable_thread(&main_thread);
     if (next != &main_thread) {
+        increment_saturated(&scheduler_context_switch_count);
+        increment_saturated(&next->dispatch_count);
         current_thread = next;
         arch_context_switch(&main_thread.saved_stack, next->saved_stack);
     }
@@ -215,6 +257,8 @@ void scheduler_yield(void) {
         return;
     }
 
+    increment_saturated(&scheduler_context_switch_count);
+    increment_saturated(&next->dispatch_count);
     nexus_trace_emit(NEXUS_TRACE_EVENT_SCHEDULER_SWITCH, timer_ticks(),
                      scheduler_trace_thread_id(old),
                      scheduler_trace_thread_id(next));
@@ -232,6 +276,16 @@ void scheduler_yield(void) {
  * existing IRQ-exit preemption point or an explicit scheduler safe point.
  */
 void scheduler_timer_tick(uint64_t now) {
+    increment_saturated(&scheduler_tick_count);
+    if (current_thread != NULL &&
+        current_thread->state == NEXUS_THREAD_RUNNABLE &&
+        !current_thread->waiting_for_interrupt) {
+        increment_saturated(&scheduler_busy_tick_count);
+        increment_saturated(&current_thread->runtime_ticks);
+    } else {
+        increment_saturated(&scheduler_idle_tick_count);
+    }
+
     if (main_thread.state == NEXUS_THREAD_SLEEPING &&
         now >= main_thread.wake_tick) {
         main_thread.state = NEXUS_THREAD_RUNNABLE;
@@ -278,7 +332,9 @@ bool scheduler_sleep_ticks(uint64_t ticks) {
              * pending maskable IRQ, so a timer cannot be lost between the
              * deadline check and entering the idle wait.
              */
+            old->waiting_for_interrupt = true;
             __asm__ volatile ("sti; hlt; cli" : : : "memory");
+            old->waiting_for_interrupt = false;
         }
     }
 
@@ -312,7 +368,9 @@ void scheduler_wait(void) {
             }
         }
         if (!runnable) break;
+        scheduler_idle_enter();
         __asm__ volatile ("sti; hlt" : : : "memory");
+        scheduler_idle_exit();
         /* Timer IRQs wake expired contexts; this is the main-context safe point. */
         scheduler_yield();
     }
@@ -333,9 +391,123 @@ static void scheduler_thread_exit(void) {
     for (;;) {
         struct nexus_thread *next = next_runnable_thread(old);
         if (next != NULL) {
+            increment_saturated(&scheduler_context_switch_count);
+            increment_saturated(&next->dispatch_count);
             current_thread = next;
             arch_context_switch(&old->saved_stack, next->saved_stack);
         }
         __asm__ volatile ("sti; hlt; cli" : : : "memory");
     }
+}
+
+
+void scheduler_idle_enter(void) {
+    const bool restore_if =
+        (interrupt_flags() & RFLAGS_INTERRUPT_ENABLE) != 0U;
+    __asm__ volatile ("cli" : : : "memory");
+    if (current_thread != NULL)
+        current_thread->waiting_for_interrupt = true;
+    restore_interrupt_state(restore_if);
+}
+
+void scheduler_idle_exit(void) {
+    const bool restore_if =
+        (interrupt_flags() & RFLAGS_INTERRUPT_ENABLE) != 0U;
+    __asm__ volatile ("cli" : : : "memory");
+    if (current_thread != NULL)
+        current_thread->waiting_for_interrupt = false;
+    restore_interrupt_state(restore_if);
+}
+
+bool scheduler_get_stats(struct nexus_scheduler_stats *stats) {
+    if (stats == NULL) return false;
+    const bool restore_if =
+        (interrupt_flags() & RFLAGS_INTERRUPT_ENABLE) != 0U;
+    __asm__ volatile ("cli" : : : "memory");
+
+    *stats = (struct nexus_scheduler_stats){0};
+    stats->initialized = scheduler_initialized;
+    stats->started = scheduler_started;
+    stats->preemption_enabled = preemption_enabled;
+    stats->timer_ticks = scheduler_tick_count;
+    stats->busy_ticks = scheduler_busy_tick_count;
+    stats->idle_ticks = scheduler_idle_tick_count;
+    stats->context_switches = scheduler_context_switch_count;
+
+    if (scheduler_initialized) {
+        stats->context_count = 1U;
+        stats->contexts[0] = (struct nexus_scheduler_context_info){
+            .id = 0U,
+            .state = public_context_state(main_thread.state),
+            .bootstrap_context = true,
+            .waiting_for_interrupt = main_thread.waiting_for_interrupt,
+            .runtime_ticks = main_thread.runtime_ticks,
+            .dispatch_count = main_thread.dispatch_count,
+            .wake_tick = main_thread.wake_tick
+        };
+        if (main_thread.state == NEXUS_THREAD_RUNNABLE)
+            ++stats->runnable_contexts;
+        else if (main_thread.state == NEXUS_THREAD_SLEEPING)
+            ++stats->sleeping_contexts;
+        else if (main_thread.state == NEXUS_THREAD_FINISHED)
+            ++stats->finished_contexts;
+    }
+
+    for (size_t i = 0U; i < thread_count &&
+         stats->context_count < NEXUS_SCHEDULER_MAX_CONTEXTS; ++i) {
+        const struct nexus_thread *thread = &threads[i];
+        if (thread->state == NEXUS_THREAD_UNUSED) continue;
+        struct nexus_scheduler_context_info *info =
+            &stats->contexts[stats->context_count++];
+        *info = (struct nexus_scheduler_context_info){
+            .id = (uint32_t)i + 1U,
+            .state = public_context_state(thread->state),
+            .bootstrap_context = false,
+            .waiting_for_interrupt = thread->waiting_for_interrupt,
+            .runtime_ticks = thread->runtime_ticks,
+            .dispatch_count = thread->dispatch_count,
+            .wake_tick = thread->wake_tick
+        };
+        if (thread->state == NEXUS_THREAD_RUNNABLE)
+            ++stats->runnable_contexts;
+        else if (thread->state == NEXUS_THREAD_SLEEPING)
+            ++stats->sleeping_contexts;
+        else if (thread->state == NEXUS_THREAD_FINISHED)
+            ++stats->finished_contexts;
+    }
+
+    restore_interrupt_state(restore_if);
+    return scheduler_initialized &&
+        stats->context_count <= NEXUS_SCHEDULER_MAX_CONTEXTS &&
+        stats->busy_ticks <= stats->timer_ticks &&
+        stats->idle_ticks <= stats->timer_ticks;
+}
+
+uint64_t scheduler_current_runtime_ticks(void) {
+    const bool restore_if =
+        (interrupt_flags() & RFLAGS_INTERRUPT_ENABLE) != 0U;
+    __asm__ volatile ("cli" : : : "memory");
+    const uint64_t result = current_thread != NULL
+        ? current_thread->runtime_ticks : 0U;
+    restore_interrupt_state(restore_if);
+    return result;
+}
+
+bool scheduler_accounting_validate(void) {
+    struct nexus_scheduler_stats stats;
+    if (!scheduler_get_stats(&stats)) return false;
+    if (stats.busy_ticks > stats.timer_ticks ||
+        stats.timer_ticks - stats.busy_ticks != stats.idle_ticks)
+        return false;
+    if (stats.context_count == 0U ||
+        stats.context_count > NEXUS_SCHEDULER_MAX_CONTEXTS)
+        return false;
+
+    uint64_t runtime_sum = 0U;
+    for (size_t i = 0U; i < stats.context_count; ++i) {
+        if (UINT64_MAX - runtime_sum < stats.contexts[i].runtime_ticks)
+            return false;
+        runtime_sum += stats.contexts[i].runtime_ticks;
+    }
+    return runtime_sum == stats.busy_ticks;
 }

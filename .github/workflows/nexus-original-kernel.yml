@@ -671,6 +671,7 @@ jobs:
           grep -q "AHCI: connected ports:" uefi-serial.log
           grep -q "AHCI: ports implemented:" uefi-serial.log
           grep -q "NEXUS K2 MULTITASKING SCHEDULER READY" uefi-serial.log
+          grep -q "NEXUS SCHEDULER ACCOUNTING READY" uefi-serial.log
           grep -q "NEXUS INSTALLER SESSION READY" uefi-serial.log
           grep -q "NEXUS INSTALLER WRITE GATE ENABLED" uefi-serial.log
           grep -q "NEXUS BOOT MODE: DEDICATED INSTALLER" uefi-serial.log
@@ -883,6 +884,7 @@ jobs:
           grep -q "NEXUS STORAGE DISCOVERY READY" bios-serial.log
           grep -q "STORAGE: controller " bios-serial.log
           grep -q "NEXUS K2 MULTITASKING SCHEDULER READY" bios-serial.log
+          grep -q "NEXUS SCHEDULER ACCOUNTING READY" bios-serial.log
           grep -q "NEXUS BOOT MODE: DEDICATED INSTALLER" bios-serial.log
           grep -q "NEXUS K0 BOOT COMPLETE" bios-serial.log
 

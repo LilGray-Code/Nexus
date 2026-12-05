@@ -413,10 +413,14 @@ jobs:
           grep -q "NEXUS INSTALLER SESSION READY" distributable-uefi.log
           grep -q "NEXUS K0 BOOT COMPLETE" distributable-uefi.log
           if grep -q "VIRTIO GPU: 2D resource attached; CPU raster buffer now drives GPU scanout" distributable-uefi.log; then
-            echo "UEFI boot used the VirtIO-GPU 2D scanout path."
+            echo "UEFI boot used the legacy VirtIO-GPU 2D scanout marker."
+          elif grep -q "DESKTOP: VirtIO GPU 2D backend initialized" distributable-uefi.log; then
+            echo "UEFI boot succeeded with the current VirtIO-GPU 2D presentation path."
+          elif grep -q "DESKTOP: using firmware framebuffer backend" distributable-uefi.log; then
+            echo "UEFI boot succeeded with firmware-framebuffer fallback; VirtIO-GPU was unavailable."
           else
-            grep -q "DESKTOP: using firmware framebuffer backend" distributable-uefi.log
-            echo "UEFI boot succeeded with firmware-framebuffer fallback; VirtIO-GPU acceleration was not initialized."
+            echo "UEFI boot reached the kernel but did not report a recognized display backend."
+            exit 1
           fi
 
       - name: Verify Virgl 3D desktop composition and GPU pixel readback

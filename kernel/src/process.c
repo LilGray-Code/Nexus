@@ -25,6 +25,7 @@ struct nexus_process {
     uint64_t cpu_time_ticks;
     uint64_t wall_time_ticks;
     uint64_t image_size_bytes;
+    uint64_t peak_user_mapped_bytes;
     char name[NEXUS_PROCESS_NAME_MAX];
     uint8_t kernel_stack[PROCESS_KERNEL_STACK_SIZE]
         __attribute__((aligned(16)));
@@ -125,6 +126,32 @@ static bool process_kernel_mapping_probe(const char *stage,
  * that large image segment remaining mapped by the bootloader page tables;
  * some valid UEFI layouts leave sparse BSS pages unmapped.
  */
+static bool process_calculate_user_mapped_bytes(
+    const struct nexus_elf64_image *image, uint64_t *result) {
+    if (image == NULL || result == NULL ||
+        image->segment_count > NEXUS_ELF64_MAX_LOAD_SEGMENTS) return false;
+
+    /* One dedicated user stack page is always mapped by the ELF loader. */
+    uint64_t total = NEXUS_PAGE_SIZE;
+    for (uint16_t i = 0U; i < image->segment_count; ++i) {
+        const struct nexus_elf64_segment *segment = &image->segments[i];
+        if (segment->memory_size == 0U ||
+            segment->virtual_address > UINT64_MAX - segment->memory_size)
+            return false;
+        const uint64_t start =
+            segment->virtual_address & ~(NEXUS_PAGE_SIZE - 1U);
+        const uint64_t byte_end =
+            segment->virtual_address + segment->memory_size;
+        if (byte_end > UINT64_MAX - (NEXUS_PAGE_SIZE - 1U)) return false;
+        const uint64_t end =
+            (byte_end + NEXUS_PAGE_SIZE - 1U) & ~(NEXUS_PAGE_SIZE - 1U);
+        if (end < start || end - start > UINT64_MAX - total) return false;
+        total += end - start;
+    }
+    *result = total;
+    return true;
+}
+
 static bool process_image_buffer_init(void) {
     if (process_image != NULL) return true;
 
@@ -265,6 +292,9 @@ bool process_spawn_elf(const char *name, const void *image, size_t image_size,
 
     struct nexus_elf64_image parsed;
     if (!nexus_elf64_parse(image, image_size, &parsed)) return false;
+    uint64_t mapped_user_bytes = 0U;
+    if (!process_calculate_user_mapped_bytes(&parsed, &mapped_user_bytes))
+        return false;
 
     struct nexus_process *process = find_available_slot();
     if (process == NULL) return false;
@@ -294,6 +324,7 @@ bool process_spawn_elf(const char *name, const void *image, size_t image_size,
     process->cpu_time_ticks = 0U;
     process->wall_time_ticks = 0U;
     process->image_size_bytes = image_size;
+    process->peak_user_mapped_bytes = mapped_user_bytes;
     for (size_t i = 0; i < NEXUS_PROCESS_NAME_MAX; ++i) {
         process->name[i] = process_name[i];
     }
@@ -474,6 +505,8 @@ bool process_get_info(size_t slot, struct nexus_process_info *info) {
     info->cpu_time_ticks = processes[slot].cpu_time_ticks;
     info->wall_time_ticks = processes[slot].wall_time_ticks;
     info->image_size_bytes = processes[slot].image_size_bytes;
+    info->peak_user_mapped_bytes =
+        processes[slot].peak_user_mapped_bytes;
     for (size_t i = 0; i < NEXUS_PROCESS_NAME_MAX; ++i) {
         info->name[i] = processes[slot].name[i];
     }

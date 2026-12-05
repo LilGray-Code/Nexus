@@ -1571,11 +1571,6 @@ static void gpu_write_le32(volatile uint8_t *bytes, uint32_t value) {
     bytes[3] = (uint8_t)(value >> 24);
 }
 
-static uint32_t gpu_float_bits(float value) {
-    union { float f; uint32_t u; } bits = { .f = value };
-    return bits.u;
-}
-
 static bool gpu_attach_3d_backing(uint32_t resource_id,
                                  uint64_t physical, uint64_t byte_length) {
     if (!active || !virgl_context_created || resource_id == 0U ||
@@ -1966,20 +1961,17 @@ bool virtio_gpu_3d_desktop_renderer_start(void) {
             desktop_renderer_vertex_physical);
     if (vertex_memory == NULL) goto fail;
 
-    /* Clip-space quad. The framebuffer's row zero is the visual top, so
-     * bottom vertices sample v=1 and top vertices sample v=0.
+    /* Clip-space quad with texel-space UVs. The Virgl sampler state
+     * decoder uses unnormalized coordinates, so UVs span [0,width] and
+     * [0,height], not [0,1]. Framebuffer row zero is the visual top.
      */
-    static const float vertices[30] = {
-        -1.0F, -1.0F, 0.0F, 0.0F, 1.0F,
-         1.0F, -1.0F, 0.0F, 1.0F, 1.0F,
-         1.0F,  1.0F, 0.0F, 1.0F, 0.0F,
-        -1.0F, -1.0F, 0.0F, 0.0F, 1.0F,
-         1.0F,  1.0F, 0.0F, 1.0F, 0.0F,
-        -1.0F,  1.0F, 0.0F, 0.0F, 0.0F
-    };
+    uint32_t vertices[30];
+    if (!nexus_virgl_encode_textured_quad_vertices(
+            vertices, 30U, (uint32_t)width_pixels,
+            (uint32_t)height_pixels))
+        goto fail;
     for (size_t i = 0U; i < 30U; ++i)
-        gpu_write_le32(vertex_memory + i * 4U,
-                       gpu_float_bits(vertices[i]));
+        gpu_write_le32(vertex_memory + i * 4U, vertices[i]);
     if (!gpu_attach_3d_backing(desktop_renderer_vertex_resource,
                                desktop_renderer_vertex_physical,
                                vertex_bytes))

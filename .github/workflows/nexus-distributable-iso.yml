@@ -193,6 +193,16 @@ jobs:
             -o /tmp/nexus-system-monitor-test
           /tmp/nexus-system-monitor-test
 
+      - name: Test NVMe SMART health log parsing
+        shell: bash
+        run: |
+          set -euo pipefail
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/nvme_health.c \
+            kernel/tests/nvme_health_test.c \
+            -o /tmp/nexus-nvme-health-test
+          /tmp/nexus-nvme-health-test
+
       - name: Test signed package and catalog parser contracts
         shell: bash
         run: |

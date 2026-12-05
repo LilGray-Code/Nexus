@@ -4,6 +4,8 @@
 #include "memory.h"
 #include "paging.h"
 #include "serial.h"
+#include "scheduler.h"
+#include "timer.h"
 #include "usermode.h"
 #include "vfs.h"
 
@@ -20,6 +22,9 @@ struct nexus_process {
     uint64_t entry_point;
     uint64_t stack_pointer;
     uint64_t exit_status;
+    uint64_t cpu_time_ticks;
+    uint64_t wall_time_ticks;
+    uint64_t image_size_bytes;
     char name[NEXUS_PROCESS_NAME_MAX];
     uint8_t kernel_stack[PROCESS_KERNEL_STACK_SIZE]
         __attribute__((aligned(16)));
@@ -286,6 +291,9 @@ bool process_spawn_elf(const char *name, const void *image, size_t image_size,
     process->entry_point = entry_point;
     process->stack_pointer = stack_pointer;
     process->exit_status = UINT64_MAX;
+    process->cpu_time_ticks = 0U;
+    process->wall_time_ticks = 0U;
+    process->image_size_bytes = image_size;
     for (size_t i = 0; i < NEXUS_PROCESS_NAME_MAX; ++i) {
         process->name[i] = process_name[i];
     }
@@ -301,6 +309,9 @@ bool process_run(uint32_t pid, uint64_t *exit_status) {
                                       &process->exit_status)) return false;
 
     process->state = NEXUS_PROCESS_RUNNING;
+    const uint64_t process_cpu_start =
+        scheduler_current_runtime_ticks();
+    const uint64_t process_wall_start = timer_ticks();
     const uint64_t process_root = process->address_space;
     const uint64_t process_entry = process->entry_point;
     const uint64_t process_stack = process->stack_pointer;
@@ -310,6 +321,19 @@ bool process_run(uint32_t pid, uint64_t *exit_status) {
     const bool executed =
         usermode_execute(process_root, process_entry, process_stack,
                          kernel_stack_top, &status);
+    const uint64_t process_cpu_end =
+        scheduler_current_runtime_ticks();
+    const uint64_t process_wall_end = timer_ticks();
+    const uint64_t cpu_elapsed = process_cpu_end >= process_cpu_start
+        ? process_cpu_end - process_cpu_start : 0U;
+    const uint64_t wall_elapsed = process_wall_end >= process_wall_start
+        ? process_wall_end - process_wall_start : 0U;
+    process->cpu_time_ticks =
+        UINT64_MAX - process->cpu_time_ticks < cpu_elapsed
+            ? UINT64_MAX : process->cpu_time_ticks + cpu_elapsed;
+    process->wall_time_ticks =
+        UINT64_MAX - process->wall_time_ticks < wall_elapsed
+            ? UINT64_MAX : process->wall_time_ticks + wall_elapsed;
     if (!process_kernel_mapping_probe("after user return",
                                       &process->exit_status)) {
         serial_write("PROCESS: kernel mapping lost during user execution\r\n");
@@ -447,6 +471,9 @@ bool process_get_info(size_t slot, struct nexus_process_info *info) {
     info->pid = processes[slot].pid;
     info->state = processes[slot].state;
     info->exit_status = processes[slot].exit_status;
+    info->cpu_time_ticks = processes[slot].cpu_time_ticks;
+    info->wall_time_ticks = processes[slot].wall_time_ticks;
+    info->image_size_bytes = processes[slot].image_size_bytes;
     for (size_t i = 0; i < NEXUS_PROCESS_NAME_MAX; ++i) {
         info->name[i] = processes[slot].name[i];
     }

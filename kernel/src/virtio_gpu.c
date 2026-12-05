@@ -2060,6 +2060,19 @@ bool virtio_gpu_3d_desktop_renderer_start(void) {
                                desktop_renderer_vertex_physical,
                                vertex_bytes))
         goto fail;
+    /*
+     * RESOURCE_ATTACH_BACKING exposes guest memory to the host, but it does
+     * not populate the Virgl host-side buffer object. Upload all six vertices
+     * before DRAW_VBO; the texture follows the same explicit transfer path
+     * for each damaged region during presentation.
+     */
+    if (!gpu_transfer_3d_region(
+            desktop_renderer_vertex_resource, 0U, 0U,
+            vertex_bytes, 1U, vertex_bytes)) {
+        serial_write("VIRTIO GPU: vertex-buffer TRANSFER_TO_HOST_3D failed\\r\\n");
+        goto fail;
+    }
+    serial_write("VIRTIO GPU: desktop vertex buffer uploaded to Virgl resource\\r\\n");
 
     if (!nexus_virgl_encode_textured_quad(
             desktop_renderer_stream,

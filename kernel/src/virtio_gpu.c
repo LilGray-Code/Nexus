@@ -2125,26 +2125,33 @@ bool virtio_gpu_3d_desktop_present_regions(
     }
     if (!transferred) return false;
 
+    if (!desktop_renderer_readback_verified) {
+        /* The clear probe overwrites the render target, so run it before
+         * DRAW_VBO. The subsequent readback then checks the actual textured
+         * desktop frame rather than the diagnostic clear color.
+         */
+        if (!gpu_verify_desktop_target_clear()) {
+            serial_write("VIRTIO GPU: render-target clear/readback probe failed\\\\r\\\\n");
+            goto fail;
+        }
+    }
+
     uint64_t fence = 0U;
     if (!virtio_gpu_3d_submit(
             desktop_renderer_stream,
             desktop_renderer_stream_dwords * sizeof(uint32_t),
             &fence)) {
-        serial_write("VIRTIO GPU: desktop DRAW_VBO command submission failed\\r\\n");
+        serial_write("VIRTIO GPU: desktop DRAW_VBO command submission failed\\\\r\\\\n");
         goto fail;
     }
 
     if (!desktop_renderer_readback_verified) {
-        if (!gpu_verify_desktop_target_clear()) {
-            serial_write("VIRTIO GPU: render-target clear/readback probe failed\\r\\n");
-            goto fail;
-        }
         if (!gpu_verify_desktop_readback()) {
-            serial_write("VIRTIO GPU: desktop render-target pixel readback failed\\r\\n");
+            serial_write("VIRTIO GPU: desktop render-target pixel readback failed\\\\r\\\\n");
             goto fail;
         }
         desktop_renderer_readback_verified = true;
-        serial_write("VIRTIO GPU: Virgl desktop render-target pixel readback passed\r\n");
+        serial_write("VIRTIO GPU: Virgl desktop render-target pixel readback passed\\r\\n");
     }
 
     if (!desktop_renderer_scanout_bound) {

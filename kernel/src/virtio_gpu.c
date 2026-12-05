@@ -1596,6 +1596,90 @@ static bool gpu_attach_3d_backing(uint32_t resource_id,
 }
 
 
+static bool gpu_verify_desktop_target_clear(void) {
+    struct virtio_gpu_transfer_3d {
+        struct virtio_gpu_header header;
+        struct {
+            uint32_t x, y, z, width, height, depth;
+        } box;
+        uint64_t offset;
+        uint32_t resource_id;
+        uint32_t level;
+        uint32_t stride;
+        uint32_t layer_stride;
+    } __attribute__((packed));
+    _Static_assert(sizeof(struct virtio_gpu_transfer_3d) == 72U,
+                   "VirtIO GPU 3D clear readback command ABI");
+
+    const uint32_t clear_rgba[4] = {
+        0x3E800000U, /* red   0.25 */
+        0x3F000000U, /* green 0.50 */
+        0x3F400000U, /* blue  0.75 */
+        0x3F800000U  /* alpha 1.00 */
+    };
+    uint32_t stream[NEXUS_VIRGL_CLEAR_SEQUENCE_DWORDS];
+    size_t dwords = 0U;
+    if (!nexus_virgl_encode_clear_rgba32(
+            stream, NEXUS_VIRGL_CLEAR_SEQUENCE_DWORDS,
+            desktop_renderer_target_resource,
+            desktop_renderer_target_resource, 1U, clear_rgba, &dwords))
+        return false;
+
+    uint64_t fence = 0U;
+    if (!virtio_gpu_3d_submit(stream, dwords * sizeof(stream[0]), &fence))
+        return false;
+
+    const struct virtio_gpu_transfer_3d request = {
+        .header = {
+            .type = VIRTIO_GPU_CMD_TRANSFER_FROM_HOST_3D,
+            .flags = 0U,
+            .fence_id = 0U,
+            .context_id = VIRTIO_GPU_CONTEXT_ID,
+            .padding = 0U
+        },
+        .box = {
+            .x = 0U, .y = 0U, .z = 0U,
+            .width = (uint32_t)width_pixels,
+            .height = (uint32_t)height_pixels, .depth = 1U
+        },
+        .offset = 0U,
+        .resource_id = desktop_renderer_target_resource,
+        .level = 0U,
+        .stride = (uint32_t)pitch_bytes,
+        .layer_stride = 0U
+    };
+    if (!submit_command(&request, sizeof(request))) return false;
+
+    volatile const uint8_t *rendered =
+        (volatile const uint8_t *)memory_phys_to_virt(
+            desktop_renderer_target_physical);
+    if (rendered == NULL) return false;
+    const uint64_t x = width_pixels / 2U;
+    const uint64_t y = height_pixels / 2U;
+    const uint64_t offset = y * pitch_bytes + x * 4U;
+    const uint8_t actual[4] = {
+        rendered[offset], rendered[offset + 1U],
+        rendered[offset + 2U], rendered[offset + 3U]
+    };
+    /* B8G8R8A8 storage is byte-ordered blue, green, red, alpha. */
+    const uint8_t expected[4] = {191U, 128U, 64U, 255U};
+    for (size_t channel = 0U; channel < 4U; ++channel) {
+        const int difference =
+            (int)actual[channel] - (int)expected[channel];
+        if (difference < -3 || difference > 3) {
+            serial_write("VIRTIO GPU: clear/readback probe actual BGRA=");
+            for (size_t i = 0U; i < 4U; ++i) {
+                if (i != 0U) serial_write("/");
+                serial_write_hex(actual[i]);
+            }
+            serial_write("\\r\\n");
+            return false;
+        }
+    }
+    serial_write("VIRTIO GPU: render-target clear/readback probe passed\\r\\n");
+    return true;
+}
+
 static bool gpu_verify_desktop_readback(void) {
     struct virtio_gpu_transfer_3d {
         struct virtio_gpu_header header;
@@ -2038,6 +2122,10 @@ bool virtio_gpu_3d_desktop_present_regions(
     }
 
     if (!desktop_renderer_readback_verified) {
+        if (!gpu_verify_desktop_target_clear()) {
+            serial_write("VIRTIO GPU: render-target clear/readback probe failed\\r\\n");
+            goto fail;
+        }
         if (!gpu_verify_desktop_readback()) {
             serial_write("VIRTIO GPU: desktop render-target pixel readback failed\\r\\n");
             goto fail;

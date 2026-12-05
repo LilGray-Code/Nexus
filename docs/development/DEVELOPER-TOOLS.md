@@ -22,7 +22,7 @@ Built-in commands currently include:
 | `http HOST` | Bounded HTTP/1.0 test on TCP port 80; this is not an HTTPS test |
 | `storage` | Registered block-device/controller inventory and read-only/mounted flags |
 | `logs`, `dmesg` | Recent captured serial/kernel output |
-| `trace` | Recent scheduler trace state |
+| `trace` | Recent scheduler trace state |\n| `performance`, `perf` | Display size/pitch, renderer path, Virgl fence status, backbuffer, frame cadence/skips, maximum presentation lateness, and dropped input events |
 | `debug` | Explain the available debug channels |
 | `sdk`, `build` | Show native SDK build-tool entry points |
 | `ls`, `cat FILE` | Read the mounted VFS namespace |
@@ -53,7 +53,7 @@ The diagnostics commands query existing kernel inventories and do not reprogram 
 - **PCI:** enumerated function count and the number retained in the bounded inventory table. `hardware` combines CPU, PCI, and driver-binding summaries.
 - **Drivers:** `drivers` shows PnP state counts; `driverlist` shows registered descriptors, versions, load state and bind/failure counters; `drivererrors` shows recent failed/blocked candidates. `driverrescan` retries retained records. `driverload NAME` requires a known descriptor and loaded dependencies. `driverunload NAME` refuses while a driver has active bindings or loaded dependents. These commands manage statically linked in-tree descriptors; they do not install an external binary driver package.
 - **Network:** registered interface count, first interface name, medium, and link status. `net` separately reports configured IPv4 and gateway values. `dns HOST` checks IPv4 DNS resolution. The current tools do not yet provide ping, packet capture, Wi-Fi RF survey, throughput testing, or TLS certificate-chain analysis.
-- **Storage:** controller/device counts, first device name, read-only capability and mounted state. It does not issue writes, benchmarks, SMART/NVMe health commands, or filesystem repair.
+- **Storage:** controller/device counts, first device name, read-only capability and mounted state. It does not issue writes, benchmarks, SMART/NVMe health commands, or filesystem repair.\n- **Performance:** `performance` reports current framebuffer dimensions/pitch, whether the system is using the software framebuffer or VirtIO-GPU 2D path, whether fenced Virgl command submission is available, render-backbuffer state, frame-clock presentation count/target cadence/skipped deadlines/maximum lateness, and dropped input events. Virgl command availability is not proof that a physical GPU rendered the desktop or that a general OpenGL/Vulkan pipeline exists.
 
 Settings remains the graphical configuration surface. The existing categories include Personalization, Display, Input, Accessibility, System, Devices, Network, Storage, Power, Security, Applications, and About. Persistent desktop preferences use the Nexus Data configuration path; without a writable Data volume, settings that require persistence may remain session-only or unavailable.
 
@@ -131,7 +131,7 @@ Kernel source is built with the freestanding x86-64 flags in `kernel/Makefile`. 
 The developer-tools workflow specifically runs host tests for:
 - the 4 KiB serial log ring and overflow/wrap behavior;
 - the 128-event trace ring and newest/oldest indexing;
-- terminal diagnostics against mocked CPU/PCI/driver/network/storage/memory providers;
+- terminal diagnostics against mocked CPU/PCI/driver/network/storage/memory providers, including renderer and frame-timing telemetry;
 - strict compilation of the new kernel integration units;
 - native SDK sample builds and ELF inspection.
 

@@ -1118,6 +1118,11 @@ void kmain(void) {
         halt_forever();
     }
     serial_write("K2: timer IRQ preemption between kernel threads passed\r\n");
+    if (!scheduler_accounting_validate()) {
+        serial_write("ERROR: scheduler runtime/idle accounting invariant failed\\r\\n");
+        halt_forever();
+    }
+    serial_write("NEXUS SCHEDULER ACCOUNTING READY\\r\\n");
 
     const char *boot_command_line = NULL;
     if (executable_cmdline_request.response != NULL)
@@ -1272,6 +1277,8 @@ void kmain(void) {
                 pending_mouse_dx, pending_mouse_dy);
         /* Coalesce the input batch and present no more than one due frame. */
         (void)desktop_present_pending();
+        scheduler_idle_enter();
         __asm__ volatile ("sti; hlt" : : : "memory");
+        scheduler_idle_exit();
     }
 }

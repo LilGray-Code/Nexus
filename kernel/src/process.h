@@ -32,6 +32,9 @@ struct nexus_process_info {
     uint32_t pid;
     enum nexus_process_state state;
     uint64_t exit_status;
+    uint64_t cpu_time_ticks;
+    uint64_t wall_time_ticks;
+    uint64_t image_size_bytes;
     char name[NEXUS_PROCESS_NAME_MAX];
 };
 

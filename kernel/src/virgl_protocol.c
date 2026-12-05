@@ -825,6 +825,7 @@ bool nexus_virgl_encode_textured_mesh(
         !virgl_push(&b, 0U) || !virgl_push(&b, 1U) ||
         !virgl_push(&b, 0U) || !virgl_push(&b, 0U) ||
         !virgl_push(&b, 0U) || !virgl_push(&b, 0U) ||
+        !virgl_push(&b, 0U) ||
         !virgl_push(&b, vertex_count - 1U) || !virgl_push(&b, 0U))
         return false;
 

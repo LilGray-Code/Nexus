@@ -183,7 +183,7 @@ def source_manifest(kernel: Path, pack: Path) -> str:
         "BOOT_MODE=Dedicated installer; installed target starts desktop",
         "FIRMWARE=Limine BIOS and UEFI boot paths; ACPI and SMBIOS discovery",
         "EXTERNAL_FIRMWARE_BLOBS=No proprietary firmware blobs are bundled",
-        "RENDERING=CPU desktop renderer with firmware framebuffer and supported VirtIO scanout paths",
+        "RENDERING=CPU-rasterized UI surface; optional fenced VirtIO/Virgl textured composition on compatible hosts; fallback to VirtIO 2D then firmware framebuffer",
         "",
     ]
     for group, sources in SOURCE_GROUPS:
@@ -228,7 +228,7 @@ def source_manifest(kernel: Path, pack: Path) -> str:
         "BLUETOOTH=USB HCI with BLE HOGP and Classic HIDP input paths; Numeric Comparison only for compatible peers; no passkey/OOB, persistent bonds/IRKs, or physical radio certification.",
         "LEGACY_USB=EHCI controller and high-speed control-transfer foundation only; no EHCI HID enumeration; OHCI/UHCI identification only.",
         "NETWORK=Early IPv4 networking and HTTPS text client; E1000/RTL8139/VirtIO wired paths; no native Wi-Fi chipset driver.",
-        "GRAPHICS=CPU framebuffer rendering with firmware/VirtIO scanout; no native Intel/AMD/NVIDIA accelerated desktop, Vulkan, or OpenGL implementation.",
+        "GRAPHICS=Virgl DRAW_VBO textured-quad composition is optional and QEMU/llvmpipe tested; UI widgets remain CPU-rasterized; no native Intel/AMD/NVIDIA command engine, guest OpenGL frontend, Vulkan ICD, or DirectX backend.",
         "BROWSER=TLS 1.3 text-oriented client; not a modern CSS/JavaScript/DOM browser.",
         "APPLICATIONS=Static Nexus ELF examples and early native SDK; Store is not a production signed app distribution service and Windows/Win32 compatibility is absent.",
         "PLATFORM=Desktop and core services remain kernel-integrated; this is an engineering prototype, not a production general-purpose desktop OS.",

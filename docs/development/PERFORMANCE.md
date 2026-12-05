@@ -89,3 +89,11 @@ Do not compare a QEMU software renderer against a physical GPU and call the resu
 ## Not yet measured end-to-end
 
 No before/after whole-OS result is currently claimed for boot time, application startup, multicore utilization, GPU frame time, filesystem throughput/cache hit rate, interrupt-to-input latency, audio underruns/round-trip latency, network throughput, or NVMe/AHCI throughput. Those require repeatable QEMU and physical-hardware measurement jobs plus workload-specific correctness criteria.
+
+## Virgl 3D primitive pipeline
+
+The bounded Virgl protocol layer now emits a programmable triangle-list pipeline: TGSI vertex/fragment shaders, float4 clip-space positions, normalized RGBA8 vertex colors, BGRA8 color output, a Z32_FLOAT depth attachment, depth-test state, framebuffer binding, clear, viewport, vertex-buffer state and DRAW_VBO. Runtime resource validation, guest DMA backing tracking, vertex upload and a fenced mesh submission API are the next integration layer.
+
+The end-to-end acceptance test will render a colored triangle into the compositor target and read a sample pixel back from the GPU resource. A QEMU pass proves the selected VM host-renderer path only; it does not prove physical Intel/AMD/NVIDIA acceleration.
+
+This is an initial primitive foundation, not OpenGL/Vulkan or a full scene graph. Native GPU drivers, GPU virtual memory, resource heaps, shader compiler/linker, complete texture/sampler/blend/depth state, synchronization, scanout mode-setting, application APIs and physical-device tests remain necessary.

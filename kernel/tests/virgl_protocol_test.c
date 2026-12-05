@@ -166,11 +166,84 @@ static void test_textured_quad_uses_normalized_uvs(void) {
         vertices, 30U, 16385U, 1080U));
 }
 
+
+static void test_depth_tested_color_mesh_stream(void) {
+    uint32_t stream[NEXUS_VIRGL_COLOR_MESH_MAX_DWORDS] = {0U};
+    const uint32_t clear[4] = {0U, 0U, 0U, 0x3F800000U};
+    size_t dwords = 0U;
+    assert(nexus_virgl_encode_color_mesh(
+        stream, NEXUS_VIRGL_COLOR_MESH_MAX_DWORDS,
+        2U, 3U, 4U, 1280U, 720U, 6U, clear, &dwords));
+    assert(dwords > 80U && dwords < NEXUS_VIRGL_COLOR_MESH_MAX_DWORDS);
+    bool dsa = false, depth = false, framebuffer = false;
+    bool clear_depth = false, vertex_layout = false, draw = false;
+    size_t cursor = 0U;
+    while (cursor < dwords) {
+        const uint32_t header = stream[cursor];
+        const uint32_t cmd = header & 0xFFU;
+        const uint32_t obj = (header >> 8) & 0xFFU;
+        const uint32_t payload = header >> 16;
+        assert((uint64_t)cursor + payload + 1U <= dwords);
+        if (cmd == 1U && obj == 3U) {
+            assert(payload == 5U);
+            assert((stream[cursor + 2U] & 0xFU) == 0xFU);
+            dsa = true;
+        }
+        if (cmd == 1U && obj == 8U && stream[cursor + 1U] == 38U) {
+            assert(stream[cursor + 2U] == 3U);
+            assert(stream[cursor + 3U] == NEXUS_VIRGL_FORMAT_Z32_FLOAT);
+            depth = true;
+        }
+        if (cmd == 5U && payload == 3U) {
+            assert(stream[cursor + 1U] == 1U);
+            assert(stream[cursor + 2U] == 38U);
+            assert(stream[cursor + 3U] == 37U);
+            framebuffer = true;
+        }
+        if (cmd == 7U) {
+            assert(payload == 8U);
+            assert(stream[cursor + 1U] ==
+              (NEXUS_VIRGL_PIPE_CLEAR_COLOR0 | NEXUS_VIRGL_PIPE_CLEAR_DEPTH));
+            clear_depth = true;
+        }
+        if (cmd == 1U && obj == 5U) {
+            assert(payload == 9U && stream[cursor + 1U] == 33U);
+            assert(stream[cursor + 5U] == NEXUS_VIRGL_FORMAT_R32G32B32A32_FLOAT);
+            assert(stream[cursor + 9U] == NEXUS_VIRGL_FORMAT_R8G8B8A8_UNORM);
+            vertex_layout = true;
+        }
+        if (cmd == 8U) {
+            assert(payload == 12U);
+            assert(stream[cursor + 2U] == 6U);
+            assert(stream[cursor + 3U] == 4U);
+            assert(stream[cursor + 5U] == 1U);
+            assert(stream[cursor + 11U] == 5U);
+            draw = true;
+        }
+        cursor += payload + 1U;
+    }
+    assert(cursor == dwords);
+    assert(dsa && depth && framebuffer && clear_depth && vertex_layout && draw);
+    size_t unchanged = 99U;
+    assert(!nexus_virgl_encode_color_mesh(
+        stream, NEXUS_VIRGL_COLOR_MESH_MAX_DWORDS,
+        2U, 2U, 4U, 1280U, 720U, 3U, clear, &unchanged));
+    assert(unchanged == 99U);
+    assert(!nexus_virgl_encode_color_mesh(
+        stream, NEXUS_VIRGL_COLOR_MESH_MAX_DWORDS,
+        2U, 3U, 4U, 1280U, 720U, 4U, clear, &unchanged));
+    assert(!nexus_virgl_encode_color_mesh(
+        stream, NEXUS_VIRGL_COLOR_MESH_MAX_DWORDS,
+        2U, 3U, 4U, 1280U, 720U, 0U, clear, &unchanged));
+    assert(!nexus_virgl_encode_color_mesh(
+        stream, 16U, 2U, 3U, 4U, 1280U, 720U, 3U, clear, &unchanged));
+}
 int main(void) {
+    test_depth_tested_color_mesh_stream();
     test_textured_quad_uses_normalized_uvs();
     test_clear_stream_layout();
     test_textured_quad_stream();
     test_bounds_and_invalid_arguments();
-    puts("NEXUS VIRGL CLEAR PROTOCOL TESTS PASSED");
+    puts("NEXUS VIRGL 3D MESH AND DESKTOP PROTOCOL TESTS PASSED");
     return 0;
 }

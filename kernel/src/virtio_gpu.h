@@ -89,6 +89,7 @@ struct nexus_virtio_gpu_3d_info {
     uint64_t desktop_frames_presented;
     uint64_t desktop_frames_failed;
     bool desktop_readback_verified;
+    bool desktop_3d_mesh_verified;
     uint64_t desktop_last_fence;
 };
 
@@ -124,6 +125,11 @@ bool virtio_gpu_3d_resource_create(
     uint32_t *resource_id);
 /* Detach and unreference a resource created by the API above. */
 bool virtio_gpu_3d_resource_destroy(uint32_t resource_id);
+bool virtio_gpu_3d_resource_attach_memory(uint32_t resource_id,
+                                          uint64_t physical,
+                                          uint64_t byte_length);
+bool virtio_gpu_3d_buffer_upload(uint32_t resource_id,
+                                const void *data, size_t byte_length);
 /*
  * Execute a Virgl color clear on a tracked 2D render-target resource.
  * rgba contains IEEE-754 binary32 channel bit patterns. A true return means
@@ -133,6 +139,12 @@ bool virtio_gpu_3d_resource_destroy(uint32_t resource_id);
 bool virtio_gpu_3d_clear_rgba32(uint32_t resource_id,
                                const uint32_t rgba[4],
                                uint64_t *completed_fence);
+bool virtio_gpu_3d_draw_colored_mesh(uint32_t color_resource_id,
+                                     uint32_t depth_resource_id,
+                                     uint32_t vertex_buffer_resource_id,
+                                     uint32_t vertex_count,
+                                     const uint32_t clear_rgba[4],
+                                     uint64_t *completed_fence);
 /* Submit a 4-byte-aligned Virgl command stream. Returns only after its fence
  * has been acknowledged; this call is synchronous and serialized.
  */

@@ -371,6 +371,14 @@ jobs:
             -o /tmp/nexus-gpu-test
           /tmp/nexus-gpu-test
 
+      - name: Test bounded Virgl 3D mesh command encoding
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/virgl_protocol.c \
+            kernel/tests/virgl_protocol_test.c \
+            -o /tmp/nexus-virgl-protocol-test
+          /tmp/nexus-virgl-protocol-test
+
       - name: Test firmware inventory and SMBIOS checksum handling
         run: |
           cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \

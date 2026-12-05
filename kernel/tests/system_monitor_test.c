@@ -5,6 +5,7 @@
 #include "timer.h"
 
 #include <assert.h>
+#include <stdio.h>
 #include <string.h>
 
 #define MOCK_DISKS 12U

@@ -298,6 +298,10 @@ static uint64_t desktop_renderer_frames_failed;
 static bool desktop_renderer_readback_verified;
 static bool desktop_renderer_3d_mesh_verified;
 static uint64_t desktop_renderer_last_fence;
+static uint64_t desktop_renderer_damage_regions_received;
+static uint64_t desktop_renderer_damage_upload_commands;
+static uint64_t desktop_renderer_damage_pixels_uploaded;
+static uint64_t desktop_renderer_full_frame_uploads;
 static uint32_t desktop_renderer_stream[
     NEXUS_VIRGL_TEXTURED_QUAD_MAX_DWORDS];
 static size_t desktop_renderer_stream_dwords;
@@ -2289,6 +2293,10 @@ static void gpu_desktop_reset_state(void) {
     desktop_renderer_scanout_bound = false;
     desktop_renderer_readback_verified = false;
     desktop_renderer_3d_mesh_verified = false;
+    desktop_renderer_damage_regions_received = 0U;
+    desktop_renderer_damage_upload_commands = 0U;
+    desktop_renderer_damage_pixels_uploaded = 0U;
+    desktop_renderer_full_frame_uploads = 0U;
     desktop_renderer_target_resource = 0U;
     desktop_renderer_texture_resource = 0U;
     desktop_renderer_vertex_resource = 0U;
@@ -2476,24 +2484,47 @@ bool virtio_gpu_3d_desktop_present_regions(
         regions == NULL || count == 0U ||
         count > NEXUS_GRAPHICS_MAX_DAMAGE_REGIONS) return false;
 
-    bool transferred = false;
+    struct nexus_virgl_rect input[NEXUS_VIRGL_DAMAGE_MAX_REGIONS];
+    struct nexus_virgl_rect uploads[NEXUS_VIRGL_DAMAGE_MAX_REGIONS];
+    if (count > NEXUS_VIRGL_DAMAGE_MAX_REGIONS) return false;
     for (size_t i = 0U; i < count; ++i) {
-        uint64_t x = regions[i].x;
-        uint64_t y = regions[i].y;
-        uint64_t width = regions[i].width;
-        uint64_t height = regions[i].height;
-        if (width == 0U || height == 0U ||
-            x >= width_pixels || y >= height_pixels) continue;
-        if (width > width_pixels - x) width = width_pixels - x;
-        if (height > height_pixels - y) height = height_pixels - y;
+        input[i] = (struct nexus_virgl_rect){
+            regions[i].x > UINT32_MAX ? UINT32_MAX : (uint32_t)regions[i].x,
+            regions[i].y > UINT32_MAX ? UINT32_MAX : (uint32_t)regions[i].y,
+            regions[i].width > UINT32_MAX ? UINT32_MAX :
+                (uint32_t)regions[i].width,
+            regions[i].height > UINT32_MAX ? UINT32_MAX :
+                (uint32_t)regions[i].height
+        };
+    }
+    size_t upload_count = 0U;
+    bool full_frame_upload = false;
+    if (!nexus_virgl_plan_damage_uploads(
+            input, count, (uint32_t)width_pixels, (uint32_t)height_pixels,
+            uploads, NEXUS_VIRGL_DAMAGE_MAX_REGIONS,
+            &upload_count, &full_frame_upload))
+        return false;
+    if (desktop_renderer_damage_regions_received <= UINT64_MAX - count)
+        desktop_renderer_damage_regions_received += count;
+    bool transferred = false;
+    for (size_t i = 0U; i < upload_count; ++i) {
+        const struct nexus_virgl_rect *rect = &uploads[i];
         if (!gpu_transfer_3d_region(
                 desktop_renderer_texture_resource,
-                x, y, width, height, pitch_bytes)) {
+                rect->x, rect->y, rect->width, rect->height, pitch_bytes)) {
             serial_write("VIRTIO GPU: desktop source texture transfer failed\\r\\n");
             goto fail;
         }
         transferred = true;
+        if (desktop_renderer_damage_upload_commands != UINT64_MAX)
+            ++desktop_renderer_damage_upload_commands;
+        const uint64_t pixels = (uint64_t)rect->width * rect->height;
+        if (desktop_renderer_damage_pixels_uploaded <= UINT64_MAX - pixels)
+            desktop_renderer_damage_pixels_uploaded += pixels;
     }
+    if (full_frame_upload &&
+        desktop_renderer_full_frame_uploads != UINT64_MAX)
+        ++desktop_renderer_full_frame_uploads;
     if (!transferred) return false;
 
     if (!desktop_renderer_readback_verified) {
@@ -2662,7 +2693,15 @@ bool virtio_gpu_3d_get_info(struct nexus_virtio_gpu_3d_info *info) {
         .desktop_frames_failed = desktop_renderer_frames_failed,
         .desktop_readback_verified = desktop_renderer_readback_verified,
         .desktop_3d_mesh_verified = desktop_renderer_3d_mesh_verified,
-        .desktop_last_fence = desktop_renderer_last_fence
+        .desktop_last_fence = desktop_renderer_last_fence,
+        .desktop_damage_regions_received =
+            desktop_renderer_damage_regions_received,
+        .desktop_damage_upload_commands =
+            desktop_renderer_damage_upload_commands,
+        .desktop_damage_pixels_uploaded =
+            desktop_renderer_damage_pixels_uploaded,
+        .desktop_full_frame_uploads =
+            desktop_renderer_full_frame_uploads
     };
     return true;
 }

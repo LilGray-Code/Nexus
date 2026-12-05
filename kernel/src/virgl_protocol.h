@@ -19,6 +19,9 @@
 #define NEXUS_VIRGL_TEXTURED_QUAD_MAX_DWORDS 256U
 #define NEXUS_VIRGL_COLOR_MESH_MAX_DWORDS 384U
 #define NEXUS_VIRGL_COLOR_MESH_MAX_VERTICES 4096U
+#define NEXUS_VIRGL_DAMAGE_MAX_REGIONS 16U
+#define NEXUS_VIRGL_DAMAGE_FULL_FRAME_REGION_THRESHOLD 8U
+#define NEXUS_VIRGL_DAMAGE_FULL_FRAME_AREA_PERCENT 45U
 #define NEXUS_VIRGL_PIPE_BUFFER 0U
 #define NEXUS_VIRGL_FORMAT_R8_UNORM 64U
 #define NEXUS_VIRGL_PIPE_BIND_SAMPLER_VIEW (1U << 3)
@@ -75,5 +78,15 @@ bool nexus_virgl_encode_color_mesh(
     uint32_t vertex_buffer_resource_id,
     uint32_t width, uint32_t height, uint32_t vertex_count,
     const uint32_t clear_rgba[4], size_t *stream_dwords);
+
+struct nexus_virgl_rect {
+    uint32_t x, y, width, height;
+};
+
+bool nexus_virgl_plan_damage_uploads(
+    const struct nexus_virgl_rect *input, size_t input_count,
+    uint32_t screen_width, uint32_t screen_height,
+    struct nexus_virgl_rect *output, size_t output_capacity,
+    size_t *output_count, bool *full_frame);
 
 #endif

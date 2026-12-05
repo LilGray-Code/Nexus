@@ -97,3 +97,9 @@ The bounded Virgl protocol layer now emits a programmable triangle-list pipeline
 The end-to-end acceptance test will render a colored triangle into the compositor target and read a sample pixel back from the GPU resource. A QEMU pass proves the selected VM host-renderer path only; it does not prove physical Intel/AMD/NVIDIA acceleration.
 
 This is an initial primitive foundation, not OpenGL/Vulkan or a full scene graph. Native GPU drivers, GPU virtual memory, resource heaps, shader compiler/linker, complete texture/sampler/blend/depth state, synchronization, scanout mode-setting, application APIs and physical-device tests remain necessary.
+
+## Adaptive GPU damage uploads
+
+The Virgl desktop presenter now plans source-texture uploads before using the control queue. It clips out-of-bounds rectangles, merges overlapping/adjacent or cost-effective near-neighbor rectangles, and uses one full-frame texture transfer when the remaining list reaches eight commands or merged dirty coverage reaches 45% of the display. This reduces synchronous transfer round trips on busy frames while preserving sparse uploads for pointer-sized updates.
+
+The runtime exposes received damage count, transfer command count, uploaded pixel count and full-frame upload count in its GPU diagnostic snapshot. The planner is bounded to 16 rectangles and has host tests for clipping, adjacency, near-neighbor merges, distant regions, dense frames, command-count fallback and invalid capacities. These metrics allow later frame-time tuning; they are not physical-GPU benchmarks.

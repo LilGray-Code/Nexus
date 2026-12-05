@@ -242,12 +242,94 @@ static void test_depth_tested_color_mesh_stream(void) {
     assert(!nexus_virgl_encode_color_mesh(
         stream, 16U, 2U, 3U, 4U, 1280U, 720U, 3U, clear, &unchanged));
 }
+
+static void test_damage_upload_planner(void) {
+    struct nexus_virgl_rect output[NEXUS_VIRGL_DAMAGE_MAX_REGIONS];
+    size_t output_count = 99U;
+    bool full_frame = true;
+
+    assert(nexus_virgl_plan_damage_uploads(
+        NULL, 0U, 100U, 100U, output,
+        NEXUS_VIRGL_DAMAGE_MAX_REGIONS, &output_count, &full_frame));
+    assert(output_count == 0U && !full_frame);
+
+    const struct nexus_virgl_rect touching[] = {
+        {0U, 0U, 20U, 20U}, {20U, 0U, 20U, 20U},
+        {39U, 0U, 10U, 20U}
+    };
+    assert(nexus_virgl_plan_damage_uploads(
+        touching, 3U, 100U, 100U, output,
+        NEXUS_VIRGL_DAMAGE_MAX_REGIONS, &output_count, &full_frame));
+    assert(output_count == 1U && !full_frame);
+    assert(output[0].x == 0U && output[0].y == 0U);
+    assert(output[0].width == 49U && output[0].height == 20U);
+
+    const struct nexus_virgl_rect near[] = {
+        {0U, 0U, 10U, 10U}, {11U, 0U, 10U, 10U}
+    };
+    assert(nexus_virgl_plan_damage_uploads(
+        near, 2U, 100U, 100U, output,
+        NEXUS_VIRGL_DAMAGE_MAX_REGIONS, &output_count, &full_frame));
+    assert(output_count == 1U && output[0].width == 21U);
+
+    const struct nexus_virgl_rect distant[] = {
+        {0U, 0U, 10U, 10U}, {80U, 80U, 10U, 10U}
+    };
+    assert(nexus_virgl_plan_damage_uploads(
+        distant, 2U, 100U, 100U, output,
+        NEXUS_VIRGL_DAMAGE_MAX_REGIONS, &output_count, &full_frame));
+    assert(output_count == 2U && !full_frame);
+
+    const struct nexus_virgl_rect clipped[] = {
+        {95U, 96U, 20U, 20U}, {100U, 0U, 1U, 1U},
+        {0U, 0U, 0U, 10U}
+    };
+    assert(nexus_virgl_plan_damage_uploads(
+        clipped, 3U, 100U, 100U, output,
+        NEXUS_VIRGL_DAMAGE_MAX_REGIONS, &output_count, &full_frame));
+    assert(output_count == 1U && !full_frame);
+    assert(output[0].x == 95U && output[0].y == 96U);
+    assert(output[0].width == 5U && output[0].height == 4U);
+
+    const struct nexus_virgl_rect dense[] = {{5U, 5U, 70U, 70U}};
+    assert(nexus_virgl_plan_damage_uploads(
+        dense, 1U, 100U, 100U, output,
+        NEXUS_VIRGL_DAMAGE_MAX_REGIONS, &output_count, &full_frame));
+    assert(output_count == 1U && full_frame);
+    assert(output[0].x == 0U && output[0].y == 0U &&
+           output[0].width == 100U && output[0].height == 100U);
+
+    const struct nexus_virgl_rect many[] = {
+        {0U,0U,1U,1U},{10U,0U,1U,1U},{20U,0U,1U,1U},
+        {30U,0U,1U,1U},{40U,0U,1U,1U},{50U,0U,1U,1U},
+        {60U,0U,1U,1U},{70U,0U,1U,1U}
+    };
+    assert(nexus_virgl_plan_damage_uploads(
+        many, 8U, 100U, 100U, output,
+        NEXUS_VIRGL_DAMAGE_MAX_REGIONS, &output_count, &full_frame));
+    assert(output_count == 1U && full_frame);
+
+    output_count = 77U;
+    full_frame = true;
+    assert(!nexus_virgl_plan_damage_uploads(
+        distant, 2U, 100U, 100U, output, 1U,
+        &output_count, &full_frame));
+    assert(output_count == 0U && !full_frame);
+    assert(!nexus_virgl_plan_damage_uploads(
+        touching, NEXUS_VIRGL_DAMAGE_MAX_REGIONS + 1U,
+        100U, 100U, output, NEXUS_VIRGL_DAMAGE_MAX_REGIONS,
+        &output_count, &full_frame));
+    assert(!nexus_virgl_plan_damage_uploads(
+        touching, 3U, 0U, 100U, output,
+        NEXUS_VIRGL_DAMAGE_MAX_REGIONS, &output_count, &full_frame));
+}
 int main(void) {
+    test_damage_upload_planner();
     test_depth_tested_color_mesh_stream();
     test_textured_quad_uses_normalized_uvs();
     test_clear_stream_layout();
     test_textured_quad_stream();
     test_bounds_and_invalid_arguments();
-    puts("NEXUS VIRGL 3D MESH AND DESKTOP PROTOCOL TESTS PASSED");
+    puts("NEXUS VIRGL 3D MESH, DAMAGE PLANNER AND DESKTOP TESTS PASSED");
     return 0;
 }

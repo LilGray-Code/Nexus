@@ -522,3 +522,111 @@ bool nexus_virgl_encode_color_mesh(
     *stream_dwords = b.count;
     return true;
 }
+
+static uint64_t virgl_rect_area(const struct nexus_virgl_rect *rect) {
+    return (uint64_t)rect->width * rect->height;
+}
+
+static bool virgl_rect_mergeable(const struct nexus_virgl_rect *a,
+                                 const struct nexus_virgl_rect *b,
+                                 struct nexus_virgl_rect *merged) {
+    const uint64_t ar = (uint64_t)a->x + a->width;
+    const uint64_t ab = (uint64_t)a->y + a->height;
+    const uint64_t br = (uint64_t)b->x + b->width;
+    const uint64_t bb = (uint64_t)b->y + b->height;
+    const uint32_t left = a->x < b->x ? a->x : b->x;
+    const uint32_t top = a->y < b->y ? a->y : b->y;
+    const uint64_t right = ar > br ? ar : br;
+    const uint64_t bottom = ab > bb ? ab : bb;
+    const uint64_t width = right - left;
+    const uint64_t height = bottom - top;
+    const uint64_t union_area = width * height;
+    const uint64_t input_area = virgl_rect_area(a) + virgl_rect_area(b);
+    if (union_area * 100U > input_area * 125U) return false;
+    merged->x = left;
+    merged->y = top;
+    merged->width = (uint32_t)width;
+    merged->height = (uint32_t)height;
+    return true;
+}
+
+bool nexus_virgl_plan_damage_uploads(
+    const struct nexus_virgl_rect *input, size_t input_count,
+    uint32_t screen_width, uint32_t screen_height,
+    struct nexus_virgl_rect *output, size_t output_capacity,
+    size_t *output_count, bool *full_frame) {
+    if (output_count == NULL || full_frame == NULL ||
+        screen_width == 0U || screen_height == 0U ||
+        screen_width > 16384U || screen_height > 16384U ||
+        input_count > NEXUS_VIRGL_DAMAGE_MAX_REGIONS ||
+        (input_count != 0U && input == NULL) ||
+        (output_capacity != 0U && output == NULL))
+        return false;
+
+    *output_count = 0U;
+    *full_frame = false;
+    if (input_count == 0U) return true;
+
+    struct nexus_virgl_rect work[NEXUS_VIRGL_DAMAGE_MAX_REGIONS];
+    size_t work_count = 0U;
+    for (size_t i = 0U; i < input_count; ++i) {
+        uint64_t x = input[i].x;
+        uint64_t y = input[i].y;
+        uint64_t width = input[i].width;
+        uint64_t height = input[i].height;
+        if (width == 0U || height == 0U ||
+            x >= screen_width || y >= screen_height)
+            continue;
+        if (width > (uint64_t)screen_width - x)
+            width = (uint64_t)screen_width - x;
+        if (height > (uint64_t)screen_height - y)
+            height = (uint64_t)screen_height - y;
+        if (width == 0U || height == 0U) continue;
+        work[work_count++] = (struct nexus_virgl_rect){
+            (uint32_t)x, (uint32_t)y, (uint32_t)width, (uint32_t)height
+        };
+    }
+    if (work_count == 0U) return true;
+
+    bool merged_any = true;
+    while (merged_any) {
+        merged_any = false;
+        for (size_t i = 0U; i < work_count && !merged_any; ++i) {
+            for (size_t j = i + 1U; j < work_count; ++j) {
+                struct nexus_virgl_rect merged;
+                if (!virgl_rect_mergeable(&work[i], &work[j], &merged))
+                    continue;
+                work[i] = merged;
+                for (size_t k = j + 1U; k < work_count; ++k)
+                    work[k - 1U] = work[k];
+                --work_count;
+                merged_any = true;
+                break;
+            }
+        }
+    }
+
+    uint64_t uploaded_area = 0U;
+    for (size_t i = 0U; i < work_count; ++i)
+        uploaded_area += virgl_rect_area(&work[i]);
+    const uint64_t screen_area =
+        (uint64_t)screen_width * screen_height;
+    const bool full =
+        work_count >= NEXUS_VIRGL_DAMAGE_FULL_FRAME_REGION_THRESHOLD ||
+        uploaded_area * 100U >=
+            screen_area * NEXUS_VIRGL_DAMAGE_FULL_FRAME_AREA_PERCENT;
+
+    if (full) {
+        if (output_capacity < 1U || output == NULL) return false;
+        output[0] = (struct nexus_virgl_rect){
+            0U, 0U, screen_width, screen_height
+        };
+        *output_count = 1U;
+        *full_frame = true;
+        return true;
+    }
+    if (work_count > output_capacity || output == NULL) return false;
+    for (size_t i = 0U; i < work_count; ++i) output[i] = work[i];
+    *output_count = work_count;
+    return true;
+}

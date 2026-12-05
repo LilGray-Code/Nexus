@@ -91,6 +91,10 @@ struct nexus_virtio_gpu_3d_info {
     bool desktop_readback_verified;
     bool desktop_3d_mesh_verified;
     uint64_t desktop_last_fence;
+    uint64_t desktop_damage_regions_received;
+    uint64_t desktop_damage_upload_commands;
+    uint64_t desktop_damage_pixels_uploaded;
+    uint64_t desktop_full_frame_uploads;
 };
 
 bool virtio_gpu_display_get_info(

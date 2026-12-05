@@ -150,13 +150,13 @@ static void test_bounds_and_invalid_arguments(void) {
         1U, 1U, 1U, rgba, NULL));
 }
 
-static void test_textured_quad_uses_texel_space_uvs(void) {
+static void test_textured_quad_uses_normalized_uvs(void) {
     uint32_t vertices[30];
     assert(nexus_virgl_encode_textured_quad_vertices(
         vertices, 30U, 1920U, 1080U));
-    assert(vertices[3] == 0U && vertices[4] == 0x44870000U);
-    assert(vertices[8] == 0x44F00000U && vertices[9] == 0x44870000U);
-    assert(vertices[13] == 0x44F00000U && vertices[14] == 0U);
+    assert(vertices[3] == 0U && vertices[4] == 0x3F800000U);
+    assert(vertices[8] == 0x3F800000U && vertices[9] == 0x3F800000U);
+    assert(vertices[13] == 0x3F800000U && vertices[14] == 0U);
     assert(vertices[28] == 0U && vertices[29] == 0U);
     assert(!nexus_virgl_encode_textured_quad_vertices(
         vertices, 29U, 1920U, 1080U));

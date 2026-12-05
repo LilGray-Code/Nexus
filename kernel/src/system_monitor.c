@@ -2,6 +2,7 @@
 
 #include "display.h"
 #include "netdev.h"
+#include "nvme.h"
 #include "timer.h"
 
 static void copy_text(char *destination, size_t capacity,
@@ -136,6 +137,8 @@ bool nexus_system_monitor_collect(
     collect_drivers(snapshot);
     collect_services(snapshot);
     collect_display(snapshot);
+    snapshot->nvme_health_valid =
+        nvme_get_health_info(&snapshot->nvme_health);
     snapshot->gpu_valid = virtio_gpu_3d_get_info(&snapshot->gpu);
 
     return true;

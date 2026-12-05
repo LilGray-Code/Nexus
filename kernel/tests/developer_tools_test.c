@@ -9,6 +9,10 @@
 #include "netdev.h"
 #include "pci.h"
 #include "trace.h"
+#include "frame_clock.h"
+#include "graphics.h"
+#include "input.h"
+#include "virtio_gpu.h"
 
 #include <assert.h>
 #include <stdbool.h>
@@ -200,6 +204,33 @@ bool nexus_trace_get_recent(size_t reverse_index,
 }
 uint64_t nexus_trace_dropped(void) { return 0U; }
 
+bool nexus_frame_clock_get_stats(struct nexus_frame_clock_stats *stats) {
+    if (stats == NULL) return false;
+    *stats = (struct nexus_frame_clock_stats){
+        .initialized = true,
+        .tick_rate_hz = 1000U,
+        .target_hz = 60U,
+        .frames_presented = 240U,
+        .frame_deadlines_skipped = 3U,
+        .max_lateness_ticks = 2U
+    };
+    return true;
+}
+uint64_t graphics_width(void) { return 1920U; }
+uint64_t graphics_height(void) { return 1080U; }
+uint64_t graphics_pitch(void) { return 7680U; }
+bool graphics_backbuffer_active(void) { return true; }
+uint32_t input_dropped_event_count(void) { return 0U; }
+bool virtio_gpu_active(void) { return true; }
+bool virtio_gpu_3d_get_info(struct nexus_virtio_gpu_3d_info *info) {
+    if (info == NULL) return false;
+    memset(info, 0, sizeof(*info));
+    info->command_submission_ready = true;
+    info->last_submitted_fence = 42U;
+    info->last_completed_fence = 41U;
+    return true;
+}
+
 static bool has(const char *text, const char *part) {
     return strstr(text, part) != NULL;
 }
@@ -267,6 +298,13 @@ int main(void) {
 
     assert(nexus_diagnostics_command("trace", output, sizeof(output)));
     assert(has(output, "trace events 2/128") && has(output, "2/99"));
+
+    assert(nexus_diagnostics_command("performance", output, sizeof(output)));
+    assert(has(output, "display 1920x1080 pitch 7680"));
+    assert(has(output, "VirtIO-GPU 2D + Virgl fenced-command path"));
+    assert(has(output, "fences 42/41") && has(output, "backbuffer active"));
+    assert(has(output, "frames 240 target 60Hz skipped 3 max-late 2/1000 ticks"));
+    assert(has(output, "input drops 0"));
 
     assert(nexus_diagnostics_command("sdk", output, sizeof(output)));
     assert(has(output, "make -C sdk"));

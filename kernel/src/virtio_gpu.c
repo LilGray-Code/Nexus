@@ -1668,7 +1668,20 @@ static bool gpu_verify_desktop_readback(void) {
                 expected[channel] = source[offset + channel];
                 const uint8_t actual = rendered[offset + channel];
                 const int difference = (int)actual - (int)expected[channel];
-                if (difference < -3 || difference > 3) return false;
+                if (difference < -3 || difference > 3) {
+                    serial_write("VIRTIO GPU: Virgl readback pixel mismatch x/y/channel/expected/actual=");
+                    serial_write_hex(x);
+                    serial_write("/");
+                    serial_write_hex(y);
+                    serial_write("/");
+                    serial_write_hex(channel);
+                    serial_write("/");
+                    serial_write_hex(expected[channel]);
+                    serial_write("/");
+                    serial_write_hex(actual);
+                    serial_write("\\r\\n");
+                    return false;
+                }
             }
             if (!first_sample_valid) {
                 first_sample[0] = expected[0];
@@ -1683,7 +1696,13 @@ static bool gpu_verify_desktop_readback(void) {
             ++samples_checked;
         }
     }
-    return samples_checked == 25U && source_has_variation;
+    if (samples_checked != 25U || !source_has_variation) {
+        serial_write("VIRTIO GPU: Virgl readback source lacked expected pixel variation samples=");
+        serial_write_hex(samples_checked);
+        serial_write("\\r\\n");
+        return false;
+    }
+    return true;
 }
 
 static bool gpu_transfer_3d_region(uint32_t resource_id,
@@ -2009,7 +2028,10 @@ bool virtio_gpu_3d_desktop_present_regions(
         if (height > height_pixels - y) height = height_pixels - y;
         if (!gpu_transfer_3d_region(
                 desktop_renderer_texture_resource,
-                x, y, width, height, pitch_bytes)) goto fail;
+                x, y, width, height, pitch_bytes)) {
+            serial_write("VIRTIO GPU: desktop source texture transfer failed\\r\\n");
+            goto fail;
+        }
         transferred = true;
     }
     if (!transferred) return false;
@@ -2018,11 +2040,16 @@ bool virtio_gpu_3d_desktop_present_regions(
     if (!virtio_gpu_3d_submit(
             desktop_renderer_stream,
             desktop_renderer_stream_dwords * sizeof(uint32_t),
-            &fence))
+            &fence)) {
+        serial_write("VIRTIO GPU: desktop DRAW_VBO command submission failed\\r\\n");
         goto fail;
+    }
 
     if (!desktop_renderer_readback_verified) {
-        if (!gpu_verify_desktop_readback()) goto fail;
+        if (!gpu_verify_desktop_readback()) {
+            serial_write("VIRTIO GPU: desktop render-target pixel readback failed\\r\\n");
+            goto fail;
+        }
         desktop_renderer_readback_verified = true;
         serial_write("VIRTIO GPU: Virgl desktop render-target pixel readback passed\r\n");
     }
@@ -2032,11 +2059,15 @@ bool virtio_gpu_3d_desktop_present_regions(
          * output if binding succeeds only for an initial subset.
          */
         desktop_renderer_scanout_bound = true;
-        if (!gpu_desktop_bind_scanouts(desktop_renderer_target_resource))
+        if (!gpu_desktop_bind_scanouts(desktop_renderer_target_resource)) {
+            serial_write("VIRTIO GPU: Virgl target scanout bind failed\\r\\n");
             goto fail;
+        }
     }
-    if (!gpu_desktop_flush_scanouts(desktop_renderer_target_resource))
+    if (!gpu_desktop_flush_scanouts(desktop_renderer_target_resource)) {
+        serial_write("VIRTIO GPU: Virgl target scanout flush failed\\r\\n");
         goto fail;
+    }
 
     desktop_renderer_last_fence = fence;
     if (desktop_renderer_frames_presented != UINT64_MAX)

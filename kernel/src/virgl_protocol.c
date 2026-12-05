@@ -94,17 +94,6 @@ static bool virgl_emit_shader(struct virgl_builder *builder,
     return !builder->failed;
 }
 
-static uint32_t virgl_unsigned_integer_float_bits(uint32_t value) {
-    if (value == 0U) return 0U;
-    uint32_t exponent = 0U;
-    for (uint32_t scan = value; scan > 1U; scan >>= 1U)
-        ++exponent;
-    const uint32_t leading_bit = 1U << exponent;
-    const uint32_t fraction = (uint32_t)(
-        ((uint64_t)(value - leading_bit) << 23) / leading_bit);
-    return ((exponent + 127U) << 23) | fraction;
-}
-
 bool nexus_virgl_encode_textured_quad_vertices(
     uint32_t *vertices, size_t vertex_capacity_dwords,
     uint32_t width, uint32_t height) {
@@ -113,11 +102,11 @@ bool nexus_virgl_encode_textured_quad_vertices(
         width > 16384U || height > 16384U)
         return false;
 
-    /* The protocol's sampler decoder sets normalized_coords=0, so TGSI
-     * samples use texel-space coordinates rather than [0,1] UVs.
+    /* The host exposes this sampler view as a GL_TEXTURE_2D. Its sampling
+     * coordinates are normalized, so the quad spans [0,1] on both axes.
      */
-    const uint32_t u_max = virgl_unsigned_integer_float_bits(width);
-    const uint32_t v_max = virgl_unsigned_integer_float_bits(height);
+    const uint32_t u_max = 0x3F800000U;
+    const uint32_t v_max = 0x3F800000U;
     static const uint32_t clip = 0x3F800000U;
     static const uint32_t neg_clip = 0xBF800000U;
     const uint32_t data[30] = {

@@ -149,7 +149,8 @@ bool nexus_virgl_encode_textured_quad(
     const uint32_t format_r32g32_float = 29U;
     const uint32_t pipe_prim_triangles = 4U;
     const uint32_t pipe_texture_2d = 2U;
-    (void)pipe_texture_2d;
+    const uint32_t sampler_view_format =
+        format_b8g8r8a8_unorm | (pipe_texture_2d << 24);
 
     struct virgl_builder builder = {
         .stream = stream,
@@ -232,7 +233,7 @@ bool nexus_virgl_encode_textured_quad(
     if (!virgl_command(&builder, 1U, (uint8_t)object_sampler_view, 6U) ||
         !virgl_push(&builder, sampler_view_handle) ||
         !virgl_push(&builder, texture_resource_id) ||
-        !virgl_push(&builder, format_b8g8r8a8_unorm) ||
+        !virgl_push(&builder, sampler_view_format) ||
         !virgl_push(&builder, 0U) || !virgl_push(&builder, 0U) ||
         !virgl_push(&builder, identity_swizzle) ||
         !virgl_command(&builder, 1U, (uint8_t)object_sampler_state, 9U) ||

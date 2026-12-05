@@ -29,7 +29,10 @@ application or a port of another operating system's task manager.
 - **Storage:** registered block-device identity/model, transport, capacity,
   logical block size and write-capability flags. Capacity is derived from the
   registered geometry; the monitor does not scan the whole disk or mount a
-  filesystem as a side effect.
+  filesystem as a side effect. When an NVMe controller exposes the standard
+  SMART/Health log, it also reports controller temperature, available spare,
+  spare threshold, percentage used, power cycles/hours, unsafe shutdowns,
+  media errors, error-log entries and raw 128-bit data/command counters.
 - **Network:** selected network-device name, link state, configured IPv4
   address and count of registered adapters. A missing interface is reported as
   unavailable; Wi-Fi protocol helpers do not imply that a physical WLAN radio
@@ -61,6 +64,11 @@ engine load. The CPU API records CPUID capabilities and nominal advertised
 frequency information; it does not yet provide calibrated live clock or
 thermal sensors. An unavailable data source is shown as unavailable.
 
+NVMe health values are raw controller SMART/Health telemetry; the percentage
+used field is the controller's endurance estimate and may exceed 100%. Missing
+or unsupported health log pages are reported as unavailable. This does not
+yet add ATA SMART support for SATA drives.
+
 Network status refers to the selected Ethernet/IP stack interface. It does not
 claim that unsupported Wi-Fi adapters work. GPU status reports the guest-side
 VirtIO/Virgl state; it cannot identify whether the host's Virgl implementation
@@ -69,8 +77,8 @@ used a physical GPU or a software renderer.
 ## Validation
 
 The host regression test stubs each kernel interface and verifies the data
-contract, disk-capacity calculation, scheduler/process runtime fields,
-loaded-driver and service-state counts, display/GPU state, unavailable devices,
-and bounded/truncated inventories. The
+contract, NVMe SMART log parsing, disk-capacity calculation,
+scheduler/process runtime fields, loaded-driver and service-state counts,
+display/GPU state, unavailable devices, and bounded/truncated inventories. The
 distributable-ISO workflow compiles and runs this test with strict warnings
 before it builds the ISO.

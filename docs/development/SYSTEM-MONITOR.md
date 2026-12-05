@@ -19,10 +19,13 @@ application or a port of another operating system's task manager.
 - **Memory:** allocator total/free/used accounting, allocation failures, and
   DMA/DMA32/normal-zone totals and free bytes.
 - **Processes:** retained native-process table entries, PID, name, state,
-  exit status, staged ELF image size, and measured scheduler CPU / wall-time
-  ticks. CPU time is accounted in 10 ms timer-interrupt units for the
-  synchronous native execution interval. It is not a resident-set measurement
-  or an asynchronous process scheduler's full lifetime CPU accounting.
+  exit status, staged ELF image size, measured scheduler CPU/wall-time ticks,
+  and peak private user-mapped page bytes. The page-byte estimate is computed
+  from the actual page-rounded ELF PT_LOAD segment ranges plus the dedicated
+  user stack page allocated by the ELF loader. It excludes page-table frames
+  and shared kernel mappings. CPU time is accounted in 10 ms timer-interrupt
+  units for the synchronous native execution interval. It is not an
+  asynchronous process scheduler's full lifetime CPU accounting.
 - **Storage:** registered block-device identity/model, transport, capacity,
   logical block size and write-capability flags. Capacity is derived from the
   registered geometry; the monitor does not scan the whole disk or mount a
@@ -53,7 +56,7 @@ the synchronous user execution interval and exclude time when the hosting
 scheduler context is switched out or waiting for an interrupt.
 
 The monitor deliberately does **not** display invented frequency, temperature,
-fan speed, battery percentage, per-process resident memory, or physical GPU
+fan speed, battery percentage, total process page-table/kernel memory, or physical GPU
 engine load. The CPU API records CPUID capabilities and nominal advertised
 frequency information; it does not yet provide calibrated live clock or
 thermal sensors. An unavailable data source is shown as unavailable.

@@ -44,6 +44,11 @@ SOURCE_GROUPS = (
         "kernel/src/main.c", "kernel/src/cpu.c", "kernel/src/memory.c",
         "kernel/src/scheduler.c", "kernel/src/smp.c", "kernel/src/paging.c",
         "kernel/src/interrupts.c", "kernel/src/timer.c",
+        "kernel/src/process.c",
+    )),
+    ("SYSTEM MONITOR AND DIAGNOSTICS", (
+        "kernel/src/system_monitor.c", "kernel/src/diagnostics.c",
+        "kernel/src/driver_manager.c", "kernel/src/service_manager.c",
     )),
     ("DESKTOP GRAPHICS DISPLAY INPUT AND SETTINGS", (
         "kernel/src/desktop.c", "kernel/src/graphics.c",
@@ -64,8 +69,8 @@ SOURCE_GROUPS = (
     )),
     ("STORAGE AND FILESYSTEMS", (
         "kernel/src/blockdev.c", "kernel/src/gpt.c",
-        "kernel/src/nvme.c", "kernel/src/ahci.c",
-        "kernel/src/storage.c", "kernel/src/fat32.c",
+        "kernel/src/nvme.c", "kernel/src/nvme_health.c",
+        "kernel/src/ahci.c", "kernel/src/storage.c", "kernel/src/fat32.c",
         "kernel/src/nxfs.c", "kernel/src/vfs.c",
     )),
     ("USB AUDIO AND GPU DRIVERS", (
@@ -113,6 +118,11 @@ REQUIRED_KERNEL_SYMBOLS = {
     "nexus_firmware_init",
     "acpi_init",
     "nxfs_mount",
+    "nexus_system_monitor_collect",
+    "scheduler_get_stats",
+    "scheduler_accounting_validate",
+    "nexus_nvme_health_parse",
+    "nvme_get_health_info",
     # Input and xHCI lifecycle must be present in the linked release ELF.
     "xhci_init",
     "xhci_poll",
@@ -184,6 +194,7 @@ def source_manifest(kernel: Path, pack: Path) -> str:
         "FIRMWARE=Limine BIOS and UEFI boot paths; ACPI and SMBIOS discovery",
         "EXTERNAL_FIRMWARE_BLOBS=No proprietary firmware blobs are bundled",
         "RENDERING=CPU-rasterized UI surface; optional fenced VirtIO/Virgl textured composition on compatible hosts; fallback to VirtIO 2D then firmware framebuffer",
+        "SYSTEM_MONITOR=Live BSP scheduler accounting, native ELF run time and mapped-page footprint, driver/service inventory, display/GPU state and NVMe SMART health when available",
         "",
     ]
     for group, sources in SOURCE_GROUPS:
@@ -223,6 +234,7 @@ def source_manifest(kernel: Path, pack: Path) -> str:
         "Drivers and kernel services listed above are compiled into the freestanding kernel.",
         "This manifest is not a claim of universal hardware compatibility or physical-hardware certification.",
         "INPUT=PS/2 plus xHCI USB HID; the installer and installed desktop share one input event service.",
+        "NVME_HEALTH=Read-only SMART/Health Information log page (LID 02h) via controller-wide Get Log Page; unavailable when unsupported; ATA/SATA SMART is not implemented.",
         "USB_HID=Standard boot/report keyboards and mice; bounded composite keyboard/mouse interfaces and multiple report IDs.",
         "USB_HUBS=xHCI USB2/SuperSpeed hub enumeration with interrupt change notifications and bounded status-polling fallback; physical topology remains unverified.",
         "BLUETOOTH=USB HCI with BLE HOGP and Classic HIDP input paths; Numeric Comparison only for compatible peers; no passkey/OOB, persistent bonds/IRKs, or physical radio certification.",
@@ -475,7 +487,7 @@ def report(args: argparse.Namespace) -> None:
         f"KERNEL_SHA256={sha256(kernel)}",
         f"SYSTEM_PACK_BYTES={pack.stat().st_size}",
         f"SYSTEM_PACK_SHA256={sha256(pack)}",
-        "CONTENT=kernel, Limine BIOS/UEFI boot payloads, installer, recovery notes, integrated desktop/settings/browser, read-only native application pack",
+        "CONTENT=kernel, Limine BIOS/UEFI boot payloads, installer, recovery notes, integrated desktop/settings/browser, System Monitor, NVMe SMART health telemetry, read-only native application pack",
         "VALIDATION=release ISO structural and payload verification; QEMU UEFI/BIOS boot gates run in GitHub Actions",
         "PHYSICAL_HARDWARE=not certified by CI; separate bare-metal validation required",
     ]

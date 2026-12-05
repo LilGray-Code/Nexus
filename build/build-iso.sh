@@ -63,6 +63,12 @@ python3 build/make-system-pack.py \
   --file PIE.ELF=sdk/build/pie_demo.elf \
   --file ARCADE.ELF=sdk/build/breakout_game.elf
 
+# Bundle a checksummed offline source/recovery kit separately from the
+# boot-time Limine modules, so it does not consume kernel boot-time RAM.
+mkdir -p build/offline-kit
+python3 build/make-offline-kit.py \
+  --output build/offline-kit/NEXUS-OFFLINE-KIT.TAR.GZ
+
 ISO_ROOT="$ROOT/build/iso-root"
 rm -rf "$ISO_ROOT"
 mkdir -p "$ISO_ROOT/boot/limine" "$ISO_ROOT/EFI/BOOT" "$ISO_ROOT/NEXUS"
@@ -74,12 +80,15 @@ cp build/limine-binary/limine-bios-cd.bin "$ISO_ROOT/boot/limine/"
 cp build/limine-binary/limine-uefi-cd.bin "$ISO_ROOT/boot/limine/"
 cp build/limine-binary/BOOTX64.EFI "$ISO_ROOT/EFI/BOOT/"
 cp build/system-pack/NEXUS-SYSTEM.NXP "$ISO_ROOT/NEXUS/SYSTEM.NXP"
+cp build/offline-kit/NEXUS-OFFLINE-KIT.TAR.GZ \
+  "$ISO_ROOT/NEXUS/OFFLINE-KIT.TAR.GZ"
 # Keep installer payload paths identical to the Limine module request order.
 test -s "$ISO_ROOT/EFI/BOOT/BOOTX64.EFI"
 test -s "$ISO_ROOT/boot/limine/limine-bios.sys"
 test -s "$ISO_ROOT/boot/limine/limine-bios-hdd.bin"
 test -s "$ISO_ROOT/boot/nexus-kernel.elf"
 test -s "$ISO_ROOT/NEXUS/SYSTEM.NXP"
+test -s "$ISO_ROOT/NEXUS/OFFLINE-KIT.TAR.GZ"
 test "$(stat -c %s "$ISO_ROOT/NEXUS/SYSTEM.NXP")" -le 2097152
 grep -q 'module_path: boot():/NEXUS/SYSTEM.NXP' "$ISO_ROOT/boot/limine/limine.conf"
 
@@ -88,7 +97,8 @@ grep -q 'module_path: boot():/NEXUS/SYSTEM.NXP' "$ISO_ROOT/boot/limine/limine.co
 python3 build/release.py prepare \
   --iso-root "$ISO_ROOT" \
   --kernel build/nexus-kernel.elf \
-  --system-pack build/system-pack/NEXUS-SYSTEM.NXP
+  --system-pack build/system-pack/NEXUS-SYSTEM.NXP \
+  --offline-kit build/offline-kit/NEXUS-OFFLINE-KIT.TAR.GZ
 
 xorriso -as mkisofs \
   -R -r -J \
@@ -101,15 +111,29 @@ xorriso -as mkisofs \
 
 build/limine-binary/limine bios-install release/NexusOS-OriginalKernel-x86_64.iso
 
+# Exact 100 MiB target. The ISO9660 volume occupies the leading sectors;
+# the zero-filled tail is reserved expansion capacity and validated below.
+ISO_TARGET_BYTES=104857600
+ISO_FILE=release/NexusOS-OriginalKernel-x86_64.iso
+ISO_BUILT_BYTES=$(stat -c %s "$ISO_FILE")
+if (( ISO_BUILT_BYTES > ISO_TARGET_BYTES )); then
+  echo "Nexus ISO filesystem exceeds the exact 100 MiB target: $ISO_BUILT_BYTES bytes" >&2
+  exit 1
+fi
+truncate -s "$ISO_TARGET_BYTES" "$ISO_FILE"
+test "$(stat -c %s "$ISO_FILE")" -eq "$ISO_TARGET_BYTES"
+
 # Inspect the completed ISO itself, not only the files that were used to build it.
 python3 build/release.py verify \
-  --iso release/NexusOS-OriginalKernel-x86_64.iso \
+  --iso "$ISO_FILE" \
   --kernel build/nexus-kernel.elf \
-  --system-pack build/system-pack/NEXUS-SYSTEM.NXP
+  --system-pack build/system-pack/NEXUS-SYSTEM.NXP \
+  --offline-kit build/offline-kit/NEXUS-OFFLINE-KIT.TAR.GZ
 python3 build/release.py report \
-  --iso release/NexusOS-OriginalKernel-x86_64.iso \
+  --iso "$ISO_FILE" \
   --kernel build/nexus-kernel.elf \
-  --system-pack build/system-pack/NEXUS-SYSTEM.NXP
+  --system-pack build/system-pack/NEXUS-SYSTEM.NXP \
+  --offline-kit build/offline-kit/NEXUS-OFFLINE-KIT.TAR.GZ
 
 (
   cd release

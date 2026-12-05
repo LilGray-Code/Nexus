@@ -19,3 +19,13 @@ their optional device is unavailable on a particular computer.
 
 The system pack is read-only. Copy files to the Nexus Data volume before
 editing them. The installer preserves the system pack on the EFI partition.
+
+
+Additional ISO resource:
+  OFFLINE-KIT.TAR.GZ - offline source and recovery reference bundle. It
+  includes the custom kernel and installer source, native SDK headers and
+  examples, source tests, boot configuration, build scripts, hardware/input
+  compatibility matrices, architecture notes, and recovery instructions.
+  Its members are indexed by a SHA-256 manifest. It can be extracted on
+  another computer without a network connection and is separate from the
+  boot-time system pack, so the archive is not loaded into kernel memory.

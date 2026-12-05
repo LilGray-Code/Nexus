@@ -235,7 +235,10 @@ jobs:
           python3 build/release.py verify \
             --iso release/NexusOS-OriginalKernel-x86_64.iso \
             --kernel build/nexus-kernel.elf \
-            --system-pack build/system-pack/NEXUS-SYSTEM.NXP
+            --system-pack build/system-pack/NEXUS-SYSTEM.NXP \
+            --offline-kit build/offline-kit/NEXUS-OFFLINE-KIT.TAR.GZ
+          test "$(stat -c %s release/NexusOS-OriginalKernel-x86_64.iso)" -eq 104857600
+          grep -q "^ISO_TARGET_BYTES=104857600$" release/BUILD-INFO.txt
           (cd release && sha256sum --check SHA256SUMS.txt)
           echo "Exact distributable ISO size:"
           stat --printf='%n %s bytes\n' release/NexusOS-OriginalKernel-x86_64.iso
@@ -517,6 +520,7 @@ jobs:
             release/RELEASE-MANIFEST.TXT
             build/nexus-kernel.elf
             build/system-pack/NEXUS-SYSTEM.NXP
+            build/offline-kit/NEXUS-OFFLINE-KIT.TAR.GZ
             distributable-uefi.log
             distributable-bios.log
             virgl-host-gl.log

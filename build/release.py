@@ -15,13 +15,25 @@ import re
 import shutil
 import struct
 import subprocess
+import tarfile
 import tempfile
 import zlib
+from pathlib import PurePosixPath
 from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ISO_NAME = "NexusOS-OriginalKernel-x86_64.iso"
+ISO_TARGET_BYTES = 100 * 1024 * 1024
+OFFLINE_KIT_NAME = "NEXUS/OFFLINE-KIT.TAR.GZ"
+OFFLINE_KIT_MANIFEST = "OFFLINE-KIT-MANIFEST.TXT"
+OFFLINE_KIT_REQUIRED_FILES = {
+    "README.md", "kernel/src/main.c", "kernel/src/xhci.c",
+    "kernel/include/nexus/app.h", "installer/installer_journal.c",
+    "sdk/Makefile", "docs/release/ISO-RELEASE.md",
+    "docs/updates/RECOVERY.md", "docs/hardware/driver-compatibility.csv",
+    "docs/hardware/INPUT-DEVICE-COMPATIBILITY.md",
+}
 
 REQUIRED_ISO_FILES = (
     "EFI/BOOT/BOOTX64.EFI",
@@ -37,6 +49,7 @@ REQUIRED_ISO_FILES = (
     "NEXUS/BUILD-INFO.TXT",
     "NEXUS/RELEASE-MANIFEST.TXT",
     "NEXUS/RECOVERY.TXT",
+    OFFLINE_KIT_NAME,
 )
 
 SOURCE_GROUPS = (
@@ -184,7 +197,7 @@ def git_value(*args: str, fallback: str = "unknown") -> str:
         return fallback
 
 
-def source_manifest(kernel: Path, pack: Path) -> str:
+def source_manifest(kernel: Path, pack: Path, offline_kit: Path) -> str:
     rows = [
         "NEXUS RELEASE CONTENT MANIFEST",
         "FORMAT=1",
@@ -221,6 +234,12 @@ def source_manifest(kernel: Path, pack: Path) -> str:
         f"sha256={sha256(pack)}",
         "entries=" + ",".join(sorted(parse_pack(pack).keys())),
         "",
+        "[OFFLINE DEVELOPER AND RECOVERY KIT]",
+        f"bytes={offline_kit.stat().st_size}",
+        f"sha256={sha256(offline_kit)}",
+        f"files={len(parse_offline_kit(offline_kit))}",
+        "contents=kernel, installer, native SDK, tests, build tooling, hardware compatibility matrices, recovery and architecture documentation",
+        "",
         "[INTEGRATED APPLICATIONS]",
         "Settings, desktop shell, Files, terminal, and text-oriented HTTPS browser are kernel-integrated.",
         "The System pack contains static Nexus-native ELF example applications.",
@@ -246,6 +265,91 @@ def source_manifest(kernel: Path, pack: Path) -> str:
         "PLATFORM=Desktop and core services remain kernel-integrated; this is an engineering prototype, not a production general-purpose desktop OS.",
     ])
     return "\n".join(rows) + "\n"
+
+
+def iso_declared_volume_bytes(iso: Path) -> int:
+    with iso.open("rb") as stream:
+        stream.seek(16 * 2048)
+        pvd = stream.read(2048)
+    if len(pvd) != 2048 or pvd[:7] != b"\x01CD001\x01":
+        raise RuntimeError("cannot read ISO9660 primary volume descriptor")
+    little = int.from_bytes(pvd[80:84], "little")
+    big = int.from_bytes(pvd[84:88], "big")
+    if little == 0 or little != big:
+        raise RuntimeError("ISO9660 volume-space-size copies are invalid")
+    return little * 2048
+
+
+def parse_offline_kit(path: Path) -> dict[str, bytes]:
+    if not path.is_file() or path.stat().st_size == 0:
+        raise RuntimeError(f"offline kit is missing or empty: {path}")
+    entries: dict[str, bytes] = {}
+    unpacked = 0
+    try:
+        with tarfile.open(path, "r:gz") as archive:
+            for member in archive:
+                safe = PurePosixPath(member.name)
+                if (safe.is_absolute() or not safe.parts or
+                    any(part in {"", ".", ".."} for part in safe.parts) or
+                    "\\" in member.name):
+                    raise RuntimeError(f"offline kit contains unsafe path: {member.name!r}")
+                if not member.isfile() or member.name in entries:
+                    raise RuntimeError(f"offline kit has duplicate/non-file member: {member.name}")
+                if member.size < 0 or member.size > 64 * 1024 * 1024:
+                    raise RuntimeError(f"offline kit member is oversized: {member.name}")
+                stream = archive.extractfile(member)
+                if stream is None:
+                    raise RuntimeError(f"cannot read offline kit member: {member.name}")
+                data = stream.read()
+                if len(data) != member.size:
+                    raise RuntimeError(f"offline kit member is truncated: {member.name}")
+                unpacked += len(data)
+                if unpacked > 64 * 1024 * 1024 or len(entries) >= 4096:
+                    raise RuntimeError("offline kit exceeds unpacked safety limits")
+                entries[member.name] = data
+    except (tarfile.TarError, OSError) as exc:
+        raise RuntimeError(f"offline kit is not a valid gzip/tar archive: {exc}") from exc
+
+    if OFFLINE_KIT_MANIFEST not in entries:
+        raise RuntimeError("offline kit integrity manifest is missing")
+    lines = entries[OFFLINE_KIT_MANIFEST].decode("utf-8").splitlines()
+    if len(lines) < 5 or lines[0] != "NEXUS OFFLINE DEVELOPER AND RECOVERY KIT":
+        raise RuntimeError("offline kit manifest header is invalid")
+    fields = dict(line.split("=", 1) for line in lines[1:5] if "=" in line)
+    payload = set(entries) - {OFFLINE_KIT_MANIFEST}
+    if fields.get("FORMAT") != "1" or fields.get("ARCHITECTURE") != "x86_64":
+        raise RuntimeError("offline kit manifest format/architecture is invalid")
+    if fields.get("FILE_COUNT") != str(len(payload)):
+        raise RuntimeError("offline kit manifest file count is inconsistent")
+    if fields.get("UNPACKED_BYTES") != str(sum(len(entries[n]) for n in payload)):
+        raise RuntimeError("offline kit manifest unpacked-byte total is inconsistent")
+    declared: dict[str, tuple[str, int]] = {}
+    for line in lines[5:]:
+        parts = line.split("\t", 3)
+        if len(parts) != 4 or parts[0] != "FILE":
+            raise RuntimeError("offline kit manifest contains malformed file record")
+        _, expected_hash, raw_size, name = parts
+        safe = PurePosixPath(name)
+        if (safe.is_absolute() or not safe.parts or
+            any(part in {"", ".", ".."} for part in safe.parts) or
+            name in declared):
+            raise RuntimeError(f"unsafe/repeated offline kit manifest path: {name}")
+        try:
+            declared[name] = (expected_hash, int(raw_size, 10))
+        except ValueError as exc:
+            raise RuntimeError(f"invalid offline kit size for: {name}") from exc
+    if set(declared) != payload:
+        raise RuntimeError("offline kit manifest does not describe every file")
+    for name in payload:
+        expected_hash, expected_size = declared[name]
+        data = entries[name]
+        if len(data) != expected_size or hashlib.sha256(data).hexdigest() != expected_hash:
+            raise RuntimeError(f"offline kit integrity mismatch: {name}")
+    missing = OFFLINE_KIT_REQUIRED_FILES - payload
+    if missing:
+        raise RuntimeError("offline kit is missing required source/docs: " +
+                           ", ".join(sorted(missing)))
+    return {name: entries[name] for name in payload}
 
 
 def parse_pack(path: Path) -> dict[str, bytes]:
@@ -303,22 +407,25 @@ def prepare(args: argparse.Namespace) -> None:
     iso_root = args.iso_root.resolve()
     kernel = args.kernel.resolve()
     pack = args.system_pack.resolve()
-    if not kernel.is_file() or not pack.is_file():
-        raise RuntimeError("kernel ELF or Nexus system pack is missing")
+    offline_kit = args.offline_kit.resolve()
+    if not kernel.is_file() or not pack.is_file() or not offline_kit.is_file():
+        raise RuntimeError("kernel ELF, system pack, or offline kit is missing")
     parse_pack(pack)
+    parse_offline_kit(offline_kit)
     nexus_dir = iso_root / "NEXUS"
     nexus_dir.mkdir(parents=True, exist_ok=True)
     for source, destination in (
         (ROOT / "system/README.TXT", nexus_dir / "README.TXT"),
         (ROOT / "system/APPS.TXT", nexus_dir / "APPS.TXT"),
         (pack, nexus_dir / "SYSTEM.NXP"),
+        (offline_kit, nexus_dir / "OFFLINE-KIT.TAR.GZ"),
     ):
         if not source.is_file():
             raise RuntimeError(f"required release input is missing: {source}")
         shutil.copyfile(source, destination)
 
     (nexus_dir / "RELEASE-MANIFEST.TXT").write_text(
-        source_manifest(kernel, pack), encoding="utf-8"
+        source_manifest(kernel, pack, offline_kit), encoding="utf-8"
     )
     recovery = """NEXUS INSTALLER AND RECOVERY NOTES
 
@@ -355,6 +462,10 @@ typed ERASE and stable-identity checks.
         f"KERNEL_SHA256={sha256(kernel)}",
         f"SYSTEM_PACK_BYTES={pack.stat().st_size}",
         f"SYSTEM_PACK_SHA256={sha256(pack)}",
+        f"OFFLINE_KIT_BYTES={offline_kit.stat().st_size}",
+        f"OFFLINE_KIT_SHA256={sha256(offline_kit)}",
+        "ISO_TARGET_BYTES=104857600",
+        "ISO_TARGET_MIB=100.000",
     ]
     (nexus_dir / "BUILD-INFO.TXT").write_text(
         "\n".join(build_info) + "\n", encoding="utf-8"
@@ -367,9 +478,15 @@ def verify(args: argparse.Namespace) -> None:
     iso = args.iso.resolve()
     kernel = args.kernel.resolve()
     pack = args.system_pack.resolve()
+    offline_kit = args.offline_kit.resolve()
     config = (ROOT / "boot/limine.conf").read_text(encoding="utf-8")
     if not iso.is_file() or iso.stat().st_size == 0:
         raise RuntimeError(f"ISO is missing or empty: {iso}")
+    if iso.stat().st_size != ISO_TARGET_BYTES:
+        raise RuntimeError(
+            f"ISO must be exactly {ISO_TARGET_BYTES} bytes (100 MiB), "
+            f"found {iso.stat().st_size}"
+        )
     with iso.open("rb") as stream:
         raw = stream.read(17 * 2048)
     if len(raw) < 17 * 2048 or iso.stat().st_size % 2048 != 0:
@@ -377,6 +494,21 @@ def verify(args: argparse.Namespace) -> None:
     pvd = raw[16 * 2048:17 * 2048]
     if pvd[:7] != b"\x01CD001\x01":
         raise RuntimeError("ISO9660 primary volume descriptor is missing or invalid")
+    volume_le = int.from_bytes(pvd[80:84], "little")
+    volume_be = int.from_bytes(pvd[84:88], "big")
+    if volume_le == 0 or volume_le != volume_be:
+        raise RuntimeError("ISO9660 volume-space-size copies are invalid")
+    declared_volume_bytes = volume_le * 2048
+    if declared_volume_bytes > ISO_TARGET_BYTES:
+        raise RuntimeError("ISO9660 volume extends beyond the 100 MiB image")
+    with iso.open("rb") as stream:
+        stream.seek(declared_volume_bytes)
+        remaining = ISO_TARGET_BYTES - declared_volume_bytes
+        while remaining:
+            chunk = stream.read(min(1024 * 1024, remaining))
+            if not chunk or any(chunk):
+                raise RuntimeError("ISO reserved expansion tail is not zero-filled")
+            remaining -= len(chunk)
 
     if "default_entry: 1" not in config or "remember_last_entry: no" not in config:
         raise RuntimeError("Limine installer default/remember-last-entry policy is invalid")
@@ -413,6 +545,7 @@ def verify(args: argparse.Namespace) -> None:
                            ", ".join(sorted(missing_symbols)))
 
     expected_entries = parse_pack(pack)
+    expected_offline_entries = parse_offline_kit(offline_kit)
     with tempfile.TemporaryDirectory(prefix="nexus-iso-verify-") as temp:
         extracted_root = Path(temp)
         extracted: dict[str, Path] = {}
@@ -428,10 +561,15 @@ def verify(args: argparse.Namespace) -> None:
             extracted[relative] = target
         iso_kernel = extracted["boot/nexus-kernel.elf"]
         iso_pack = extracted["NEXUS/SYSTEM.NXP"]
+        iso_offline_kit = extracted[OFFLINE_KIT_NAME]
         if iso_kernel.read_bytes() != kernel.read_bytes():
             raise RuntimeError("kernel payload in ISO differs from the freshly-built kernel")
         if iso_pack.read_bytes() != pack.read_bytes():
             raise RuntimeError("system pack payload in ISO differs from the freshly-built pack")
+        if iso_offline_kit.read_bytes() != offline_kit.read_bytes():
+            raise RuntimeError("offline kit in the ISO differs from the freshly-built archive")
+        if parse_offline_kit(iso_offline_kit) != expected_offline_entries:
+            raise RuntimeError("offline kit in the ISO failed its file/hash inventory")
         iso_config = extracted["boot/limine/limine.conf"].read_text(encoding="utf-8")
         if iso_config != config:
             raise RuntimeError("Limine configuration inside ISO differs from the validated source")
@@ -441,16 +579,19 @@ def verify(args: argparse.Namespace) -> None:
         for relative in (
             "NEXUS/README.TXT", "NEXUS/APPS.TXT",
             "NEXUS/BUILD-INFO.TXT", "NEXUS/RELEASE-MANIFEST.TXT",
-            "NEXUS/RECOVERY.TXT",
+            "NEXUS/RECOVERY.TXT", OFFLINE_KIT_NAME,
         ):
             if extracted[relative].stat().st_size == 0:
                 raise RuntimeError(f"ISO metadata file is empty: {relative}")
     print(f"ISO9660 filesystem: valid primary volume descriptor, {iso.stat().st_size} bytes")
+    print(f"ISO target: exactly {ISO_TARGET_BYTES} bytes (100 MiB)")
+    print(f"Reserved zero-filled expansion bytes: {ISO_TARGET_BYTES - declared_volume_bytes}")
     print("El Torito: bootable BIOS and UEFI entries")
     print(f"Required ISO files: {len(REQUIRED_ISO_FILES)} present and non-empty")
     print(f"Kernel: x86-64 ELF64; {len(REQUIRED_KERNEL_SYMBOLS)} linked component symbols verified")
     print(f"System pack: {len(expected_entries)} entries, CRCs and native ELF apps verified")
-    print("Payload identity: ISO kernel and system pack match the just-built files")
+    print(f"Offline kit: {len(expected_offline_entries)} files; SHA-256 manifest verified")
+    print("Payload identity: kernel, system pack, and offline kit match build inputs")
     print("Installer Limine configuration: verified")
 
 
@@ -458,6 +599,7 @@ def report(args: argparse.Namespace) -> None:
     iso = args.iso.resolve()
     kernel = args.kernel.resolve()
     pack = args.system_pack.resolve()
+    offline_kit = args.offline_kit.resolve()
     if not iso.is_file():
         raise RuntimeError(f"cannot report missing ISO: {iso}")
     release_dir = iso.parent
@@ -487,7 +629,12 @@ def report(args: argparse.Namespace) -> None:
         f"KERNEL_SHA256={sha256(kernel)}",
         f"SYSTEM_PACK_BYTES={pack.stat().st_size}",
         f"SYSTEM_PACK_SHA256={sha256(pack)}",
-        "CONTENT=kernel, Limine BIOS/UEFI boot payloads, installer, recovery notes, integrated desktop/settings/browser, System Monitor, NVMe SMART health telemetry, read-only native application pack",
+        f"OFFLINE_KIT_BYTES={offline_kit.stat().st_size}",
+        f"OFFLINE_KIT_SHA256={sha256(offline_kit)}",
+        f"ISO_TARGET_BYTES={ISO_TARGET_BYTES}",
+        f"ISO_TARGET_MIB={ISO_TARGET_BYTES / (1024 * 1024):.3f}",
+        f"ISO_PADDING_BYTES={ISO_TARGET_BYTES - iso_declared_volume_bytes(iso)}",
+        "CONTENT=custom kernel, BIOS/UEFI installer, native system pack, offline developer/recovery archive, hardware compatibility and architecture documentation",
         "VALIDATION=release ISO structural and payload verification; QEMU UEFI/BIOS boot gates run in GitHub Actions",
         "PHYSICAL_HARDWARE=not certified by CI; separate bare-metal validation required",
     ]
@@ -504,18 +651,21 @@ def main() -> None:
     p_prepare.add_argument("--iso-root", type=Path, required=True)
     p_prepare.add_argument("--kernel", type=Path, required=True)
     p_prepare.add_argument("--system-pack", type=Path, required=True)
+    p_prepare.add_argument("--offline-kit", type=Path, required=True)
     p_prepare.set_defaults(func=prepare)
 
     p_verify = commands.add_parser("verify")
     p_verify.add_argument("--iso", type=Path, required=True)
     p_verify.add_argument("--kernel", type=Path, required=True)
     p_verify.add_argument("--system-pack", type=Path, required=True)
+    p_verify.add_argument("--offline-kit", type=Path, required=True)
     p_verify.set_defaults(func=verify)
 
     p_report = commands.add_parser("report")
     p_report.add_argument("--iso", type=Path, required=True)
     p_report.add_argument("--kernel", type=Path, required=True)
     p_report.add_argument("--system-pack", type=Path, required=True)
+    p_report.add_argument("--offline-kit", type=Path, required=True)
     p_report.set_defaults(func=report)
 
     args = parser.parse_args()

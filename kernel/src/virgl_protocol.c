@@ -94,6 +94,44 @@ static bool virgl_emit_shader(struct virgl_builder *builder,
     return !builder->failed;
 }
 
+static uint32_t virgl_unsigned_integer_float_bits(uint32_t value) {
+    if (value == 0U) return 0U;
+    uint32_t exponent = 0U;
+    for (uint32_t scan = value; scan > 1U; scan >>= 1U)
+        ++exponent;
+    const uint32_t leading_bit = 1U << exponent;
+    const uint32_t fraction = (uint32_t)(
+        ((uint64_t)(value - leading_bit) << 23) / leading_bit);
+    return ((exponent + 127U) << 23) | fraction;
+}
+
+bool nexus_virgl_encode_textured_quad_vertices(
+    uint32_t *vertices, size_t vertex_capacity_dwords,
+    uint32_t width, uint32_t height) {
+    if (vertices == NULL || vertex_capacity_dwords < 30U ||
+        width == 0U || height == 0U ||
+        width > 16384U || height > 16384U)
+        return false;
+
+    /* The protocol's sampler decoder sets normalized_coords=0, so TGSI
+     * samples use texel-space coordinates rather than [0,1] UVs.
+     */
+    const uint32_t u_max = virgl_unsigned_integer_float_bits(width);
+    const uint32_t v_max = virgl_unsigned_integer_float_bits(height);
+    static const uint32_t clip = 0x3F800000U;
+    static const uint32_t neg_clip = 0xBF800000U;
+    const uint32_t data[30] = {
+        neg_clip, neg_clip, 0U, 0U, v_max,
+        clip,     neg_clip, 0U, u_max, v_max,
+        clip,     clip,     0U, u_max, 0U,
+        neg_clip, neg_clip, 0U, 0U, v_max,
+        clip,     clip,     0U, u_max, 0U,
+        neg_clip, clip,     0U, 0U, 0U
+    };
+    for (size_t i = 0U; i < 30U; ++i) vertices[i] = data[i];
+    return true;
+}
+
 bool nexus_virgl_encode_textured_quad(
     uint32_t *stream, size_t stream_capacity_dwords,
     uint32_t surface_handle, uint32_t target_resource_id,

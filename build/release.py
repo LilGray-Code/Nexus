@@ -259,7 +259,7 @@ def source_manifest(kernel: Path, pack: Path, offline_kit: Path) -> str:
         "BLUETOOTH=USB HCI with BLE HOGP and Classic HIDP input paths; Numeric Comparison only for compatible peers; no passkey/OOB, persistent bonds/IRKs, or physical radio certification.",
         "LEGACY_USB=EHCI controller and high-speed control-transfer foundation only; no EHCI HID enumeration; OHCI/UHCI identification only.",
         "NETWORK=Early IPv4 networking and HTTPS text client; E1000/RTL8139/VirtIO wired paths; no native Wi-Fi chipset driver.",
-        "GRAPHICS=Virgl DRAW_VBO textured-quad composition is optional and QEMU/llvmpipe tested; UI widgets remain CPU-rasterized; no native Intel/AMD/NVIDIA command engine, guest OpenGL frontend, Vulkan ICD, or DirectX backend.",
+        "GRAPHICS=Virgl textured-quad desktop composition plus reusable textured triangle-list meshes with Z32 depth, sampler state, checked BGRA8 texture uploads and GPU pixel-readback validation under QEMU/llvmpipe; UI widgets remain CPU-rasterized; no native Intel/AMD/NVIDIA command engine, guest OpenGL frontend, Vulkan ICD, or DirectX backend.",
         "BROWSER=TLS 1.3 text-oriented client; not a modern CSS/JavaScript/DOM browser.",
         "APPLICATIONS=Static Nexus ELF examples and early native SDK; Store is not a production signed app distribution service and Windows/Win32 compatibility is absent.",
         "PLATFORM=Desktop and core services remain kernel-integrated; this is an engineering prototype, not a production general-purpose desktop OS.",

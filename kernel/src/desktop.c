@@ -2070,20 +2070,22 @@ static void desktop_draw_start_menu(uint64_t bottom_bar) {
         desktop_theme_is_light() ? 65U : 245U,
         desktop_theme_is_light() ? 84U : 252U);
 
-    static const char *const names[6] = {
+    static const char *const names[7] = {
         "FILES - MANAGE YOUR DATA",
         "WEB - NETWORK TEXT BROWSER",
         "SETTINGS - SYSTEM OVERVIEW",
         "TERMINAL - COMMAND LINE",
         "INSTALL - DISK INSTALL WIZARD",
-        "STORE - GET APPS AND SERVICES"
+        "STORE - GET APPS AND SERVICES",
+        "MONITOR - LIVE SYSTEM HEALTH"
     };
-    static const uint8_t accents[6][3] = {
+    static const uint8_t accents[7][3] = {
         {45U, 177U, 202U}, {117U, 136U, 244U}, {82U, 198U, 155U},
-        {217U, 164U, 83U}, {239U, 177U, 119U}, {117U, 136U, 244U}
+        {217U, 164U, 83U}, {239U, 177U, 119U}, {117U, 136U, 244U},
+        {73U, 191U, 184U}
     };
     size_t visible_row = 0U;
-    for (size_t app = 0U; app < 6U; ++app) {
+    for (size_t app = 0U; app < 7U; ++app) {
         if (!desktop_start_menu_app_matches(app)) continue;
         const uint64_t row_y = menu_y + 80U +
                                (uint64_t)visible_row * 33U;
@@ -8799,11 +8801,11 @@ void desktop_handle_input(const struct nexus_input_event *event) {
                     (uint64_t)pointer_y < menu_y + menu_height) {
                     const uint64_t rows_y = menu_y + 80U;
                     if ((uint64_t)pointer_y >= rows_y &&
-                        (uint64_t)pointer_y < rows_y + 6U * 33U) {
+                        (uint64_t)pointer_y < rows_y + 7U * 33U) {
                         const size_t row = (size_t)((uint64_t)pointer_y -
                             rows_y) / 33U;
                         const size_t app = desktop_start_menu_visible_app(row);
-                        if (app < 6U) {
+                        if (app < DESKTOP_APP_COUNT) {
                             desktop_open_app(app);
                             serial_write("NEXUS START MENU APP OPEN BY MOUSE index=");
                             serial_write_hex(app);
@@ -8828,7 +8830,7 @@ void desktop_handle_input(const struct nexus_input_event *event) {
                         : "NEXUS START MENU CLOSED BY MOUSE\r\n");
                     shell_click_handled = true;
                 } else {
-                    for (size_t app = 0U; app < 6U; ++app) {
+                    for (size_t app = 0U; app < DESKTOP_APP_COUNT; ++app) {
                         const uint64_t tab_x = 110U + (uint64_t)app * 86U;
                         if ((uint64_t)pointer_x >= tab_x &&
                             (uint64_t)pointer_x < tab_x + 84U) {
@@ -9716,7 +9718,7 @@ void desktop_handle_input(const struct nexus_input_event *event) {
         event->scancode == 0x0FU) {
         size_t current_app = 6U;
         bool current_found = false;
-        for (size_t app = 0U; app < 6U; ++app) {
+        for (size_t app = 0U; app < DESKTOP_APP_COUNT; ++app) {
             if (desktop_view_for_app(app) == active_view) {
                 current_app = app;
                 current_found = true;
@@ -9806,7 +9808,7 @@ void desktop_handle_input(const struct nexus_input_event *event) {
         } else if (event->scancode == 0x1CU) {
             const size_t app =
                 desktop_start_menu_visible_app(start_menu_selection);
-            if (app < 6U) {
+            if (app < DESKTOP_APP_COUNT) {
                 desktop_open_app(app);
                 redraw = true;
             }

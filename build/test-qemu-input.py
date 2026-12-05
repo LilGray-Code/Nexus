@@ -255,7 +255,7 @@ def wait_for_cursor_motion(
 
 
 def select_usb_mouse(qmp: QMP) -> dict:
-    """Keep the USB HID pointer active after QMP-injected UI button events."""
+    """Keep the active USB HID pointer selected across interaction boundaries."""
     mice = qmp.command("query-mice")
     if not isinstance(mice, list):
         raise RuntimeError(f"QEMU query-mice returned unexpected data: {mice!r}")
@@ -274,28 +274,37 @@ def select_usb_mouse(qmp: QMP) -> dict:
             + json.dumps(mice, sort_keys=True)
         )
 
-    # Re-select at interaction boundaries, never between relative reports.
-    # QEMU can switch the active pointer backend after monitor-injected clicks,
-    # while repeatedly switching during movement can reset relative motion.
-    selected = usb_mice[0]
-    qmp.hmp(f"mouse_set {int(selected['index'])}")
-    time.sleep(0.05)
+    # Prefer the USB pointer QEMU already marks current. Re-running mouse_set
+    # at every click can switch away from a different active USB pointer (for
+    # example, when a hub topology exposes more than one HID-capable pointer),
+    # interrupting the button edge that the guest is meant to receive.
+    current_usb = [
+        item for item in usb_mice if item.get("current") is True
+    ]
+    selected = current_usb[0] if current_usb else usb_mice[0]
+
+    if not current_usb:
+        qmp.hmp(f"mouse_set {int(selected['index'])}")
+        time.sleep(0.05)
+
     selected_after = qmp.command("query-mice")
+    selected_index = selected.get("index")
     if not isinstance(selected_after, list) or not any(
-        isinstance(item, dict) and item.get("current") is True and
-        "ps/2" not in str(item.get("name", "")).lower() and
-        (
+        isinstance(item, dict)
+        and item.get("index") == selected_index
+        and item.get("current") is True
+        and "ps/2" not in str(item.get("name", "")).lower()
+        and (
             "usb" in str(item.get("name", "")).lower()
             or "hid" in str(item.get("name", "")).lower()
         )
         for item in selected_after
     ):
         raise RuntimeError(
-            "QEMU did not keep the USB HID mouse selected: "
+            "QEMU did not keep the intended USB HID mouse selected: "
             + json.dumps(selected_after, sort_keys=True)
         )
     return selected
-
 
 def move_cursor_to(qmp: QMP, serial_log: Path, target_x: int,
                     target_y: int, description: str) -> tuple[int, int, int, int]:

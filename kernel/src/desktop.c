@@ -2429,10 +2429,10 @@ static void desktop_monitor_draw(uint64_t x, uint64_t y,
         snapshot.gpu_valid && snapshot.gpu.desktop_renderer_initialized &&
             snapshot.gpu.desktop_readback_verified ? 229U : muted_blue);
 
-    desktop_monitor_draw_card(x, row3, column_width, 130U,
+    desktop_monitor_draw_card(x, row3, column_width, 150U,
                               "STORAGE / DISCOVERED VOLUMES");
     desktop_monitor_draw_card(second_column, row3, column_width,
-                              130U, "DRIVERS / SERVICES / PROCESSES");
+                              150U, "DRIVERS / SERVICES / PROCESSES");
     if (snapshot.disk_count == 0U) {
         graphics_draw_text(x + 12U, row3 + 40U,
             "NO REGISTERED BLOCK DEVICES", 1U, muted_red, muted_green, muted_blue);
@@ -2459,12 +2459,12 @@ static void desktop_monitor_draw(uint64_t x, uint64_t y,
             for (size_t i = 0U; temperature_label[i] != '\0' &&
                  used + 1U < sizeof(health_line); ++i)
                 health_line[used++] = temperature_label[i];
-            format_u64((uint64_t)(health->temperature_celsius < 0
-                ? -(int64_t)health->temperature_celsius
-                : health->temperature_celsius), number);
             if (health->temperature_celsius < 0 &&
                 used + 1U < sizeof(health_line))
                 health_line[used++] = '-';
+            format_u64((uint64_t)(health->temperature_celsius < 0
+                ? -(int64_t)health->temperature_celsius
+                : health->temperature_celsius), number);
             for (size_t i = 0U; number[i] != '\0' &&
                  used + 1U < sizeof(health_line); ++i)
                 health_line[used++] = number[i];
@@ -2521,8 +2521,18 @@ static void desktop_monitor_draw(uint64_t x, uint64_t y,
         for (size_t i = 0U; number[i] != '\0' &&
              used + 1U < sizeof(health_detail); ++i)
             health_detail[used++] = number[i];
+        if (health->critical_warning != 0U) {
+            const char warning_label[] = "  WARN ";
+            for (size_t i = 0U; warning_label[i] != '\0' &&
+                 used + 1U < sizeof(health_detail); ++i)
+                health_detail[used++] = warning_label[i];
+            format_u64(health->critical_warning, number);
+            for (size_t i = 0U; number[i] != '\0' &&
+                 used + 1U < sizeof(health_detail); ++i)
+                health_detail[used++] = number[i];
+        }
         health_detail[used] = '\0';
-        graphics_draw_text(x + 12U, row3 + 132U, health_detail, 1U,
+        graphics_draw_text(x + 12U, row3 + 130U, health_detail, 1U,
             muted_red, muted_green, muted_blue);
     } else {
         graphics_draw_text(x + 12U, row3 + 113U,
@@ -2618,7 +2628,7 @@ static void desktop_monitor_draw(uint64_t x, uint64_t y,
             "NO RETAINED PROCESSES", 1U, muted_red, muted_green, muted_blue);
     }
 
-    graphics_draw_text(x, row3 + 152U,
+    graphics_draw_text(x, row3 + 156U,
         "F6 OPEN  /  ESC HOME  /  SNAPSHOT IS READ-ONLY",
         1U, muted_red, muted_green, muted_blue);
 }

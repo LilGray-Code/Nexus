@@ -1756,17 +1756,66 @@ static bool gpu_verify_desktop_readback(void) {
                 const uint8_t actual = rendered[rendered_offset + channel];
                 const int difference = (int)actual - (int)expected[channel];
                 if (difference < -3 || difference > 3) {
-                    serial_write("VIRTIO GPU: Virgl readback pixel mismatch x/y/channel/expected/actual=");
+                    uint8_t actual_rgb[3] = {0U, 0U, 0U};
+                    uint8_t expected_rgb[3] = {0U, 0U, 0U};
+                    for (size_t c = 0U; c < 3U; ++c) {
+                        actual_rgb[c] = rendered[rendered_offset + c];
+                        expected_rgb[c] = source[source_offset + c];
+                    }
+                    serial_write("VIRTIO GPU: Virgl readback mismatch x/y expected BGR=");
                     serial_write_hex(x);
                     serial_write("/");
                     serial_write_hex(y);
+                    serial_write(" ");
+                    serial_write_hex(expected_rgb[0]);
                     serial_write("/");
-                    serial_write_hex(channel);
+                    serial_write_hex(expected_rgb[1]);
                     serial_write("/");
-                    serial_write_hex(expected[channel]);
+                    serial_write_hex(expected_rgb[2]);
+                    serial_write(" actual BGR=");
+                    serial_write_hex(actual_rgb[0]);
                     serial_write("/");
-                    serial_write_hex(actual);
+                    serial_write_hex(actual_rgb[1]);
+                    serial_write("/");
+                    serial_write_hex(actual_rgb[2]);
                     serial_write("\\r\\n");
+
+                    /* Find the closest source texel once, only on failure.
+                     * This distinguishes a UV/viewport mapping error from
+                     * bad color conversion or an unrelated fragment value.
+                     */
+                    if (width_pixels <= 4096U && height_pixels <= 4096U) {
+                        uint32_t best_distance = UINT32_MAX;
+                        uint64_t best_x = 0U, best_y = 0U;
+                        for (uint64_t sy = 0U; sy < height_pixels; ++sy) {
+                            const uint64_t row_offset = sy * pitch_bytes;
+                            for (uint64_t sx = 0U; sx < width_pixels; ++sx) {
+                                const uint64_t candidate_offset =
+                                    row_offset + sx * 4U;
+                                uint32_t distance = 0U;
+                                for (size_t c = 0U; c < 3U; ++c) {
+                                    const int delta =
+                                        (int)source[candidate_offset + c] -
+                                        (int)actual_rgb[c];
+                                    distance += (uint32_t)(delta * delta);
+                                }
+                                if (distance < best_distance) {
+                                    best_distance = distance;
+                                    best_x = sx;
+                                    best_y = sy;
+                                    if (distance == 0U) break;
+                                }
+                            }
+                            if (best_distance == 0U) break;
+                        }
+                        serial_write("VIRTIO GPU: nearest source texel x/y/squared-BGR-error=");
+                        serial_write_hex(best_x);
+                        serial_write("/");
+                        serial_write_hex(best_y);
+                        serial_write("/");
+                        serial_write_hex(best_distance);
+                        serial_write("\\r\\n");
+                    }
                     return false;
                 }
             }

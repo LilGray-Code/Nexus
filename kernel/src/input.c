@@ -197,10 +197,10 @@ static uint8_t input_queue_depth(void) {
     return (uint8_t)(event_tail - event_head);
 }
 
-/* Find the pointer button state immediately preceding an unread queue offset.
- * Keyboard entries do not alter pointer state and are skipped. */
-static uint32_t input_queue_buttons_before(uint8_t offset) {
-    for (uint8_t back = offset; back > 0U; --back) {
+/* The most recent queued pointer state is the baseline for the next
+ * report. Scan backwards once; keyboard entries do not change pointer state. */
+static uint32_t input_queue_last_mouse_buttons(uint8_t depth) {
+    for (uint8_t back = depth; back > 0U; --back) {
         const uint8_t index = (uint8_t)(
             (event_head + back - 1U) & INPUT_EVENT_QUEUE_MASK);
         if (event_queue[index].type == NEXUS_INPUT_MOUSE)
@@ -209,21 +209,23 @@ static uint32_t input_queue_buttons_before(uint8_t offset) {
     return delivered_mouse_buttons;
 }
 
-static uint32_t input_queue_last_mouse_buttons(uint8_t depth) {
-    return input_queue_buttons_before(depth);
-}
-
-/* An unread mouse report is expendable only when it carries no wheel data and
- * does not change button state. This protects clicks and both scroll axes. */
-static bool input_queue_entry_is_motion(uint8_t offset, uint8_t depth) {
-    if (offset >= depth) return false;
-    const uint8_t index = (uint8_t)(
-        (event_head + offset) & INPUT_EVENT_QUEUE_MASK);
-    const struct nexus_input_event *queued = &event_queue[index];
-    return queued->type == NEXUS_INPUT_MOUSE &&
-           queued->mouse_wheel == 0 &&
-           queued->mouse_horizontal_wheel == 0 &&
-           queued->mouse_buttons == input_queue_buttons_before(offset);
+/* Find the oldest state-neutral motion report in one bounded forward pass.
+ * Tracking the preceding button state avoids an O(n^2) search at saturation. */
+static uint8_t input_queue_find_motion(uint8_t depth) {
+    uint32_t previous_buttons = delivered_mouse_buttons;
+    for (uint8_t offset = 0U; offset < depth; ++offset) {
+        const uint8_t index = (uint8_t)(
+            (event_head + offset) & INPUT_EVENT_QUEUE_MASK);
+        const struct nexus_input_event *queued = &event_queue[index];
+        if (queued->type != NEXUS_INPUT_MOUSE) continue;
+        const bool state_neutral =
+            queued->mouse_buttons == previous_buttons &&
+            queued->mouse_wheel == 0 &&
+            queued->mouse_horizontal_wheel == 0;
+        previous_buttons = queued->mouse_buttons;
+        if (state_neutral) return offset;
+    }
+    return depth;
 }
 
 static void input_queue_remove(uint8_t offset, uint8_t depth) {
@@ -290,18 +292,13 @@ static void queue_event(const struct nexus_input_event *event) {
     if (depth >= capacity) {
         /* At hard capacity, reclaim a state-neutral motion report before
          * rejecting a new key make/break, click or wheel transition. */
-        bool reclaimed = false;
-        for (uint8_t offset = 0U; offset < depth; ++offset) {
-            if (!input_queue_entry_is_motion(offset, depth)) continue;
-            input_queue_remove(offset, depth);
-            depth = (uint8_t)(depth - 1U);
-            reclaimed = true;
-            break;
-        }
-        if (!reclaimed) {
+        const uint8_t motion_offset = input_queue_find_motion(depth);
+        if (motion_offset >= depth) {
             if (event_drop_count != UINT32_MAX) ++event_drop_count;
             return;
         }
+        input_queue_remove(motion_offset, depth);
+        depth = (uint8_t)(depth - 1U);
     }
 
     event_queue[event_tail] = *event;

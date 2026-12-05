@@ -1903,6 +1903,10 @@ static void desktop_transition_view(enum desktop_view view,
     } else if (view == DESKTOP_SETTINGS) {
         scan_files_once();
         desktop_preferences_load();
+    } else if (view == DESKTOP_MONITOR) {
+        desktop_monitor_last_refresh_tick = 0U;
+        desktop_monitor_has_cpu_sample = false;
+        desktop_monitor_cpu_load_valid = false;
     } else if (view == DESKTOP_INSTALLER) {
         /* Present every detected drive immediately; do not hide the target list. */
         installer_drive_dropdown_open = true;

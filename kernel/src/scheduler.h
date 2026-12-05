@@ -60,6 +60,8 @@ void scheduler_set_preemption_enabled(bool enabled);
  */
 void scheduler_idle_enter(void);
 void scheduler_idle_exit(void);
+/* Atomically mark this context idle and execute the STI;HLT wait sequence. */
+void scheduler_idle_wait(void);
 
 /* Read-only scheduler telemetry. Tick accounting is 100 Hz and therefore
  * has 10 ms resolution; it measures the BSP execution context only.

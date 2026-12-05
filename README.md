@@ -57,6 +57,14 @@ framebuffer desktop; it is not a Linux, Debian, or FreeBSD distribution.
   per-monitor framebuffers, hotplug mode recovery, HDR and VRR remain future
   work. Advertised Venus/gfxstream capsets are discovery only, not Vulkan/GLES
   compatibility.
+- A native System Monitor view (F6 or the MONITOR Home tile) collects a
+  bounded, read-only snapshot from the kernel's actual CPU, physical-memory,
+  DMA-zone, process, block-device, Ethernet, PnP/driver, service, display and
+  VirtIO-GPU interfaces. It refreshes while open and explicitly reports
+  unavailable subsystems instead of substituting mock values. It reports CPU
+  identity/topology and allocator totals, not invented live CPU utilization or
+  temperature; those need separately validated per-core scheduler accounting
+  and hardware thermal sensors.
 - A framebuffer desktop with Home, Files, Browser, Settings, Terminal, and
   Installer views, plus keyboard and mouse input. The shell supports movable,
   resizable app windows, left/right edge snapping, top-edge maximize, minimize,

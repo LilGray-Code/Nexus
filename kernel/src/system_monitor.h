@@ -13,6 +13,7 @@
 #include "process.h"
 #include "service_manager.h"
 #include "scheduler.h"
+#include "nvme_health.h"
 #include "virtio_gpu.h"
 
 #define NEXUS_SYSTEM_MONITOR_MAX_DISKS 8U
@@ -77,6 +78,9 @@ struct nexus_system_monitor_snapshot {
     uint32_t display_refresh_hz;
     uint32_t monitor_count;
     uint32_t connected_monitor_count;
+
+    bool nvme_health_valid;
+    struct nexus_nvme_health_info nvme_health;
 
     bool gpu_valid;
     struct nexus_virtio_gpu_3d_info gpu;

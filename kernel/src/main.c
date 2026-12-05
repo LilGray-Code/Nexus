@@ -1277,8 +1277,6 @@ void kmain(void) {
                 pending_mouse_dx, pending_mouse_dy);
         /* Coalesce the input batch and present no more than one due frame. */
         (void)desktop_present_pending();
-        scheduler_idle_enter();
-        __asm__ volatile ("sti; hlt" : : : "memory");
-        scheduler_idle_exit();
+        scheduler_idle_wait();
     }
 }

@@ -12,6 +12,7 @@
 #include "net.h"
 #include "process.h"
 #include "service_manager.h"
+#include "scheduler.h"
 #include "virtio_gpu.h"
 
 #define NEXUS_SYSTEM_MONITOR_MAX_DISKS 8U
@@ -31,6 +32,9 @@ struct nexus_system_monitor_disk {
 struct nexus_system_monitor_snapshot {
     uint64_t uptime_seconds;
     uint32_t timer_frequency_hz;
+
+    bool scheduler_valid;
+    struct nexus_scheduler_stats scheduler;
 
     bool cpu_valid;
     struct nexus_cpu_info cpu;

@@ -12,6 +12,10 @@
 #include "storage.h"
 #include "timer.h"
 #include "trace.h"
+#include "frame_clock.h"
+#include "graphics.h"
+#include "input.h"
+#include "virtio_gpu.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -421,6 +425,58 @@ static bool command_trace(char *out, size_t cap, size_t *len) {
     return true;
 }
 
+static bool command_performance(char *out, size_t cap, size_t *len) {
+    append_text(out, cap, len, "display ");
+    append_u64(out, cap, len, graphics_width());
+    append_text(out, cap, len, "x");
+    append_u64(out, cap, len, graphics_height());
+    append_text(out, cap, len, " pitch ");
+    append_u64(out, cap, len, graphics_pitch());
+
+    append_text(out, cap, len, "; renderer ");
+    if (!virtio_gpu_active()) {
+        append_text(out, cap, len, "software framebuffer");
+    } else {
+        append_text(out, cap, len, "VirtIO-GPU 2D");
+        struct nexus_virtio_gpu_3d_info gpu3d;
+        if (virtio_gpu_3d_get_info(&gpu3d) &&
+            gpu3d.command_submission_ready) {
+            append_text(out, cap, len, " + Virgl fenced-command path");
+            append_text(out, cap, len, " fences ");
+            append_u64(out, cap, len, gpu3d.last_submitted_fence);
+            append_text(out, cap, len, "/");
+            append_u64(out, cap, len, gpu3d.last_completed_fence);
+        } else {
+            append_text(out, cap, len, "; Virgl command path unavailable");
+        }
+    }
+
+    append_text(out, cap, len, "; backbuffer ");
+    append_text(out, cap, len,
+                graphics_backbuffer_active() ? "active" : "direct-scanout");
+
+    struct nexus_frame_clock_stats frames;
+    if (nexus_frame_clock_get_stats(&frames)) {
+        append_text(out, cap, len, "; frames ");
+        append_u64(out, cap, len, frames.frames_presented);
+        append_text(out, cap, len, " target ");
+        append_u64(out, cap, len, frames.target_hz);
+        append_text(out, cap, len, "Hz skipped ");
+        append_u64(out, cap, len, frames.frame_deadlines_skipped);
+        append_text(out, cap, len, " max-late ");
+        append_u64(out, cap, len, frames.max_lateness_ticks);
+        append_text(out, cap, len, "/");
+        append_u64(out, cap, len, frames.tick_rate_hz);
+        append_text(out, cap, len, " ticks");
+    } else {
+        append_text(out, cap, len, "; frame clock inactive");
+    }
+
+    append_text(out, cap, len, "; input drops ");
+    append_u64(out, cap, len, input_dropped_event_count());
+    return true;
+}
+
 bool nexus_diagnostics_command(const char *command,
                                char *output, size_t capacity) {
     if (command == NULL || output == NULL || capacity == 0U) return false;
@@ -455,6 +511,10 @@ bool nexus_diagnostics_command(const char *command,
     if (text_equal(command, "logs") || text_equal(command, "dmesg"))
         return command_logs(output, capacity, &length);
     if (text_equal(command, "trace")) return command_trace(output, capacity, &length);
+    if (text_equal(command, "performance") ||
+        text_equal(command, "perf") ||
+        text_equal(command, "displaydiag"))
+        return command_performance(output, capacity, &length);
     if (text_equal(command, "debug")) {
         append_text(output, capacity, &length,
                     "debug: serial log ring + scheduler trace; GDB stub is QEMU-only");

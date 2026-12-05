@@ -2019,7 +2019,7 @@ static void desktop_draw_taskbar(uint64_t bottom_bar) {
 static void desktop_draw_start_menu(uint64_t bottom_bar) {
     if (!start_menu_open) return;
     const uint64_t menu_width = screen_width > 340U ? 304U : screen_width - 24U;
-    const uint64_t menu_height = 294U;
+    const uint64_t menu_height = 332U;
     const uint64_t menu_x = 12U;
     uint64_t menu_y = screen_height - bottom_bar - menu_height + 4U;
     const uint64_t top_limit = clamp_min(screen_height / 16U, 34U) + 8U;
@@ -8781,7 +8781,7 @@ void desktop_handle_input(const struct nexus_input_event *event) {
             if (start_menu_open) {
                 const uint64_t menu_width =
                     screen_width > 340U ? 304U : screen_width - 24U;
-                const uint64_t menu_height = 294U;
+                const uint64_t menu_height = 332U;
                 const uint64_t top_limit =
                     clamp_min(screen_height / 16U, 34U) + 8U;
                 uint64_t menu_y = taskbar_top > menu_height

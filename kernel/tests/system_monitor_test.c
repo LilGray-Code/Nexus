@@ -2,6 +2,7 @@
 
 #include "display.h"
 #include "netdev.h"
+#include "scheduler.h"
 #include "timer.h"
 
 #include <assert.h>
@@ -23,6 +24,25 @@ static size_t reported_service_count = MOCK_SERVICES;
 
 uint64_t timer_ticks(void) { return 12345U; }
 uint32_t timer_frequency_hz(void) { return 100U; }
+
+static bool mock_scheduler_ready = true;
+bool scheduler_get_stats(struct nexus_scheduler_stats *stats) {
+    if (stats == NULL || !mock_scheduler_ready) return false;
+    *stats = (struct nexus_scheduler_stats){
+        .initialized = true,
+        .started = true,
+        .preemption_enabled = false,
+        .timer_ticks = 300U,
+        .busy_ticks = 240U,
+        .idle_ticks = 60U,
+        .context_switches = 17U,
+        .context_count = 3U,
+        .runnable_contexts = 1U,
+        .sleeping_contexts = 1U,
+        .finished_contexts = 1U
+    };
+    return true;
+}
 
 const struct nexus_cpu_info *nexus_cpu_get_info(void) { return &cpu; }
 
@@ -53,6 +73,9 @@ bool process_get_info(size_t slot, struct nexus_process_info *info) {
         info->pid = 9U;
         info->state = NEXUS_PROCESS_EXITED;
         info->exit_status = 7U;
+        info->cpu_time_ticks = 15U;
+        info->wall_time_ticks = 23U;
+        info->image_size_bytes = 2048U;
         memcpy(info->name, "DEMO.ELF", sizeof("DEMO.ELF"));
         return true;
     }
@@ -174,6 +197,13 @@ int main(void) {
     assert(snapshot.timer_frequency_hz == 100U);
     assert(snapshot.cpu_valid);
     assert(snapshot.cpu.family == 6U);
+    assert(snapshot.scheduler_valid);
+    assert(snapshot.scheduler.started);
+    assert(snapshot.scheduler.timer_ticks == 300U);
+    assert(snapshot.scheduler.busy_ticks == 240U);
+    assert(snapshot.scheduler.idle_ticks == 60U);
+    assert(snapshot.scheduler.context_switches == 17U);
+    assert(snapshot.scheduler.context_count == 3U);
     assert(snapshot.memory_valid);
     assert(snapshot.memory.total_bytes == 64U * 1024U * 1024U);
     assert(snapshot.memory.allocation_failures == 2U);
@@ -181,6 +211,9 @@ int main(void) {
     assert(snapshot.process_count == 2U);
     assert(snapshot.processes[0].pid == 1U);
     assert(snapshot.processes[1].pid == 9U);
+    assert(snapshot.processes[1].cpu_time_ticks == 15U);
+    assert(snapshot.processes[1].wall_time_ticks == 23U);
+    assert(snapshot.processes[1].image_size_bytes == 2048U);
 
     assert(snapshot.disk_total == MOCK_DISKS);
     assert(snapshot.disk_count == NEXUS_SYSTEM_MONITOR_MAX_DISKS);
@@ -225,11 +258,13 @@ int main(void) {
     reported_driver_count = 0U;
     reported_service_count = 0U;
     display.initialized = false;
+    mock_scheduler_ready = false;
     assert(nexus_system_monitor_collect(&snapshot));
     assert(snapshot.disk_count == 0U && !snapshot.disks_truncated);
     assert(snapshot.driver_count == 0U && !snapshot.drivers_truncated);
     assert(snapshot.service_count == 0U && !snapshot.services_truncated);
     assert(!snapshot.display_valid);
+    assert(!snapshot.scheduler_valid);
     puts("NEXUS SYSTEM MONITOR SNAPSHOT TESTS PASSED");
     return 0;
 }

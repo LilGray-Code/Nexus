@@ -35,6 +35,10 @@
  * sampled by a TGSI fragment shader and rasterized into target_resource_id.
  * vertex_buffer_id must already contain six xyzuv vertices in the order
  * documented by the implementation. */
+bool nexus_virgl_encode_textured_quad_vertices(
+    uint32_t *vertices, size_t vertex_capacity_dwords,
+    uint32_t width, uint32_t height);
+
 bool nexus_virgl_encode_textured_quad(
     uint32_t *stream, size_t stream_capacity_dwords,
     uint32_t surface_handle, uint32_t target_resource_id,

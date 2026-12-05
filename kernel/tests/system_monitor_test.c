@@ -2,6 +2,7 @@
 
 #include "display.h"
 #include "netdev.h"
+#include "nvme.h"
 #include "scheduler.h"
 #include "timer.h"
 
@@ -26,6 +27,8 @@ uint64_t timer_ticks(void) { return 12345U; }
 uint32_t timer_frequency_hz(void) { return 100U; }
 
 static bool mock_scheduler_ready = true;
+static bool mock_nvme_health_ready = true;
+static struct nexus_nvme_health_info mock_nvme_health;
 bool scheduler_get_stats(struct nexus_scheduler_stats *stats) {
     if (stats == NULL || !mock_scheduler_ready) return false;
     *stats = (struct nexus_scheduler_stats){
@@ -57,6 +60,13 @@ bool memory_get_allocator_stats(struct memory_allocator_stats *stats) {
         .allocation_requests = 71U,
         .allocation_failures = 2U
     };
+    return true;
+}
+
+bool nvme_get_health_info(struct nexus_nvme_health_info *info) {
+    if (info == NULL || !mock_nvme_health_ready ||
+        !mock_nvme_health.valid) return false;
+    *info = mock_nvme_health;
     return true;
 }
 
@@ -142,6 +152,20 @@ bool virtio_gpu_3d_get_info(struct nexus_virtio_gpu_3d_info *info) {
 }
 
 static void prepare_mocks(void) {
+    mock_nvme_health = (struct nexus_nvme_health_info){
+        .valid = true,
+        .critical_warning = 1U,
+        .temperature_valid = true,
+        .temperature_kelvin = 303U,
+        .temperature_celsius = 30,
+        .spare_valid = true,
+        .available_spare_percent = 99U,
+        .available_spare_threshold_percent = 10U,
+        .percentage_used = 12U,
+        .power_on_hours_low = 321U,
+        .unsafe_shutdowns_low = 2U,
+        .media_errors_low = 1U
+    };
     cpu.cpuid_available = true;
     cpu.vendor_kind = NEXUS_CPU_VENDOR_INTEL;
     memcpy(cpu.brand, "Nexus test processor", sizeof("Nexus test processor"));
@@ -250,6 +274,15 @@ int main(void) {
     assert(snapshot.monitor_count == 2U);
     assert(snapshot.connected_monitor_count == 1U);
 
+    assert(snapshot.nvme_health_valid);
+    assert(snapshot.nvme_health.temperature_valid);
+    assert(snapshot.nvme_health.temperature_celsius == 30);
+    assert(snapshot.nvme_health.available_spare_percent == 99U);
+    assert(snapshot.nvme_health.percentage_used == 12U);
+    assert(snapshot.nvme_health.power_on_hours_low == 321U);
+    assert(snapshot.nvme_health.unsafe_shutdowns_low == 2U);
+    assert(snapshot.nvme_health.media_errors_low == 1U);
+
     assert(snapshot.gpu_valid);
     assert(snapshot.gpu.desktop_renderer_initialized);
     assert(snapshot.gpu.desktop_readback_verified);
@@ -261,12 +294,14 @@ int main(void) {
     reported_service_count = 0U;
     display.initialized = false;
     mock_scheduler_ready = false;
+    mock_nvme_health_ready = false;
     assert(nexus_system_monitor_collect(&snapshot));
     assert(snapshot.disk_count == 0U && !snapshot.disks_truncated);
     assert(snapshot.driver_count == 0U && !snapshot.drivers_truncated);
     assert(snapshot.service_count == 0U && !snapshot.services_truncated);
     assert(!snapshot.display_valid);
     assert(!snapshot.scheduler_valid);
+    assert(!snapshot.nvme_health_valid);
     puts("NEXUS SYSTEM MONITOR SNAPSHOT TESTS PASSED");
     return 0;
 }

@@ -45,6 +45,7 @@
 #include "installer_runtime.h"
 #include "diagnostics.h"
 #include "driver_manager.h"
+#include "system_monitor.h"
 #include "bluetooth_hci.h"
 #include "xhci.h"
 
@@ -70,7 +71,8 @@ enum desktop_view {
     DESKTOP_SETTINGS,
     DESKTOP_TERMINAL,
     DESKTOP_INSTALLER,
-    DESKTOP_STORE
+    DESKTOP_STORE,
+    DESKTOP_MONITOR
 };
 
 static enum desktop_view active_view = DESKTOP_HOME;
@@ -397,6 +399,7 @@ static uint64_t desktop_virtio_backing_width;
 static uint64_t desktop_virtio_backing_height;
 static bool desktop_ready;
 static bool desktop_frame_clock_active;
+static uint64_t desktop_monitor_last_refresh_tick;
 static bool desktop_redraw_pending;
 static bool installer_session_mode;
 static uint32_t desktop_display_monitor_selection;
@@ -837,7 +840,7 @@ struct desktop_window_rect {
     uint64_t height;
 };
 
-#define DESKTOP_APP_COUNT 6U
+#define DESKTOP_APP_COUNT 7U
 struct desktop_app_window_state {
     bool valid;
     bool maximized;
@@ -935,6 +938,7 @@ static size_t desktop_app_index_for_view(enum desktop_view view) {
         case DESKTOP_TERMINAL: return 3U;
         case DESKTOP_INSTALLER: return 4U;
         case DESKTOP_STORE: return 5U;
+        case DESKTOP_MONITOR: return 6U;
         default: return DESKTOP_APP_COUNT;
     }
 }
@@ -1799,6 +1803,7 @@ static enum desktop_view desktop_view_for_app(size_t app_index) {
         case 3U: return DESKTOP_TERMINAL;
         case 4U: return DESKTOP_INSTALLER;
         case 5U: return DESKTOP_STORE;
+        case 6U: return DESKTOP_MONITOR;
         default: return DESKTOP_HOME;
     }
 }
@@ -2113,6 +2118,330 @@ static void desktop_draw_start_menu(uint64_t bottom_bar) {
                        desktop_theme_is_light() ? 137U : 195U);
 }
 
+static void desktop_monitor_format_bytes(uint64_t bytes, char output[24]) {
+    const char *unit = "B";
+    uint64_t value = bytes;
+    if (bytes >= (1024ULL * 1024ULL * 1024ULL * 1024ULL)) {
+        value = bytes / (1024ULL * 1024ULL * 1024ULL * 1024ULL);
+        unit = "TiB";
+    } else if (bytes >= (1024ULL * 1024ULL * 1024ULL)) {
+        value = bytes / (1024ULL * 1024ULL * 1024ULL);
+        unit = "GiB";
+    } else if (bytes >= (1024ULL * 1024ULL)) {
+        value = bytes / (1024ULL * 1024ULL);
+        unit = "MiB";
+    } else if (bytes >= 1024ULL) {
+        value = bytes / 1024ULL;
+        unit = "KiB";
+    }
+    char number[21];
+    format_u64(value, number);
+    size_t used = 0U;
+    while (number[used] != '\0' && used + 1U < 24U) {
+        output[used] = number[used];
+        ++used;
+    }
+    if (used + 1U < 24U) output[used++] = ' ';
+    for (size_t i = 0U; unit[i] != '\0' && used + 1U < 24U; ++i)
+        output[used++] = unit[i];
+    output[used] = '\0';
+}
+
+static void desktop_monitor_format_ipv4(
+    const uint8_t address[4], char output[16]) {
+    size_t used = 0U;
+    for (size_t octet = 0U; octet < 4U; ++octet) {
+        char number[21];
+        format_u64(address[octet], number);
+        for (size_t i = 0U; number[i] != '\0' && used + 1U < 16U; ++i)
+            output[used++] = number[i];
+        if (octet != 3U && used + 1U < 16U) output[used++] = '.';
+    }
+    output[used] = '\0';
+}
+
+static void desktop_monitor_draw_card(uint64_t x, uint64_t y,
+                                      uint64_t width, uint64_t height,
+                                      const char *title) {
+    const bool light = desktop_theme_is_light();
+    const uint8_t background = light ? 235U : 24U;
+    const uint8_t border = light ? 188U : 69U;
+    graphics_blend_round_rect(x, y, width, height, 9U,
+                              background, background, background, 246U);
+    graphics_round_rect(x, y, width, height, 9U,
+                        border, light ? 202U : 103U,
+                        light ? 219U : 137U);
+    desktop_draw_accent(x + 10U, y + 7U, 22U, 2U);
+    graphics_draw_text(x + 12U, y + 15U, title, 1U,
+                      light ? 68U : 142U,
+                      light ? 83U : 174U,
+                      light ? 104U : 199U);
+}
+
+static void desktop_monitor_draw(uint64_t x, uint64_t y,
+                                 uint64_t panel_width) {
+    struct nexus_system_monitor_snapshot snapshot;
+    if (!nexus_system_monitor_collect(&snapshot)) {
+        graphics_draw_text(x, y, "SYSTEM SNAPSHOT UNAVAILABLE", 1U,
+                           239U, 177U, 119U);
+        return;
+    }
+
+    const bool light = desktop_theme_is_light();
+    const uint8_t primary_red = light ? 36U : 237U;
+    const uint8_t primary_green = light ? 55U : 246U;
+    const uint8_t primary_blue = light ? 79U : 255U;
+    const uint8_t muted_red = light ? 91U : 165U;
+    const uint8_t muted_green = light ? 111U : 194U;
+    const uint8_t muted_blue = light ? 137U : 216U;
+    const uint64_t available_width = panel_width > 64U
+        ? panel_width - 64U : panel_width;
+    const uint64_t gap = 12U;
+    const uint64_t column_width = available_width > gap
+        ? (available_width - gap) / 2U : available_width;
+
+    graphics_draw_text_aa(x, y, "LIVE SYSTEM HEALTH", 114688U,
+                          primary_red, primary_green, primary_blue);
+    graphics_draw_text(x, y + 22U,
+        "READ-ONLY KERNEL SNAPSHOT  /  AUTOMATIC REFRESH",
+        1U, muted_red, muted_green, muted_blue);
+
+    const uint64_t row1 = y + 47U;
+    const uint64_t row2 = row1 + 113U;
+    const uint64_t row3 = row2 + 113U;
+    const uint64_t card_height = 101U;
+    const uint64_t second_column = x + column_width + gap;
+
+    desktop_monitor_draw_card(x, row1, column_width, card_height,
+                              "CPU / PROCESSOR");
+    desktop_monitor_draw_card(second_column, row1, column_width,
+                              card_height, "PHYSICAL MEMORY");
+    if (snapshot.cpu_valid) {
+        const char *brand = snapshot.cpu.brand[0] != '\0'
+            ? snapshot.cpu.brand : nexus_cpu_vendor_name();
+        graphics_draw_text(x + 12U, row1 + 36U, brand, 1U,
+                           primary_red, primary_green, primary_blue);
+        char cpu_line[96] = "FAMILY ";
+        char number[21];
+        size_t used = 7U;
+        format_u64(snapshot.cpu.family, number);
+        for (size_t i = 0U; number[i] != '\0' && used + 1U < sizeof(cpu_line); ++i)
+            cpu_line[used++] = number[i];
+        cpu_line[used] = '\0';
+        if (used + 7U < sizeof(cpu_line)) {
+            const char model_text[] = " MODEL ";
+            for (size_t i = 0U; model_text[i] != '\0'; ++i)
+                cpu_line[used++] = model_text[i];
+            format_u64(snapshot.cpu.model, number);
+            for (size_t i = 0U; number[i] != '\0' && used + 1U < sizeof(cpu_line); ++i)
+                cpu_line[used++] = number[i];
+            cpu_line[used] = '\0';
+        }
+        graphics_draw_text(x + 12U, row1 + 57U, cpu_line, 1U,
+                           muted_red, muted_green, muted_blue);
+        char core_line[80] = "CORES ";
+        format_u64(snapshot.cpu.physical_cores_per_package, number);
+        used = 6U;
+        for (size_t i = 0U; number[i] != '\0' && used + 1U < sizeof(core_line); ++i)
+            core_line[used++] = number[i];
+        const char threads[] = "  THREADS ";
+        for (size_t i = 0U; threads[i] != '\0' && used + 1U < sizeof(core_line); ++i)
+            core_line[used++] = threads[i];
+        format_u64(snapshot.cpu.logical_processors_per_package, number);
+        for (size_t i = 0U; number[i] != '\0' && used + 1U < sizeof(core_line); ++i)
+            core_line[used++] = number[i];
+        core_line[used] = '\0';
+        graphics_draw_text(x + 12U, row1 + 78U, core_line, 1U,
+                           muted_red, muted_green, muted_blue);
+    } else {
+        graphics_draw_text(x + 12U, row1 + 40U,
+            "CPU IDENTIFICATION UNAVAILABLE", 1U, 239U, 177U, 119U);
+    }
+
+    if (snapshot.memory_valid) {
+        char total[24], free_memory[24], dma_free[24];
+        desktop_monitor_format_bytes(snapshot.memory.total_bytes, total);
+        desktop_monitor_format_bytes(snapshot.memory.free_bytes, free_memory);
+        desktop_monitor_format_bytes(snapshot.memory.dma32_free_bytes, dma_free);
+        graphics_draw_text(second_column + 12U, row1 + 36U,
+            total, 1U, primary_red, primary_green, primary_blue);
+        graphics_draw_text(second_column + 12U, row1 + 57U,
+            "FREE", 1U, muted_red, muted_green, muted_blue);
+        graphics_draw_text(second_column + 58U, row1 + 57U,
+            free_memory, 1U, primary_red, primary_green, primary_blue);
+        graphics_draw_text(second_column + 12U, row1 + 78U,
+            "DMA32 FREE", 1U, muted_red, muted_green, muted_blue);
+        graphics_draw_text(second_column + 94U, row1 + 78U,
+            dma_free, 1U, primary_red, primary_green, primary_blue);
+    } else {
+        graphics_draw_text(second_column + 12U, row1 + 40U,
+            "MEMORY ACCOUNTING UNAVAILABLE", 1U, 239U, 177U, 119U);
+    }
+
+    desktop_monitor_draw_card(x, row2, column_width, card_height,
+                              "NETWORK / CONNECTIVITY");
+    desktop_monitor_draw_card(second_column, row2, column_width,
+                              card_height, "DISPLAY / GRAPHICS");
+    if (snapshot.network_valid && snapshot.network.interface_ready) {
+        char network_line[64] = "INTERFACE ";
+        size_t used = 10U;
+        for (size_t i = 0U; snapshot.network.interface_name[i] != '\0' &&
+             used + 1U < sizeof(network_line); ++i)
+            network_line[used++] = snapshot.network.interface_name[i];
+        network_line[used] = '\0';
+        graphics_draw_text(x + 12U, row2 + 36U, network_line, 1U,
+            primary_red, primary_green, primary_blue);
+        graphics_draw_text(x + 12U, row2 + 57U,
+            snapshot.network.link_up ? "LINK UP" : "LINK DOWN",
+            1U, snapshot.network.link_up ? 108U : 239U,
+            snapshot.network.link_up ? 216U : 177U,
+            snapshot.network.link_up ? 229U : 119U);
+        if (snapshot.network.ipv4_configured) {
+            char address[16];
+            desktop_monitor_format_ipv4(snapshot.network.ipv4, address);
+            graphics_draw_text(x + 105U, row2 + 57U,
+                address, 1U, muted_red, muted_green, muted_blue);
+        } else {
+            graphics_draw_text(x + 105U, row2 + 57U,
+                "NO IPv4 LEASE", 1U, 239U, 177U, 119U);
+        }
+        char adapters[40] = "NETWORK ADAPTERS ";
+        char number[21];
+        format_u64(snapshot.network_adapter_count, number);
+        used = 17U;
+        for (size_t i = 0U; number[i] != '\0' && used + 1U < sizeof(adapters); ++i)
+            adapters[used++] = number[i];
+        adapters[used] = '\0';
+        graphics_draw_text(x + 12U, row2 + 78U, adapters, 1U,
+            muted_red, muted_green, muted_blue);
+    } else {
+        graphics_draw_text(x + 12U, row2 + 43U,
+            "NO ACTIVE NETWORK INTERFACE", 1U, 239U, 177U, 119U);
+    }
+
+    if (snapshot.display_valid) {
+        char resolution[64], number[21];
+        format_u64(snapshot.display_width, number);
+        size_t used = 0U;
+        for (size_t i = 0U; number[i] != '\0' && used + 1U < sizeof(resolution); ++i)
+            resolution[used++] = number[i];
+        if (used + 1U < sizeof(resolution)) resolution[used++] = 'x';
+        format_u64(snapshot.display_height, number);
+        for (size_t i = 0U; number[i] != '\0' && used + 1U < sizeof(resolution); ++i)
+            resolution[used++] = number[i];
+        resolution[used] = '\0';
+        graphics_draw_text(second_column + 12U, row2 + 36U,
+            resolution, 1U, primary_red, primary_green, primary_blue);
+        char output_line[72] = "OUTPUTS ";
+        format_u64(snapshot.connected_monitor_count, number);
+        used = 8U;
+        for (size_t i = 0U; number[i] != '\0' && used + 1U < sizeof(output_line); ++i)
+            output_line[used++] = number[i];
+        const char refresh[] = "  REFRESH HZ ";
+        for (size_t i = 0U; refresh[i] != '\0' && used + 1U < sizeof(output_line); ++i)
+            output_line[used++] = refresh[i];
+        format_u64(snapshot.display_refresh_hz, number);
+        for (size_t i = 0U; number[i] != '\0' && used + 1U < sizeof(output_line); ++i)
+            output_line[used++] = number[i];
+        output_line[used] = '\0';
+        graphics_draw_text(second_column + 12U, row2 + 57U,
+            output_line, 1U, muted_red, muted_green, muted_blue);
+    } else {
+        graphics_draw_text(second_column + 12U, row2 + 36U,
+            "DISPLAY MODE UNKNOWN", 1U, 239U, 177U, 119U);
+    }
+    const char *gpu_status = snapshot.gpu_valid &&
+        snapshot.gpu.desktop_renderer_initialized
+            ? (snapshot.gpu.desktop_readback_verified
+                ? "VIRGL TEXTURE READBACK VERIFIED"
+                : "VIRGL DRAW NOT VERIFIED")
+            : "NO ACTIVE 3D COMPOSITOR";
+    graphics_draw_text(second_column + 12U, row2 + 78U,
+        gpu_status, 1U, snapshot.gpu_valid &&
+            snapshot.gpu.desktop_renderer_initialized &&
+            snapshot.gpu.desktop_readback_verified ? 108U : muted_red,
+        snapshot.gpu_valid && snapshot.gpu.desktop_renderer_initialized &&
+            snapshot.gpu.desktop_readback_verified ? 216U : muted_green,
+        snapshot.gpu_valid && snapshot.gpu.desktop_renderer_initialized &&
+            snapshot.gpu.desktop_readback_verified ? 229U : muted_blue);
+
+    desktop_monitor_draw_card(x, row3, column_width, 130U,
+                              "STORAGE / DISCOVERED VOLUMES");
+    desktop_monitor_draw_card(second_column, row3, column_width,
+                              130U, "DRIVERS / SERVICES / PROCESSES");
+    if (snapshot.disk_count == 0U) {
+        graphics_draw_text(x + 12U, row3 + 40U,
+            "NO REGISTERED BLOCK DEVICES", 1U, muted_red, muted_green, muted_blue);
+    } else {
+        for (size_t i = 0U; i < snapshot.disk_count && i < 4U; ++i) {
+            char size_text[24];
+            desktop_monitor_format_bytes(snapshot.disks[i].capacity_bytes,
+                                         size_text);
+            graphics_draw_text(x + 12U, row3 + 34U + i * 20U,
+                snapshot.disks[i].name, 1U,
+                primary_red, primary_green, primary_blue);
+            graphics_draw_text(x + 110U, row3 + 34U + i * 20U,
+                size_text, 1U, muted_red, muted_green, muted_blue);
+        }
+    }
+    char driver_line[80] = "DRIVERS ";
+    char number[21];
+    size_t used = 8U;
+    format_u64(snapshot.loaded_driver_count, number);
+    for (size_t i = 0U; number[i] != '\0' && used + 1U < sizeof(driver_line); ++i)
+        driver_line[used++] = number[i];
+    const char of[] = "/";
+    for (size_t i = 0U; of[i] != '\0' && used + 1U < sizeof(driver_line); ++i)
+        driver_line[used++] = of[i];
+    format_u64(snapshot.driver_count, number);
+    for (size_t i = 0U; number[i] != '\0' && used + 1U < sizeof(driver_line); ++i)
+        driver_line[used++] = number[i];
+    driver_line[used] = '\0';
+    graphics_draw_text(second_column + 12U, row3 + 34U,
+        driver_line, 1U, primary_red, primary_green, primary_blue);
+
+    char service_line[96] = "SERVICES RUNNING ";
+    used = 17U;
+    format_u64(snapshot.running_service_count, number);
+    for (size_t i = 0U; number[i] != '\0' && used + 1U < sizeof(service_line); ++i)
+        service_line[used++] = number[i];
+    const char failed_text[] = "  FAILED ";
+    for (size_t i = 0U; failed_text[i] != '\0' &&
+         used + 1U < sizeof(service_line); ++i)
+        service_line[used++] = failed_text[i];
+    format_u64(snapshot.failed_service_count, number);
+    for (size_t i = 0U; number[i] != '\0' && used + 1U < sizeof(service_line); ++i)
+        service_line[used++] = number[i];
+    service_line[used] = '\0';
+    graphics_draw_text(second_column + 12U, row3 + 55U,
+        service_line, 1U, muted_red, muted_green, muted_blue);
+
+    char process_line[96] = "NATIVE PROCESS SLOTS ";
+    used = 21U;
+    format_u64(snapshot.process_count, number);
+    for (size_t i = 0U; number[i] != '\0' && used + 1U < sizeof(process_line); ++i)
+        process_line[used++] = number[i];
+    process_line[used] = '\0';
+    graphics_draw_text(second_column + 12U, row3 + 76U,
+        process_line, 1U, muted_red, muted_green, muted_blue);
+    if (snapshot.process_count != 0U) {
+        graphics_draw_text(second_column + 12U, row3 + 97U,
+            snapshot.processes[0].name, 1U,
+            primary_red, primary_green, primary_blue);
+        if (snapshot.process_count > 1U)
+            graphics_draw_text(second_column + 150U, row3 + 97U,
+                snapshot.processes[1].name, 1U,
+                primary_red, primary_green, primary_blue);
+    } else {
+        graphics_draw_text(second_column + 12U, row3 + 97U,
+            "NO RETAINED PROCESSES", 1U, muted_red, muted_green, muted_blue);
+    }
+
+    graphics_draw_text(x, row3 + 137U,
+        "F6 OPEN  /  ESC HOME  /  SNAPSHOT IS READ-ONLY",
+        1U, muted_red, muted_green, muted_blue);
+}
+
 static void desktop_compose_shell(void) {
     /* A complete repaint replaces the pixels beneath the previous cursor. */
     desktop_cursor_save_valid = false;
@@ -2275,6 +2604,7 @@ static void desktop_compose_shell(void) {
     if (active_view == DESKTOP_TERMINAL) window_title = "NEXUS TERMINAL";
     if (active_view == DESKTOP_INSTALLER) window_title = "NEXUS OS INSTALLER";
     if (active_view == DESKTOP_STORE) window_title = "NEXUS APP STORE";
+    if (active_view == DESKTOP_MONITOR) window_title = "SYSTEM MONITOR";
     graphics_draw_text_aa(panel_x + 33U, panel_y + 15U, window_title,
                            98304U,
                        desktop_settings.high_contrast
@@ -2315,17 +2645,17 @@ static void desktop_compose_shell(void) {
                            1U, 111U, 207U, 231U);
 
         const uint64_t tile_y = text_y + 76U;
-        uint64_t tile_width = (panel_width - 100U) / 5U;
+        uint64_t tile_width = (panel_width - 106U) / 6U;
         if (tile_width > 190U) tile_width = 190U;
-        static const char *const labels[5] = {
-            "FILES", "WEB", "SETTINGS", "TERMINAL", "INSTALL"
+        static const char *const labels[6] = {
+            "FILES", "WEB", "SETTINGS", "TERMINAL", "INSTALL", "MONITOR"
         };
-        static const uint8_t accent[5][3] = {
+        static const uint8_t accent[6][3] = {
             {45U, 177U, 202U}, {117U, 136U, 244U},
             {82U, 198U, 155U}, {217U, 164U, 83U},
-            {239U, 177U, 119U}
+            {239U, 177U, 119U}, {73U, 191U, 184U}
         };
-        for (uint32_t i = 0U; i < 5U; ++i) {
+        for (uint32_t i = 0U; i < 6U; ++i) {
             const uint64_t tile_x = panel_x + 28U +
                                     (uint64_t)i * (tile_width + 10U);
             graphics_blend_round_rect(tile_x, tile_y, tile_width, 74U, 10U,
@@ -4237,6 +4567,8 @@ static void desktop_compose_shell(void) {
         graphics_draw_text(text_x, text_y + 378U,
             "UP/DOWN OR PGUP/PGDN TO BROWSE THE FULL CATALOGUE",
             1U, 151U, 178U, 201U);
+    } else if (active_view == DESKTOP_MONITOR) {
+        desktop_monitor_draw(text_x, text_y, panel_width);
     } else if (active_view == DESKTOP_BROWSER) {
         graphics_draw_text(text_x, text_y, "NEXUS BROWSER - WEB SEARCH + SECURE WEB",
                            2, 239, 249, 255);
@@ -4841,6 +5173,15 @@ bool desktop_present_pending(void) {
     if (!desktop_ready) return false;
     if (desktop_frame_clock_active &&
         !nexus_frame_clock_due(timer_subticks())) return false;
+
+    if (active_view == DESKTOP_MONITOR) {
+        const uint64_t now = timer_ticks();
+        if (desktop_monitor_last_refresh_tick == 0U ||
+            now - desktop_monitor_last_refresh_tick >= 100U) {
+            desktop_monitor_last_refresh_tick = now;
+            desktop_redraw_pending = true;
+        }
+    }
 
     if (desktop_redraw_pending) {
         desktop_redraw_pending = false;
@@ -9256,10 +9597,10 @@ void desktop_handle_input(const struct nexus_input_event *event) {
             const uint64_t px = (screen_width - pw) / 2U;
             const uint64_t py = top + (screen_height - top - bottom - ph) / 2U;
             const uint64_t ty = py + 82U + 76U;
-            uint64_t tw = (pw - 100U) / 5U;
+            uint64_t tw = (pw - 106U) / 6U;
             if (tw > 190U) tw = 190U;
             if ((uint64_t)pointer_y >= ty && (uint64_t)pointer_y < ty + 74U) {
-                for (size_t app = 0U; app < 5U; ++app) {
+                for (size_t app = 0U; app < 6U; ++app) {
                     const uint64_t tx = px + 28U + (uint64_t)app * (tw + 10U);
                     if ((uint64_t)pointer_x >= tx &&
                         (uint64_t)pointer_x < tx + tw) {
@@ -9961,6 +10302,7 @@ void desktop_handle_input(const struct nexus_input_event *event) {
         case 0x3DU: next_view = DESKTOP_SETTINGS; break;
         case 0x3EU: next_view = DESKTOP_TERMINAL; break;
         case 0x3FU: next_view = DESKTOP_INSTALLER; break;
+        case 0x40U: next_view = DESKTOP_MONITOR; break;
         case 0x01U: next_view = DESKTOP_HOME; break;
         default: return;
     }
@@ -9968,6 +10310,8 @@ void desktop_handle_input(const struct nexus_input_event *event) {
         scan_files_once();
         refresh_files_listing();
     }
+    if (next_view == DESKTOP_MONITOR)
+        desktop_monitor_last_refresh_tick = 0U;
     if (next_view == DESKTOP_INSTALLER) {
         installer_drive_dropdown_open = true;
         installer_refresh_plan();

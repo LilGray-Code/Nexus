@@ -2448,6 +2448,88 @@ static void desktop_monitor_draw(uint64_t x, uint64_t y,
                 size_text, 1U, muted_red, muted_green, muted_blue);
         }
     }
+    if (snapshot.nvme_health_valid) {
+        const struct nexus_nvme_health_info *health =
+            &snapshot.nvme_health;
+        char health_line[96] = "NVME ";
+        char number[21];
+        used = 5U;
+        if (health->temperature_valid) {
+            const char temperature_label[] = "TEMP ";
+            for (size_t i = 0U; temperature_label[i] != '\0' &&
+                 used + 1U < sizeof(health_line); ++i)
+                health_line[used++] = temperature_label[i];
+            format_u64((uint64_t)(health->temperature_celsius < 0
+                ? -(int64_t)health->temperature_celsius
+                : health->temperature_celsius), number);
+            if (health->temperature_celsius < 0 &&
+                used + 1U < sizeof(health_line))
+                health_line[used++] = '-';
+            for (size_t i = 0U; number[i] != '\0' &&
+                 used + 1U < sizeof(health_line); ++i)
+                health_line[used++] = number[i];
+            if (used + 1U < sizeof(health_line))
+                health_line[used++] = 'C';
+        }
+        if (health->spare_valid) {
+            const char spare_label[] = "  SPARE ";
+            for (size_t i = 0U; spare_label[i] != '\0' &&
+                 used + 1U < sizeof(health_line); ++i)
+                health_line[used++] = spare_label[i];
+            format_u64(health->available_spare_percent, number);
+            for (size_t i = 0U; number[i] != '\0' &&
+                 used + 1U < sizeof(health_line); ++i)
+                health_line[used++] = number[i];
+            if (used + 1U < sizeof(health_line))
+                health_line[used++] = '%';
+        }
+        const char wear_label[] = "  USED ";
+        for (size_t i = 0U; wear_label[i] != '\0' &&
+             used + 1U < sizeof(health_line); ++i)
+            health_line[used++] = wear_label[i];
+        format_u64(health->percentage_used, number);
+        for (size_t i = 0U; number[i] != '\0' &&
+             used + 1U < sizeof(health_line); ++i)
+            health_line[used++] = number[i];
+        if (used + 1U < sizeof(health_line))
+            health_line[used++] = '%';
+        health_line[used] = '\0';
+        graphics_draw_text(x + 12U, row3 + 113U, health_line, 1U,
+            health->critical_warning == 0U ? primary_red : 239U,
+            health->critical_warning == 0U ? primary_green : 177U,
+            health->critical_warning == 0U ? primary_blue : 119U);
+
+        char health_detail[96] = "HOURS ";
+        used = 6U;
+        format_u64(health->power_on_hours_low, number);
+        for (size_t i = 0U; number[i] != '\0' &&
+             used + 1U < sizeof(health_detail); ++i)
+            health_detail[used++] = number[i];
+        const char unsafe_label[] = "  UNSAFE ";
+        for (size_t i = 0U; unsafe_label[i] != '\0' &&
+             used + 1U < sizeof(health_detail); ++i)
+            health_detail[used++] = unsafe_label[i];
+        format_u64(health->unsafe_shutdowns_low, number);
+        for (size_t i = 0U; number[i] != '\0' &&
+             used + 1U < sizeof(health_detail); ++i)
+            health_detail[used++] = number[i];
+        const char errors_label[] = "  ERRORS ";
+        for (size_t i = 0U; errors_label[i] != '\0' &&
+             used + 1U < sizeof(health_detail); ++i)
+            health_detail[used++] = errors_label[i];
+        format_u64(health->media_errors_low, number);
+        for (size_t i = 0U; number[i] != '\0' &&
+             used + 1U < sizeof(health_detail); ++i)
+            health_detail[used++] = number[i];
+        health_detail[used] = '\0';
+        graphics_draw_text(x + 12U, row3 + 132U, health_detail, 1U,
+            muted_red, muted_green, muted_blue);
+    } else {
+        graphics_draw_text(x + 12U, row3 + 113U,
+            "NVME SMART HEALTH UNAVAILABLE",
+            1U, muted_red, muted_green, muted_blue);
+    }
+
     char driver_line[80] = "DRIVERS ";
     char number[21];
     size_t used = 8U;
@@ -2536,7 +2618,7 @@ static void desktop_monitor_draw(uint64_t x, uint64_t y,
             "NO RETAINED PROCESSES", 1U, muted_red, muted_green, muted_blue);
     }
 
-    graphics_draw_text(x, row3 + 137U,
+    graphics_draw_text(x, row3 + 152U,
         "F6 OPEN  /  ESC HOME  /  SNAPSHOT IS READ-ONLY",
         1U, muted_red, muted_green, muted_blue);
 }

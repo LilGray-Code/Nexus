@@ -76,6 +76,7 @@ bool process_get_info(size_t slot, struct nexus_process_info *info) {
         info->cpu_time_ticks = 15U;
         info->wall_time_ticks = 23U;
         info->image_size_bytes = 2048U;
+        info->peak_user_mapped_bytes = 12288U;
         memcpy(info->name, "DEMO.ELF", sizeof("DEMO.ELF"));
         return true;
     }
@@ -214,6 +215,7 @@ int main(void) {
     assert(snapshot.processes[1].cpu_time_ticks == 15U);
     assert(snapshot.processes[1].wall_time_ticks == 23U);
     assert(snapshot.processes[1].image_size_bytes == 2048U);
+    assert(snapshot.processes[1].peak_user_mapped_bytes == 12288U);
 
     assert(snapshot.disk_total == MOCK_DISKS);
     assert(snapshot.disk_count == NEXUS_SYSTEM_MONITOR_MAX_DISKS);

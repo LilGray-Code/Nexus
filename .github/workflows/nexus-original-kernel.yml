@@ -649,6 +649,7 @@ jobs:
           grep -q "NEXUS NVME IDENTIFY READY" uefi-serial.log
           grep -q "NVMe: model:" uefi-serial.log
           grep -q "NEXUS NVME NAMESPACE READY" uefi-serial.log
+          grep -q "NEXUS NVME SMART HEALTH READY" uefi-serial.log
           grep -q "NVMe: namespace count:" uefi-serial.log
           grep -q "NVMe: namespace logical block bytes:" uefi-serial.log
           grep -q "NEXUS NVME BLOCK DEVICE READY" uefi-serial.log

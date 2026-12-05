@@ -162,7 +162,19 @@ static bool paging_map_kernel_bss_page(
             const uint64_t mapped =
                 (entry & PAGE_ADDRESS_MASK & ~page_mask) |
                 (virtual_address & page_mask);
-            return mapped == physical_address;
+            if (mapped != physical_address) {
+                serial_write("PAGING: BSS huge-page mismatch level/entry/mapped/expected=");
+                serial_write_hex(level);
+                serial_write("/");
+                serial_write_hex(entry);
+                serial_write("/");
+                serial_write_hex(mapped);
+                serial_write("/");
+                serial_write_hex(physical_address);
+                serial_write("\\r\\n");
+                return false;
+            }
+            return true;
         }
 
         if ((entry & PAGE_WRITABLE) == 0U) {
@@ -171,15 +183,30 @@ static bool paging_map_kernel_bss_page(
         }
         table = (volatile uint64_t *)memory_phys_to_virt(
             entry & PAGE_ADDRESS_MASK);
-        if (table == NULL) return false;
+        if (table == NULL) {
+            serial_write("PAGING: BSS intermediate page-table HHDM missing level/entry=");
+            serial_write_hex(level);
+            serial_write("/");
+            serial_write_hex(entry);
+            serial_write("\\r\\n");
+            return false;
+        }
     }
 
     const size_t leaf_index =
         (size_t)((virtual_address >> 12) & 0x1FFU);
     uint64_t leaf = table[leaf_index];
     if ((leaf & PAGE_PRESENT) != 0U) {
-        if ((leaf & PAGE_ADDRESS_MASK) != physical_address)
+        if ((leaf & PAGE_ADDRESS_MASK) != physical_address) {
+            serial_write("PAGING: BSS leaf mismatch va/leaf/expected=");
+            serial_write_hex(virtual_address);
+            serial_write("/");
+            serial_write_hex(leaf);
+            serial_write("/");
+            serial_write_hex(physical_address);
+            serial_write("\\r\\n");
             return false;
+        }
     } else {
         leaf = physical_address | PAGE_PRESENT;
     }
@@ -244,7 +271,12 @@ bool paging_map_kernel_bss(uint64_t virtual_base, uint64_t physical_base,
     const unsigned int levels = (cr4 & CR4_LA57) != 0U ? 5U : 4U;
     volatile uint64_t *root = (volatile uint64_t *)
         memory_phys_to_virt(cr3 & PAGE_ADDRESS_MASK);
-    if (root == NULL) return false;
+    if (root == NULL) {
+        serial_write("PAGING: BSS root HHDM missing cr3=");
+        serial_write_hex(cr3);
+        serial_write("\\r\\n");
+        return false;
+    }
 
     uint64_t pages_checked = 0U;
     uint64_t pages_mapped = 0U;

@@ -152,6 +152,14 @@ bool scheduler_create_thread(nexus_thread_entry_t entry, void *argument) {
     }
 
     struct nexus_thread *thread = &threads[slot];
+    /* A worker slot may be reused after exit. Keep its cumulative BSP
+     * runtime/dispatch accounting so the global busy-tick invariant remains
+     * exact across repeated worker generations.
+     */
+    if (thread->state == NEXUS_THREAD_UNUSED) {
+        thread->runtime_ticks = 0U;
+        thread->dispatch_count = 0U;
+    }
     thread->saved_stack = 0U;
     thread->entry = entry;
     thread->argument = argument;
@@ -159,8 +167,6 @@ bool scheduler_create_thread(nexus_thread_entry_t entry, void *argument) {
     thread->wake_tick = 0U;
     thread->saved_interrupts_enabled = true;
     thread->waiting_for_interrupt = false;
-    thread->runtime_ticks = 0U;
-    thread->dispatch_count = 0U;
 
     uintptr_t stack_top =
         (uintptr_t)(thread->stack + sizeof(thread->stack));

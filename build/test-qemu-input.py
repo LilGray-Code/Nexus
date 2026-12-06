@@ -124,7 +124,7 @@ def build_command(args: argparse.Namespace, qmp_socket: Path,
         display_index = command.index("-display") + 1
         command[display_index] = "gtk,gl=on"
         command += [
-            "-device", "virtio-gpu-gl-pci,disable-legacy=on,id=nexus-virgl",
+            "-device", "virtio-gpu-gl-pci,id=nexus-virgl",
         ]
 
     if args.topology == "hub":
@@ -525,18 +525,33 @@ def tap_qcode(qmp: QMP, key_name: str) -> None:
 
 def exercise_virgl_triangle(qmp: QMP, serial_log: Path) -> None:
     """Run a real TGSI triangle through the Virgl command queue and readback."""
-    wait_for_predicate(
-        serial_log,
-        lambda log: (
-            "VIRTIO GPU: Virgl context and fence-backed command queue ready"
-            in log
-        ) or (
-            "VIRTIO GPU: Virgl feature present but no usable 3D capset/context"
-            in log
-        ),
-        "Virgl context initialization on the QEMU 3D adapter",
-        timeout=20,
-    )
+    try:
+        wait_for_predicate(
+            serial_log,
+            lambda log: (
+                "VIRTIO GPU: Virgl context and fence-backed command queue ready"
+                in log
+            ) or (
+                "VIRTIO GPU: Virgl feature present but no usable 3D capset/context"
+                in log
+            ),
+            "Virgl context initialization on the QEMU 3D adapter",
+            timeout=20,
+        )
+    except RuntimeError as exc:
+        diagnostic_log = serial_log.read_text(
+            encoding="utf-8", errors="replace"
+        ) if serial_log.is_file() else ""
+        gpu_diagnostics = [
+            line for line in diagnostic_log.splitlines()
+            if any(marker in line for marker in (
+                "VIRTIO GPU:", "VIRTIO PCI:", "GPU:",
+            ))
+        ]
+        raise RuntimeError(
+            str(exc) + "\n--- GPU startup diagnostics ---\n"
+            + "\n".join(gpu_diagnostics[-100:])
+        ) from exc
     log = serial_log.read_text(encoding="utf-8", errors="replace")
     if "VIRTIO GPU: Virgl context and fence-backed command queue ready" not in log:
         raise RuntimeError(

@@ -74,7 +74,10 @@ framebuffer desktop; it is not a Linux, Debian, or FreeBSD distribution.
   maximize/restore/close controls, and a bottom-corner resize grip. Keyboard
   shortcuts include Alt+Tab / Alt+Shift+Tab to cycle app views, Alt+F4 to close,
   Alt+Left/Right for browser history, Win+Left/Right/Up/Down for window
-  placement, Win+E for Files, Win+I for
+  placement, and up to four virtual desktops. Win+Ctrl+Left/Right switches
+  desktops, Win+Ctrl+D creates one, and Win+Ctrl+F4 closes the current desktop.
+  Each desktop retains its active shell view and per-app window placement;
+  this is shell workspace separation, not process/session isolation. Win+E for Files, Win+I for
   Settings, Win+D for Home, and Ctrl+Esc or the Windows key for Start. The Start
   launcher supports typed app search, Up/Down selection, and Enter to launch.
   The shell includes a twelve-category Settings application with a five-tab

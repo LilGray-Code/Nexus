@@ -82,6 +82,8 @@ struct nexus_virtio_gpu_3d_info {
     uint32_t resources_created_total;
     uint32_t clear_commands_fenced;
     uint32_t last_clear_resource_id;
+    uint32_t triangle_draws_fenced;
+    uint32_t last_triangle_render_target_id;
 };
 
 bool virtio_gpu_display_get_info(
@@ -116,6 +118,15 @@ bool virtio_gpu_3d_resource_destroy(uint32_t resource_id);
 bool virtio_gpu_3d_clear_rgba32(uint32_t resource_id,
                                const uint32_t rgba[4],
                                uint64_t *completed_fence);
+/* Render a fixed Virgl TGSI triangle to a temporary guest-backed 3D
+ * resource, read it back through TRANSFER_FROM_HOST_3D, and blit those pixels
+ * into the CPU-rasterized desktop/2D scanout. This is a diagnostic rendering
+ * workload, not a general OpenGL/Vulkan frontend or desktop compositor.
+ */
+bool virtio_gpu_3d_draw_triangle(uint64_t destination_x,
+                                uint64_t destination_y,
+                                uint32_t width, uint32_t height,
+                                uint64_t *completed_fence);
 /* Submit a 4-byte-aligned Virgl command stream. Returns only after its fence
  * has been acknowledged; this call is synchronous and serialized.
  */

@@ -395,6 +395,8 @@ jobs:
           fi
           cat distributable-uefi.log
           grep -q "NEXUS BOOT MODE: DEDICATED INSTALLER" distributable-uefi.log
+          grep -q "NEXUS KERNEL IMAGE MAPPINGS READY" distributable-uefi.log
+          grep -q "NEXUS PROCESS TABLE READY" distributable-uefi.log
           grep -q "NEXUS INSTALLER SESSION READY" distributable-uefi.log
           grep -q "NEXUS K0 BOOT COMPLETE" distributable-uefi.log
           if grep -q "VIRTIO GPU: 2D resource attached; CPU raster buffer now drives GPU scanout" distributable-uefi.log; then
@@ -423,6 +425,8 @@ jobs:
           fi
           cat distributable-bios.log
           grep -q "NEXUS BOOT MODE: DEDICATED INSTALLER" distributable-bios.log
+          grep -q "NEXUS KERNEL IMAGE MAPPINGS READY" distributable-bios.log
+          grep -q "NEXUS PROCESS TABLE READY" distributable-bios.log
           grep -q "NEXUS INSTALLER SESSION READY" distributable-bios.log
           grep -q "NEXUS K0 BOOT COMPLETE" distributable-bios.log
 

@@ -359,14 +359,22 @@ QEMU CI run is not proof of physical compatibility.
 
 ### Interactive desktop shell work (prototype)
 
-The desktop shell has keyboard-navigable app views. F1 opens the Files screen,
-F2 opens the Browser placeholder, F3 opens Settings, and Escape returns home.
-A mouse pointer and click-to-open home tiles are implemented. CI run
-44878054534 compiled and booted the shell under UEFI and legacy BIOS, but it
-did not synthesize pointer movement or clicks. These features are an
-interactive shell foundation, not a complete desktop environment. There is
-no window manager, compositor, user-mode application runtime, editable text
-widget, filesystem browser, browser engine, network stack, or installer yet.
+The custom-kernel desktop currently provides Home, Files, Browser, Settings,
+Terminal, Store, and a dedicated installer view. Its shell supports mouse and
+keyboard navigation, movable/resizable foreground app windows, left/right
+snapping, maximize/restore/close, Start search, per-app window placement,
+and up to four virtual desktops. Win+Ctrl+Left/Right switches workspaces,
+Win+Ctrl+D creates one, and Win+Ctrl+F4 closes the active workspace.
+Each workspace remembers its active shell view and per-app window geometry.
+The installed-desktop QEMU USB-input test injects these shortcuts and checks
+create/switch/close serial markers through the real shared input path.
+
+This remains a framebuffer shell prototype, not a complete Windows-equivalent
+desktop environment. App views are not independent top-level user processes;
+there is no general user-mode window server, multi-process GUI compositor,
+accelerated GPU-rendered desktop, or complete native application ecosystem.
+QEMU verification does not replace testing on physical systems from multiple
+vendors and firmware generations.
 
 
 ### Read-only GPT and Files-view progress

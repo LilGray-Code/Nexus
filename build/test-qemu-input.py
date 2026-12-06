@@ -122,7 +122,7 @@ def build_command(args: argparse.Namespace, qmp_socket: Path,
         if args.mode != "desktop":
             raise RuntimeError("--virgl is only supported for installed-desktop mode")
         display_index = command.index("-display") + 1
-        command[display_index] = "egl-headless"
+        command[display_index] = "gtk,gl=on"
         command += [
             "-device", "virtio-gpu-gl-pci,disable-legacy=on,id=nexus-virgl",
         ]
@@ -975,7 +975,7 @@ def main() -> None:
     parser.add_argument("--mode", choices=("installer", "desktop"), required=True)
     parser.add_argument(
         "--virgl", action="store_true",
-        help="use an EGL headless Virgl 3D adapter and verify the GPU triangle readback",
+        help="use a GTK OpenGL Virgl adapter under Xvfb and verify GPU triangle readback",
     )
     parser.add_argument(
         "--skip-installer-firmware-click", action="store_true",

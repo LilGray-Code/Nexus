@@ -2090,6 +2090,19 @@ static void desktop_draw_taskbar(uint64_t bottom_bar) {
                                  accents[i][0], accents[i][1], accents[i][2]);
     }
 
+    if (!installer_session_mode && screen_width >= 960U) {
+        char workspace_label[9] = {
+            'D', 'E', 'S', 'K', ' ',
+            (char)('1' + desktop_active_workspace), '/',
+            (char)('1' + desktop_workspace_count - 1U), '\\0'
+        };
+        graphics_draw_text(screen_width - 238U,
+            button_y + button_h / 2U - 4U, workspace_label, 1U,
+            desktop_theme_is_light() ? 46U : 203U,
+            desktop_theme_is_light() ? 62U : 224U,
+            desktop_theme_is_light() ? 83U : 244U);
+    }
+
     char uptime[21];
     format_u64(timer_ticks() / 100U, uptime);
     const uint64_t status_x = screen_width > 118U ? screen_width - 112U : 8U;

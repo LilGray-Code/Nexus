@@ -8544,7 +8544,7 @@ void desktop_handle_input(const struct nexus_input_event *event) {
                             desktop_workspace_count;
                         (void)desktop_workspace_switch(next_workspace);
                     }
-                    serial_write("NEXUS WORKSPACE TASKBAR SELECT BY MOUSE\\r\\n");
+                    serial_write("NEXUS WORKSPACE TASKBAR SELECT BY MOUSE\r\n");
                     shell_click_handled = true;
                 } else {
                     for (size_t app = 0U; app < 6U; ++app) {

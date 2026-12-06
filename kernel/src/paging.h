@@ -17,6 +17,11 @@ bool paging_map_mmio_page_temporary(
 bool paging_enable_nx(void);
 /* Reserve every page-table frame reachable from the active CR3. */
 bool paging_reserve_boot_page_tables(void);
+/* Fill absent supervisor mappings for a contiguous Limine kernel segment. */
+bool paging_map_missing_kernel_segment(
+    uint64_t virtual_start, uint64_t virtual_end,
+    uint64_t physical_start, bool writable, bool executable,
+    uint64_t *repaired_pages);
 bool paging_nx_enabled(void);
 bool paging_create_user_address_space(uint64_t *root_physical);
 bool paging_destroy_user_address_space(uint64_t root_physical);

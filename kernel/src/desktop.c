@@ -2091,16 +2091,27 @@ static void desktop_draw_taskbar(uint64_t bottom_bar) {
     }
 
     if (!installer_session_mode && screen_width >= 960U) {
+        const uint64_t workspace_x = screen_width - 248U;
+        graphics_blend_round_rect(workspace_x, button_y + 3U, 74U,
+            button_h - 6U, 7U,
+            desktop_theme_is_light() ? 220U : 25U,
+            desktop_theme_is_light() ? 229U : 43U,
+            desktop_theme_is_light() ? 240U : 63U, 238U);
+        graphics_round_rect(workspace_x, button_y + 3U, 74U,
+            button_h - 6U, 7U,
+            desktop_theme_is_light() ? 178U : 58U,
+            desktop_theme_is_light() ? 192U : 82U,
+            desktop_theme_is_light() ? 210U : 106U);
         char workspace_label[9] = {
             'D', 'E', 'S', 'K', ' ',
             (char)('1' + desktop_active_workspace), '/',
             (char)('1' + desktop_workspace_count - 1U), '\0'
         };
-        graphics_draw_text(screen_width - 238U,
+        graphics_draw_text(workspace_x + 8U,
             button_y + button_h / 2U - 4U, workspace_label, 1U,
-            desktop_theme_is_light() ? 46U : 203U,
-            desktop_theme_is_light() ? 62U : 224U,
-            desktop_theme_is_light() ? 83U : 244U);
+            desktop_theme_is_light() ? 46U : 220U,
+            desktop_theme_is_light() ? 62U : 236U,
+            desktop_theme_is_light() ? 83U : 248U);
     }
 
     char uptime[21];
@@ -8521,6 +8532,19 @@ void desktop_handle_input(const struct nexus_input_event *event) {
                     serial_write(start_menu_open
                         ? "NEXUS START MENU OPEN BY MOUSE\r\n"
                         : "NEXUS START MENU CLOSED BY MOUSE\r\n");
+                    shell_click_handled = true;
+                } else if (screen_width >= 960U &&
+                    (uint64_t)pointer_x >= screen_width - 248U &&
+                    (uint64_t)pointer_x < screen_width - 174U) {
+                    if (desktop_workspace_count <= 1U) {
+                        (void)desktop_workspace_create();
+                    } else {
+                        const size_t next_workspace =
+                            (desktop_active_workspace + 1U) %
+                            desktop_workspace_count;
+                        (void)desktop_workspace_switch(next_workspace);
+                    }
+                    serial_write("NEXUS WORKSPACE TASKBAR SELECT BY MOUSE\\r\\n");
                     shell_click_handled = true;
                 } else {
                     for (size_t app = 0U; app < 6U; ++app) {

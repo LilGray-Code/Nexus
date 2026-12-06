@@ -351,7 +351,8 @@ int main(void) {
     assert(nexus_diagnostics_command("performance", output, sizeof(output)));
     assert(has(output, "display 1920x1080 pitch 7680"));
     assert(has(output, "primary adapter VirtIO GPU"));
-    assert(has(output, "CPU raster + VirtIO-GPU 2D scanout"));\n    assert(has(output, "Virgl fenced-command submission ready fences"));
+    assert(has(output, "CPU raster + VirtIO-GPU 2D scanout"));
+    assert(has(output, "Virgl fenced-command submission ready fences"));
     assert(has(output, "fences 42/41") && has(output, "backbuffer active"));
     assert(has(output, "frames 240 target 60Hz skipped 3 max-late 2/1000 ticks"));
     assert(has(output, "input drops 0"));

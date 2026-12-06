@@ -768,6 +768,7 @@ static bool installer_plan_valid;
 static struct nexus_disk_inventory installer_disk_inventory;
 static bool installer_disk_inventory_valid;
 static char terminal_output[256];
+static bool desktop_gpu_triangle_pending;
 
 enum installer_ui_state {
     INSTALLER_UI_SELECT = 0,
@@ -7292,7 +7293,7 @@ static void terminal_execute(void) {
     if (terminal_input[0] == 'h' && terminal_input[1] == 'e' &&
         terminal_input[2] == 'l' && terminal_input[3] == 'p' &&
         terminal_input[4] == '\0') {
-        const char *s = "help about diag gpu graphics-adapters performance perf firmware acpi cpu pci drivers driverlist drivererrors driverrescan driverload NAME driverunload NAME netdiag storage logs trace debug sdk mem uptime net dns HOST http HOST ls cat FILE run FILE ps touch write save rm clear";
+        const char *s = "help about diag gpu gpu-triangle graphics-adapters performance perf firmware acpi cpu pci drivers driverlist drivererrors driverrescan driverload NAME driverunload NAME netdiag storage logs trace debug sdk mem uptime net dns HOST http HOST ls cat FILE run FILE ps touch write save rm clear";
         size_t i = 0; while (s[i] != '\0' && i < sizeof(terminal_output)-1U) { terminal_output[i]=s[i]; ++i; }
         terminal_output[i]='\0';
     } else if (terminal_input[0]=='a' && terminal_input[1]=='b' &&
@@ -7723,6 +7724,21 @@ static void terminal_execute(void) {
             const char *s="file not found";
             size_t n=0; while(s[n]!='\0' && n<sizeof(terminal_output)-1U){terminal_output[n]=s[n];++n;}
             terminal_output[n]='\0';
+        }
+    } else if (terminal_input[0]=='g' && terminal_input[1]=='p' &&
+               terminal_input[2]=='u' && terminal_input[3]=='-' &&
+               terminal_input[4]=='t' && terminal_input[5]=='r' &&
+               terminal_input[6]=='i' && terminal_input[7]=='a' &&
+               terminal_input[8]=='n' && terminal_input[9]=='g' &&
+               terminal_input[10]=='l' && terminal_input[11]=='e' &&
+               terminal_input[12]=='\0') {
+        struct nexus_virtio_gpu_3d_info info = {0};
+        if (!virtio_gpu_3d_get_info(&info) ||
+            !info.command_submission_ready) {
+            terminal_set_message("Virgl rendering unavailable; CPU desktop remains active");
+        } else {
+            desktop_gpu_triangle_pending = true;
+            terminal_set_message("Virgl shader triangle requested; checking GPU readback");
         }
     } else if (terminal_input[0]=='c' && terminal_input[1]=='l' &&
                terminal_input[2]=='e' && terminal_input[3]=='a' &&
@@ -9870,7 +9886,34 @@ void desktop_handle_input(const struct nexus_input_event *event) {
                 terminal_input[terminal_input_length] = '\0';
             }
         }
-        draw_shell(); draw_pointer(); return;
+        draw_shell();
+        draw_pointer();
+        if (desktop_gpu_triangle_pending) {
+            desktop_gpu_triangle_pending = false;
+            const uint64_t demo_width = 128U;
+            const uint64_t demo_height = 96U;
+            const uint64_t demo_x = screen_width > demo_width
+                ? (screen_width - demo_width) / 2U : 0U;
+            const uint64_t demo_y = screen_height > demo_height
+                ? (screen_height - demo_height) / 2U : 0U;
+            uint64_t fence = 0U;
+            if (virtio_gpu_3d_draw_triangle(
+                    demo_x, demo_y, (uint32_t)demo_width,
+                    (uint32_t)demo_height, &fence)) {
+                graphics_draw_text(demo_x, demo_y + demo_height + 8U,
+                    "GPU READBACK VERIFIED", 1U, 83U, 224U, 202U);
+                serial_write("DESKTOP: Virgl triangle readback fence=");
+                serial_write_hex(fence);
+                serial_write("\r\n");
+            } else {
+                graphics_draw_text(demo_x, demo_y + demo_height + 8U,
+                    "GPU DRAW FAILED - CPU DESKTOP ACTIVE", 1U,
+                    239U, 177U, 119U);
+                serial_write("DESKTOP: Virgl triangle render/readback failed; CPU desktop retained\r\n");
+            }
+            draw_pointer();
+        }
+        return;
     }
     if (active_view == DESKTOP_FILES && files_editor_state != FILES_EDITOR_CLOSED) {
         files_editor_handle_key(event);

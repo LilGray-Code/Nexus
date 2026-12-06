@@ -10,6 +10,7 @@
 #include "pci.h"
 #include "trace.h"
 #include "frame_clock.h"
+#include "gpu.h"
 #include "graphics.h"
 #include "input.h"
 #include "virtio_gpu.h"
@@ -71,6 +72,46 @@ const char *nexus_firmware_type_label(void) {
 const struct nexus_acpi_topology *acpi_get_topology(void) {
     return &mock_acpi;
 }
+
+static struct nexus_gpu_info mock_gpus[2] = {
+    {
+        .present = true,
+        .hardware_2d_acceleration = false,
+        .hardware_3d_acceleration = false,
+        .firmware_framebuffer_active = false,
+        .virgl_command_submission_ready = false,
+        .vendor = NEXUS_GPU_VENDOR_INTEL,
+        .family = NEXUS_GPU_FAMILY_INTEL_ARC_ALCHEMIST,
+        .family_name = "Intel Arc Alchemist",
+        .vendor_id = 0x8086U,
+        .device_id = 0x5690U,
+        .name = "Intel graphics"
+    },
+    {
+        .present = true,
+        .hardware_2d_acceleration = false,
+        .hardware_3d_acceleration = false,
+        .firmware_framebuffer_active = true,
+        .virgl_command_submission_ready = true,
+        .virgl_capset_id = 1U,
+        .vendor = NEXUS_GPU_VENDOR_VIRTIO,
+        .family = NEXUS_GPU_FAMILY_VIRTIO,
+        .family_name = "VirtIO GPU",
+        .vendor_id = 0x1AF4U,
+        .device_id = 0x1050U,
+        .name = "VirtIO GPU"
+    }
+};
+uint32_t gpu_adapter_count(void) { return 2U; }
+const struct nexus_gpu_info *gpu_adapter_at(uint32_t index) {
+    return index < 2U ? &mock_gpus[index] : NULL;
+}
+const struct nexus_gpu_info *gpu_primary_info(void) {
+    return &mock_gpus[1];
+}
+const char *gpu_primary_name(void) { return "VirtIO GPU"; }
+const char *gpu_render_path_name(void) { return "VirtIO GPU 2D"; }
+bool gpu_hardware_acceleration_available(void) { return false; }
 
 static struct nexus_cpu_info mock_cpu = {
     .cpuid_available = true,
@@ -299,8 +340,17 @@ int main(void) {
     assert(nexus_diagnostics_command("trace", output, sizeof(output)));
     assert(has(output, "trace events 2/128") && has(output, "2/99"));
 
+    assert(nexus_diagnostics_command("gpu", output, sizeof(output)));
+    assert(has(output, "GPU adapters 2"));
+    assert(has(output, "Intel Arc Alchemist PCI 0x8086:0x5690"));
+    assert(has(output, "VirtIO GPU PCI 0x1AF4:0x1050"));
+    assert(has(output, "firmware-scanout Virgl-fenced-submit"));
+    assert(has(output, "active hardware 2D/3D no/no"));
+    assert(has(output, "Virgl fenced submission yes"));
+
     assert(nexus_diagnostics_command("performance", output, sizeof(output)));
     assert(has(output, "display 1920x1080 pitch 7680"));
+    assert(has(output, "primary adapter VirtIO GPU"));
     assert(has(output, "VirtIO-GPU 2D + Virgl fenced-command path"));
     assert(has(output, "fences 42/41") && has(output, "backbuffer active"));
     assert(has(output, "frames 240 target 60Hz skipped 3 max-late 2/1000 ticks"));

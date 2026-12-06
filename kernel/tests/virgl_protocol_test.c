@@ -70,16 +70,6 @@ static void test_bounds_and_invalid_arguments(void) {
         1U, 1U, 1U, rgba, NULL));
 }
 
-int main(void) {
-    test_clear_stream_layout();
-    test_bounds_and_invalid_arguments();
-    test_triangle_draw_stream_layout();
-    test_triangle_invalid_and_capacity_arguments();
-    puts("NEXUS VIRGL CLEAR AND TRIANGLE DRAW PROTOCOL TESTS PASSED");
-    return 0;
-}
-
-
 static bool stream_contains_bytes(const uint8_t *bytes, size_t length,
                                   const char *text) {
     if (bytes == NULL || text == NULL) return false;
@@ -229,4 +219,14 @@ static void test_triangle_invalid_and_capacity_arguments(void) {
         stream, NEXUS_VIRGL_TRIANGLE_MAX_DWORDS, NULL, &dwords));
     assert(!nexus_virgl_encode_triangle(
         stream, NEXUS_VIRGL_TRIANGLE_MAX_DWORDS, &description, NULL));
+}
+
+
+int main(void) {
+    test_clear_stream_layout();
+    test_bounds_and_invalid_arguments();
+    test_triangle_draw_stream_layout();
+    test_triangle_invalid_and_capacity_arguments();
+    puts("NEXUS VIRGL CLEAR AND TRIANGLE DRAW PROTOCOL TESTS PASSED");
+    return 0;
 }

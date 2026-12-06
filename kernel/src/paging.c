@@ -121,6 +121,111 @@ static bool allocate_table(uint64_t *physical,
 }
 
 /*
+ * Limine loads each PT_LOAD segment into one contiguous physical image, but
+ * early firmware page tables may omit individual BSS leaves. Repair only
+ * non-present leaves inside a linker-described kernel segment. Existing
+ * mappings are never overwritten; a present leaf that points somewhere else
+ * is treated as corruption rather than silently redirected.
+ *
+ * This runs before user services and before the kernel begins reclaiming
+ * memory. The caller must first reserve the active boot page-table frames and
+ * reserve the complete physical kernel-image range.
+ */
+bool paging_map_missing_kernel_segment(
+    uint64_t virtual_start, uint64_t virtual_end,
+    uint64_t physical_start, bool writable, bool executable,
+    uint64_t *repaired_pages) {
+    if (repaired_pages != NULL) *repaired_pages = 0U;
+    if (virtual_end <= virtual_start ||
+        (virtual_start & 0xFFFU) != (physical_start & 0xFFFU) ||
+        virtual_end > UINT64_MAX - 0xFFFU) return false;
+
+    uint64_t cr3 = 0U, cr4 = 0U;
+    __asm__ volatile ("mov %%cr3, %0" : "=r"(cr3));
+    __asm__ volatile ("mov %%cr4, %0" : "=r"(cr4));
+    const unsigned int levels = (cr4 & CR4_LA57) != 0U ? 5U : 4U;
+    const unsigned int canonical_bits = levels == 5U ? 57U : 48U;
+    const uint64_t high_half_start =
+        UINT64_MAX << (canonical_bits - 1U);
+    const uint64_t page_start = virtual_start & ~0xFFFULL;
+    const uint64_t page_end = (virtual_end + 0xFFFULL) & ~0xFFFULL;
+    const uint64_t physical_page_start = physical_start & PAGE_ADDRESS_MASK;
+    const uint64_t span = page_end - page_start;
+    if (page_start < high_half_start || page_end <= page_start ||
+        physical_page_start > PAGE_ADDRESS_MASK ||
+        span > (PAGE_ADDRESS_MASK + 0x1000ULL) - physical_page_start)
+        return false;
+
+    volatile uint64_t *root = (volatile uint64_t *)memory_phys_to_virt(
+        cr3 & PAGE_ADDRESS_MASK);
+    if (root == NULL) return false;
+
+    uint64_t repaired = 0U;
+    for (uint64_t offset = 0U; offset < span; offset += 0x1000ULL) {
+        const uint64_t virtual_page = page_start + offset;
+        const uint64_t physical_page = physical_page_start + offset;
+        volatile uint64_t *table = root;
+        bool covered_by_large_page = false;
+
+        for (unsigned int level = levels; level > 0U; --level) {
+            const unsigned int shift = 12U + 9U * (level - 1U);
+            const unsigned int index =
+                (unsigned int)((virtual_page >> shift) & 0x1FFU);
+            const uint64_t entry = table[index];
+
+            if (level == 1U) {
+                if ((entry & PAGE_PRESENT) != 0U) {
+                    if ((entry & PAGE_ADDRESS_MASK) != physical_page)
+                        return false;
+                    break;
+                }
+
+                uint64_t leaf = physical_page | PAGE_PRESENT;
+                if (writable) leaf |= PAGE_WRITABLE;
+                if (!executable && nx_enabled) leaf |= PAGE_NO_EXECUTE;
+                table[index] = leaf;
+                __asm__ volatile ("invlpg (%0)"
+                                  : : "r"(virtual_page) : "memory");
+                ++repaired;
+                break;
+            }
+
+            if ((entry & PAGE_PRESENT) == 0U) {
+                uint64_t next_physical = 0U;
+                volatile uint64_t *next_table = NULL;
+                if (!allocate_table(&next_physical, &next_table))
+                    return false;
+                table[index] = (next_physical & PAGE_ADDRESS_MASK) |
+                               PAGE_PRESENT | PAGE_WRITABLE;
+                table = next_table;
+                continue;
+            }
+
+            if ((entry & PAGE_LARGE) != 0U) {
+                if (level != 2U && level != 3U) return false;
+                const uint64_t large_size = 1ULL << shift;
+                const uint64_t large_mask =
+                    PAGE_ADDRESS_MASK & ~(large_size - 1ULL);
+                if ((entry & large_mask) != (physical_page & large_mask))
+                    return false;
+                covered_by_large_page = true;
+                break;
+            }
+
+            table = (volatile uint64_t *)memory_phys_to_virt(
+                entry & PAGE_ADDRESS_MASK);
+            if (table == NULL) return false;
+        }
+
+        (void)covered_by_large_page;
+    }
+
+    if (repaired_pages != NULL) *repaired_pages = repaired;
+    return true;
+}
+
+
+/*
  * Enable execute-disable support only when the processor advertises NX.
  * Long mode guarantees RDMSR/WRMSR support; NXE is set before any user leaf
  * mapping is marked non-executable.

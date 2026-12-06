@@ -27,6 +27,7 @@ struct nexus_process {
 
 static struct nexus_process processes[NEXUS_PROCESS_MAX];
 static uint32_t next_pid = 1U;
+static bool process_initialized;
 static uint8_t process_image[PROCESS_MAX_IMAGE_SIZE]
     __attribute__((aligned(16)));
 
@@ -129,7 +130,7 @@ static void clear_slot(struct nexus_process *process) {
 }
 
 static struct nexus_process *find_process(uint32_t pid) {
-    if (pid == 0U) return NULL;
+    if (!process_initialized || pid == 0U) return NULL;
     for (size_t i = 0; i < NEXUS_PROCESS_MAX; ++i) {
         if (processes[i].state != NEXUS_PROCESS_FREE &&
             processes[i].pid == pid) {
@@ -140,6 +141,7 @@ static struct nexus_process *find_process(uint32_t pid) {
 }
 
 static struct nexus_process *find_available_slot(void) {
+    if (!process_initialized) return NULL;
     for (size_t i = 0; i < NEXUS_PROCESS_MAX; ++i) {
         if (processes[i].state == NEXUS_PROCESS_FREE) return &processes[i];
     }
@@ -172,6 +174,7 @@ static bool allocate_pid(uint32_t *pid) {
 }
 
 static bool has_available_slot(void) {
+    if (!process_initialized) return false;
     for (size_t i = 0; i < NEXUS_PROCESS_MAX; ++i) {
         if (processes[i].state == NEXUS_PROCESS_FREE ||
             processes[i].state == NEXUS_PROCESS_EXITED ||
@@ -197,20 +200,24 @@ static bool copy_process_name(char destination[NEXUS_PROCESS_NAME_MAX],
     return true;
 }
 
-void process_init(void) {
+bool process_init(void) {
+    process_initialized = false;
     for (size_t i = 0; i < NEXUS_PROCESS_MAX; ++i) {
         if (!process_kernel_mapping_probe("init", &processes[i].exit_status)) {
-            serial_write("PROCESS: process table mapping failed during init\r\n");
-            return;
+            serial_write("PROCESS: refusing to start with an unmapped process table\r\n");
+            return false;
         }
         clear_slot(&processes[i]);
     }
     next_pid = 1U;
+    process_initialized = true;
+    serial_write("NEXUS PROCESS TABLE READY\r\n");
+    return true;
 }
 
 bool process_spawn_elf(const char *name, const void *image, size_t image_size,
                        uint32_t *pid) {
-    if (image == NULL || image_size == 0U ||
+    if (!process_initialized || image == NULL || image_size == 0U ||
         image_size > PROCESS_MAX_IMAGE_SIZE || pid == NULL) return false;
 
     char process_name[NEXUS_PROCESS_NAME_MAX];
@@ -252,7 +259,7 @@ bool process_spawn_elf(const char *name, const void *image, size_t image_size,
 }
 
 bool process_run(uint32_t pid, uint64_t *exit_status) {
-    if (exit_status == NULL) return false;
+    if (!process_initialized || exit_status == NULL) return false;
     struct nexus_process *process = find_process(pid);
     if (process == NULL || process->state != NEXUS_PROCESS_READY) return false;
     if (!process_kernel_mapping_probe("before user entry",
@@ -295,6 +302,10 @@ static bool process_execute_file_internal(
     const char *name, struct nexus_process_result *result,
     enum nexus_process_error *error, bool root_scoped) {
     if (error != NULL) *error = NEXUS_PROCESS_ERROR_NONE;
+    if (!process_initialized) {
+        if (error != NULL) *error = NEXUS_PROCESS_ERROR_EXECUTION;
+        return false;
+    }
     if (result == NULL || name == NULL) {
         if (error != NULL) *error = NEXUS_PROCESS_ERROR_NOT_FOUND;
         return false;
@@ -381,6 +392,7 @@ bool process_execute_root_file(const char *name,
 }
 
 size_t process_count(void) {
+    if (!process_initialized) return 0U;
     size_t count = 0U;
     for (size_t i = 0; i < NEXUS_PROCESS_MAX; ++i) {
         if (processes[i].state != NEXUS_PROCESS_FREE) ++count;
@@ -389,7 +401,7 @@ size_t process_count(void) {
 }
 
 bool process_get_info(size_t slot, struct nexus_process_info *info) {
-    if (slot >= NEXUS_PROCESS_MAX || info == NULL ||
+    if (!process_initialized || slot >= NEXUS_PROCESS_MAX || info == NULL ||
         processes[slot].state == NEXUS_PROCESS_FREE) {
         return false;
     }
@@ -403,6 +415,7 @@ bool process_get_info(size_t slot, struct nexus_process_info *info) {
 }
 
 bool process_reap(uint32_t pid) {
+    if (!process_initialized) return false;
     struct nexus_process *process = find_process(pid);
     if (process == NULL ||
         (process->state != NEXUS_PROCESS_EXITED &&

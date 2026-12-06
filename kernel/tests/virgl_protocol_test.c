@@ -84,7 +84,7 @@ static bool stream_contains_bytes(const uint8_t *bytes, size_t length,
                                   const char *text) {
     if (bytes == NULL || text == NULL) return false;
     size_t text_length = 0U;
-    while (text[text_length] != '\\0') ++text_length;
+    while (text[text_length] != '\0') ++text_length;
     if (text_length == 0U || text_length > length) return false;
     for (size_t offset = 0U; offset <= length - text_length; ++offset) {
         size_t i = 0U;
@@ -120,9 +120,9 @@ static void test_triangle_draw_stream_layout(void) {
 
     const uint8_t *bytes = (const uint8_t *)stream;
     assert(stream_contains_bytes(bytes, dwords * sizeof(uint32_t),
-                                 "VERT\\nDCL IN[0]"));
+                                 "VERT\nDCL IN[0]"));
     assert(stream_contains_bytes(bytes, dwords * sizeof(uint32_t),
-                                 "FRAG\\nDCL OUT[0], COLOR"));
+                                 "FRAG\nDCL OUT[0], COLOR"));
     assert(stream_contains_bytes(bytes, dwords * sizeof(uint32_t),
                                  "0.15, 0.65, 1.0, 1.0"));
 
@@ -158,8 +158,8 @@ static void test_triangle_draw_stream_layout(void) {
             ++viewport_count;
             assert(payload == 7U);
             assert(stream[cursor] == 0U);
-            assert(stream[cursor + 1U] == 0x43A00000U); /* 160.0f */
-            assert(stream[cursor + 2U] == 0x43480000U); /* 100.0f */
+            assert(stream[cursor + 1U] == 0x43200000U); /* 160.0f */
+            assert(stream[cursor + 2U] == 0x42C80000U); /* 100.0f */
         } else if (command == NEXUS_VIRGL_CMD_SET_VERTEX_BUFFERS) {
             ++vertex_buffer_count;
             assert(payload == 3U);

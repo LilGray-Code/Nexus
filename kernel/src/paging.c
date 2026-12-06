@@ -171,12 +171,43 @@ bool paging_map_missing_kernel_segment(
             const unsigned int shift = 12U + 9U * (level - 1U);
             const unsigned int index =
                 (unsigned int)((virtual_page >> shift) & 0x1FFU);
-            const uint64_t entry = table[index];
+            uint64_t entry = table[index];
+
+            /* The upper half is kernel-owned. Firmware page tables may set
+             * U/S on shared ancestors; clear it at every traversed level.
+             * Upper-level write/NX bits are made permissive as needed, while
+             * the leaf retains the exact segment permission boundary.
+             */
+            if ((entry & PAGE_PRESENT) != 0U) {
+                uint64_t supervisor_entry = entry & ~PAGE_USER;
+                if (level > 1U && (entry & PAGE_LARGE) == 0U) {
+                    if (writable) supervisor_entry |= PAGE_WRITABLE;
+                    if (executable) supervisor_entry &= ~PAGE_NO_EXECUTE;
+                }
+                if (supervisor_entry != entry) {
+                    table[index] = supervisor_entry;
+                    __asm__ volatile ("invlpg (%0)"
+                                      : : "r"(virtual_page) : "memory");
+                    entry = supervisor_entry;
+                }
+            }
 
             if (level == 1U) {
                 if ((entry & PAGE_PRESENT) != 0U) {
                     if ((entry & PAGE_ADDRESS_MASK) != physical_page)
                         return false;
+                    uint64_t leaf = entry & ~PAGE_USER;
+                    if (writable) leaf |= PAGE_WRITABLE;
+                    else leaf &= ~PAGE_WRITABLE;
+                    if (nx_enabled) {
+                        if (executable) leaf &= ~PAGE_NO_EXECUTE;
+                        else leaf |= PAGE_NO_EXECUTE;
+                    }
+                    if (leaf != entry) {
+                        table[index] = leaf;
+                        __asm__ volatile ("invlpg (%0)"
+                                          : : "r"(virtual_page) : "memory");
+                    }
                     break;
                 }
 

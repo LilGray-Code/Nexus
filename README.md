@@ -33,41 +33,31 @@ framebuffer desktop; it is not a Linux, Debian, or FreeBSD distribution.
   or modifying them. This is discovery/resource inventory only: Intel, AMD,
   and NVIDIA command engines are not initialized, no native 3D driver is
   shipped for those devices, and their 2D/3D acceleration flags remain false.
-- VirtIO GPU continues to provide a real 2D resource/scanout/transfer command
-  path, but the desktop pixels are still rasterized by the CPU and uploaded
-  through TRANSFER_TO_HOST_2D; this is host scanout, not accelerated desktop
-  rendering. When a VirtIO GPU advertises VIRGL and returns a supported Virgl
-  capset, the driver now negotiates optional VIRGL/CONTEXT_INIT features,
-  creates a Virgl context, and exposes a bounded 64 KiB command-stream submit
-  path. Every submit requests a fence and waits for the matching completion
-  response. The driver also supports a bounded set of 64 host-side 3D
-  resources using RESOURCE_CREATE_3D, context attach/detach, and RESOURCE_UNREF,
-  with tracked handles and cleanup retries. For a tracked 2D render-target
-  resource it can encode and submit a real Virgl surface-create, framebuffer
-  bind, color-clear, unbind, and surface-destroy command stream; it increments
-  its fenced-clear counter only after the matching completion fence returns.
-  The command stream encoder has host-side layout/bounds regression coverage.
-  This is a first device-rendering workload, not an accelerated desktop: Nexus
-  does not read pixels back to verify the clear result, and a Virgl host may
-  execute through either a physical GPU or a software renderer. Consequently
-  the kernel still does not label this as verified hardware acceleration.
-  The driver also queries the
-  VirtIO-GPU display-info table (up to 16 virtual scanouts), prefers an enabled
-  output matching the firmware surface size, and selects an enabled fallback
-  output when the exact mode is unavailable. The desktop still binds one
-  scanout and does not yet provide independent per-monitor framebuffers,
-  hotplug mode management, HDR, VRR, or hardware composition. These resources
-  are not yet exposed as guest-mapped VRAM and are not used as render targets
-  by the desktop. This proves only context/queue/resource protocol operations,
-  not successful 3D
-  drawing: the kernel still does not compile shaders, execute a draw workload,
-  or present GPU-rendered frames. The 2D/3D acceleration flags therefore remain
-  false. There is no Vulkan ICD, OpenGL/Mesa Gallium frontend,
-  shader compiler, userspace graphics ABI, asynchronous GPU scheduler, or
-  general GPU memory manager yet. The driver records advertised Venus and
-  gfxstream capsets when present, but does not create those context types or
-  implement their Vulkan/GLES streaming protocols; capset detection is not
-  Vulkan compatibility or Vulkan API support.
+- VirtIO GPU continues to provide a real 2D resource/scanout/transfer path,
+  while the ordinary desktop remains CPU-rasterized and copied to its 2D
+  scanout. The optional `gpu-triangle` terminal diagnostic now exercises a
+  fuller Virgl 3D path when the adapter advertises a supported Virgl context:
+  it creates a guest-backed BGRA8 render target and vertex buffer, uploads
+  triangle vertices, submits TGSI vertex/fragment shaders and render state,
+  issues a fenced `DRAW_VBO`, downloads the render target with
+  `TRANSFER_FROM_HOST_3D`, verifies that the readback contains enough cyan
+  pixels, and blits the verified pixels into the existing framebuffer. The
+  driver tracks guest backing pages and detaches them from the host before
+  returning them to the allocator. The `gpu` diagnostics expose the successful
+  draw/readback counter. Strict host tests validate command-stream layout and
+  bounds; full Virgl-capable QEMU and physical-device runtime validation remains
+  pending. A Virgl host can execute through a physical GPU or a software
+  renderer, so this is not proof of physical GPU acceleration.
+- The triangle path is a bounded diagnostic workload, not a general graphics
+  stack or GPU desktop compositor. The shell still renders windows and UI with
+  the CPU and presents through the 2D framebuffer/scanout path. Intel, AMD and
+  NVIDIA native command engines are not initialized. There is no OpenGL
+  frontend, Vulkan ICD, Mesa/Gallium userspace, general-purpose shader compiler,
+  userspace graphics ABI, asynchronous GPU scheduler, or general GPU memory
+  manager. Venus/gfxstream capset discovery is capability inventory only, not
+  Vulkan/GLES compatibility. Hardware 2D/3D acceleration flags therefore
+  remain false until a specific supported render path is proven on real
+  hardware.
 - A framebuffer desktop with Home, Files, Browser, Settings, Terminal, and
   Installer views, plus keyboard and mouse input. The shell supports movable,
   resizable app windows, left/right edge snapping, top-edge maximize, minimize,

@@ -88,12 +88,18 @@ static bool virgl_push_command(struct virgl_stream_builder *builder,
         command, object, payload_dwords));
 }
 
-static uint32_t virgl_float_bits(float value) {
-    union {
-        float floating;
-        uint32_t bits;
-    } representation = {.floating = value};
-    return representation.bits;
+/* Encode half an integer dimension as binary32 without FP/SSE registers. */
+static uint32_t virgl_half_dimension_bits(uint32_t dimension) {
+    if (dimension == 0U) return 0U;
+    unsigned int exponent = 0U;
+    uint32_t highest = dimension;
+    while (highest > 1U) {
+        highest >>= 1U;
+        ++exponent;
+    }
+    const uint32_t significand =
+        (dimension << (23U - exponent)) & 0x007FFFFFU;
+    return ((exponent + 126U) << 23U) | significand;
 }
 
 static bool virgl_emit_shader(struct virgl_stream_builder *builder,
@@ -229,13 +235,13 @@ bool nexus_virgl_encode_triangle(
             NEXUS_VIRGL_RASTERIZER_OBJECT, 9U) ||
         !virgl_push_word(&builder, rasterizer) ||
         !virgl_push_word(&builder, (1U << 1) | (1U << 29)) ||
-        !virgl_push_word(&builder, virgl_float_bits(1.0F)) ||
+        !virgl_push_word(&builder, 0x3F800000U) ||
         !virgl_push_word(&builder, 0U) ||
         !virgl_push_word(&builder, 0U) ||
-        !virgl_push_word(&builder, virgl_float_bits(1.0F)) ||
-        !virgl_push_word(&builder, virgl_float_bits(0.0F)) ||
-        !virgl_push_word(&builder, virgl_float_bits(0.0F)) ||
-        !virgl_push_word(&builder, virgl_float_bits(0.0F)) ||
+        !virgl_push_word(&builder, 0x3F800000U) ||
+        !virgl_push_word(&builder, 0U) ||
+        !virgl_push_word(&builder, 0U) ||
+        !virgl_push_word(&builder, 0U) ||
         !virgl_bind_object(&builder, NEXUS_VIRGL_RASTERIZER_OBJECT,
                            rasterizer)) return false;
 
@@ -263,7 +269,7 @@ bool nexus_virgl_encode_triangle(
         !virgl_push_word(&builder, 0U) ||
         !virgl_push_word(&builder, 0U) ||
         !virgl_push_word(&builder, 0U) ||
-        !virgl_push_word(&builder, virgl_float_bits(0.0F)) ||
+        !virgl_push_word(&builder, 0U) ||
         !virgl_bind_object(&builder, NEXUS_VIRGL_DSA_OBJECT, dsa))
         return false;
 
@@ -274,17 +280,19 @@ bool nexus_virgl_encode_triangle(
         !virgl_push_word(&builder, 0U) ||
         !virgl_push_word(&builder, surface)) return false;
 
-    const float half_width = (float)description->width / 2.0F;
-    const float half_height = (float)description->height / 2.0F;
+    const uint32_t half_width_bits =
+        virgl_half_dimension_bits(description->width);
+    const uint32_t half_height_bits =
+        virgl_half_dimension_bits(description->height);
     if (!virgl_push_command(&builder, NEXUS_VIRGL_CMD_SET_VIEWPORT_STATE,
             0U, 7U) ||
         !virgl_push_word(&builder, 0U) ||
-        !virgl_push_word(&builder, virgl_float_bits(half_width)) ||
-        !virgl_push_word(&builder, virgl_float_bits(half_height)) ||
-        !virgl_push_word(&builder, virgl_float_bits(0.5F)) ||
-        !virgl_push_word(&builder, virgl_float_bits(half_width)) ||
-        !virgl_push_word(&builder, virgl_float_bits(half_height)) ||
-        !virgl_push_word(&builder, virgl_float_bits(0.5F))) return false;
+        !virgl_push_word(&builder, half_width_bits) ||
+        !virgl_push_word(&builder, half_height_bits) ||
+        !virgl_push_word(&builder, 0x3F000000U) ||
+        !virgl_push_word(&builder, half_width_bits) ||
+        !virgl_push_word(&builder, half_height_bits) ||
+        !virgl_push_word(&builder, 0x3F000000U)) return false;
 
     /* Three position-only vertices; all coordinates are in clip space. */
     if (!virgl_push_command(&builder, NEXUS_VIRGL_CMD_SET_VERTEX_BUFFERS,

@@ -118,6 +118,15 @@ def build_command(args: argparse.Namespace, qmp_socket: Path,
         "-no-reboot",
         "-no-shutdown",
     ]
+    if args.virgl:
+        if args.mode != "desktop":
+            raise RuntimeError("--virgl is only supported for installed-desktop mode")
+        display_index = command.index("-display") + 1
+        command[display_index] = "egl-headless"
+        command += [
+            "-device", "virtio-gpu-gl-pci,disable-legacy=on,id=nexus-virgl",
+        ]
+
     if args.topology == "hub":
         # QEMU routes USB devices through hierarchical port paths on the
         # controller's bus. A hub on root port 1 exposes downstream ports
@@ -514,6 +523,57 @@ def tap_qcode(qmp: QMP, key_name: str) -> None:
     }])
 
 
+def exercise_virgl_triangle(qmp: QMP, serial_log: Path) -> None:
+    """Run a real TGSI triangle through the Virgl command queue and readback."""
+    wait_for_predicate(
+        serial_log,
+        lambda log: (
+            "VIRTIO GPU: Virgl context and fence-backed command queue ready"
+            in log
+        ) or (
+            "VIRTIO GPU: Virgl feature present but no usable 3D capset/context"
+            in log
+        ),
+        "Virgl context initialization on the QEMU 3D adapter",
+        timeout=20,
+    )
+    log = serial_log.read_text(encoding="utf-8", errors="replace")
+    if "VIRTIO GPU: Virgl context and fence-backed command queue ready" not in log:
+        raise RuntimeError(
+            "QEMU exposed the VirtIO GPU but Nexus could not initialize a Virgl context; "
+            "triangle draw was not attempted"
+        )
+
+    tap_qcode(qmp, "f4")
+    wait_for_predicate(
+        serial_log,
+        lambda text: "DESKTOP: view changed by keyboard shortcut" in text,
+        "terminal open through the USB keyboard",
+    )
+    for key_name in (
+        "g", "p", "u", "minus", "t", "r",
+        "i", "a", "n", "g", "l", "e",
+    ):
+        tap_qcode(qmp, key_name)
+        time.sleep(0.045)
+    tap_qcode(qmp, "ret")
+
+    result = wait_for_predicate(
+        serial_log,
+        lambda text: (
+            "NEXUS VIRGL TRIANGLE FENCED DRAW AND GUEST READBACK READY" in text
+            or "Virgl triangle render/readback failed; CPU desktop retained" in text
+        ),
+        "Virgl triangle fence completion and guest pixel readback",
+        timeout=30,
+    )
+    if "NEXUS VIRGL TRIANGLE FENCED DRAW AND GUEST READBACK READY" not in result:
+        raise RuntimeError(
+            "Virgl triangle command completed without a verified pixel readback"
+        )
+    print("Virgl TGSI triangle draw, fence, and guest readback passed")
+
+
 def exercise_workspace_mouse_selector(qmp: QMP, serial_log: Path) -> None:
     """Create another desktop by clicking the visible taskbar workspace control."""
     positions = cursor_positions(
@@ -676,6 +736,7 @@ def exercise_context_menu(qmp: QMP, serial_log: Path, mode: str) -> None:
 def exercise_usb_inputs(
     qmp: QMP, serial_log: Path, topology: str, mode: str,
     verify_firmware_option: bool = True,
+    verify_virgl: bool = False,
 ) -> None:
     selected = select_usb_mouse(qmp)
     index = selected.get("index")
@@ -823,6 +884,8 @@ def exercise_usb_inputs(
         timeout=20,
     )
     print("USB keyboard and mouse hot-unplug/replug recovered")
+    if verify_virgl:
+        exercise_virgl_triangle(qmp, serial_log)
 
 
 def exercise_ps2_inputs(qmp: QMP, serial_log: Path, mode: str) -> None:
@@ -911,6 +974,10 @@ def main() -> None:
     parser.add_argument("--qemu", default="qemu-system-x86_64")
     parser.add_argument("--mode", choices=("installer", "desktop"), required=True)
     parser.add_argument(
+        "--virgl", action="store_true",
+        help="use an EGL headless Virgl 3D adapter and verify the GPU triangle readback",
+    )
+    parser.add_argument(
         "--skip-installer-firmware-click", action="store_true",
         help=("skip the redundant firmware-option click in kernel stress; "
               "the standalone ISO release workflow still verifies it"),
@@ -931,6 +998,8 @@ def main() -> None:
         parser.error("--iso is required for installer mode")
     if args.mode == "desktop" and (args.disk is None or not args.disk.is_file()):
         parser.error("--disk is required for desktop mode")
+    if args.virgl and args.mode != "desktop":
+        parser.error("--virgl requires --mode desktop")
     if args.disk is not None and not args.disk.is_file():
         parser.error("--disk must refer to an existing raw image")
     if not args.firmware_code.is_file() or not args.firmware_vars.is_file():
@@ -945,9 +1014,13 @@ def main() -> None:
         shutil.copyfile(args.firmware_vars, vars_copy)
         command = build_command(args, qmp_socket, serial_log, vars_copy)
         with qemu_stderr.open("wb") as stderr_stream:
+            environment = os.environ.copy()
+            if args.virgl:
+                environment["LIBGL_ALWAYS_SOFTWARE"] = "1"
+                environment["GALLIUM_DRIVER"] = "llvmpipe"
             process = subprocess.Popen(
                 command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                stderr=stderr_stream,
+                stderr=stderr_stream, env=environment,
             )
         qmp = None
         try:
@@ -1080,6 +1153,7 @@ def main() -> None:
                 exercise_usb_inputs(
                     qmp, serial_log, args.topology, args.mode,
                     verify_firmware_option=not args.skip_installer_firmware_click,
+                    verify_virgl=args.virgl,
                 )
             final_log = serial_log.read_text(encoding="utf-8", errors="replace")
             print(f"NEXUS {args.mode.upper()} INPUT INTEGRATION TEST PASSED (topology={args.topology})")

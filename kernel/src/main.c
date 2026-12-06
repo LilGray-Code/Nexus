@@ -42,6 +42,51 @@
 #include "trace.h"
 #include "smp.h"
 
+extern char __nexus_kernel_requests_start[];
+extern char __nexus_kernel_requests_end[];
+extern char __nexus_kernel_text_start[];
+extern char __nexus_kernel_text_end[];
+extern char __nexus_kernel_rodata_start[];
+extern char __nexus_kernel_rodata_end[];
+extern char __nexus_kernel_data_start[];
+extern char __nexus_kernel_data_end[];
+
+static bool main_map_kernel_segment(
+    const char *name, const char *virtual_start_symbol,
+    const char *virtual_end_symbol, uint64_t kernel_virtual_start,
+    uint64_t kernel_physical_start, bool writable, bool executable,
+    uint64_t *total_repaired) {
+    if (name == NULL || virtual_start_symbol == NULL ||
+        virtual_end_symbol == NULL || total_repaired == NULL) return false;
+    const uint64_t virtual_start =
+        (uint64_t)(uintptr_t)virtual_start_symbol;
+    const uint64_t virtual_end =
+        (uint64_t)(uintptr_t)virtual_end_symbol;
+    if (virtual_start < kernel_virtual_start || virtual_end <= virtual_start)
+        return false;
+
+    const uint64_t offset = virtual_start - kernel_virtual_start;
+    if (kernel_physical_start > UINT64_MAX - offset) return false;
+    uint64_t repaired = 0U;
+    if (!paging_map_missing_kernel_segment(
+            virtual_start, virtual_end, kernel_physical_start + offset,
+            writable, executable, &repaired)) {
+        serial_write("PAGING: failed to validate kernel segment ");
+        serial_write(name);
+        serial_write("\r\n");
+        return false;
+    }
+
+    if (UINT64_MAX - *total_repaired < repaired) *total_repaired = UINT64_MAX;
+    else *total_repaired += repaired;
+    serial_write("PAGING: kernel segment ");
+    serial_write(name);
+    serial_write(" repaired missing 4 KiB leaves=");
+    serial_write_hex(repaired);
+    serial_write("\r\n");
+    return true;
+}
+
 __attribute__((used, section(".limine_requests")))
 static volatile uint64_t base_revision[] = LIMINE_BASE_REVISION(6);
 __attribute__((used, section(".limine_requests_start")))
@@ -574,6 +619,32 @@ void kmain(void) {
     } else {
         serial_write("WARNING: CPU does not support NX page protection\r\n");
     }
+
+    uint64_t repaired_kernel_pages = 0U;
+    const uint64_t kernel_physical_start =
+        kernel_address->physical_base + kernel_physical_offset;
+    if (!main_map_kernel_segment(
+            "Limine requests", __nexus_kernel_requests_start,
+            __nexus_kernel_requests_end, kernel_virtual_start,
+            kernel_physical_start, true, false, &repaired_kernel_pages) ||
+        !main_map_kernel_segment(
+            "text", __nexus_kernel_text_start, __nexus_kernel_text_end,
+            kernel_virtual_start, kernel_physical_start, false, true,
+            &repaired_kernel_pages) ||
+        !main_map_kernel_segment(
+            "read-only data", __nexus_kernel_rodata_start,
+            __nexus_kernel_rodata_end, kernel_virtual_start,
+            kernel_physical_start, false, false, &repaired_kernel_pages) ||
+        !main_map_kernel_segment(
+            "writable data and BSS", __nexus_kernel_data_start,
+            __nexus_kernel_data_end, kernel_virtual_start,
+            kernel_physical_start, true, false, &repaired_kernel_pages)) {
+        serial_write("ERROR: kernel load-segment mappings are incomplete\r\n");
+        halt_forever();
+    }
+    serial_write("NEXUS KERNEL IMAGE MAPPINGS READY; repaired leaves=");
+    serial_write_hex(repaired_kernel_pages);
+    serial_write("\r\n");
 
     if (!memory_allocator_selftest()) {
         serial_write("ERROR: physical page reclamation self-test failed\r\n");

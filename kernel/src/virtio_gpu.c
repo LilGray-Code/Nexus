@@ -23,6 +23,7 @@
 #define VIRTIO_GPU_CMD_RESOURCE_FLUSH 0x0104U
 #define VIRTIO_GPU_CMD_TRANSFER_TO_HOST_2D 0x0105U
 #define VIRTIO_GPU_CMD_RESOURCE_ATTACH_BACKING 0x0106U
+#define VIRTIO_GPU_CMD_RESOURCE_DETACH_BACKING 0x0107U
 #define VIRTIO_GPU_CMD_GET_CAPSET_INFO 0x0108U
 #define VIRTIO_GPU_CMD_GET_EDID 0x010AU
 #define VIRTIO_GPU_CMD_CTX_CREATE 0x0200U
@@ -30,6 +31,8 @@
 #define VIRTIO_GPU_CMD_CTX_ATTACH_RESOURCE 0x0202U
 #define VIRTIO_GPU_CMD_CTX_DETACH_RESOURCE 0x0203U
 #define VIRTIO_GPU_CMD_RESOURCE_CREATE_3D 0x0204U
+#define VIRTIO_GPU_CMD_TRANSFER_TO_HOST_3D 0x0205U
+#define VIRTIO_GPU_CMD_TRANSFER_FROM_HOST_3D 0x0206U
 #define VIRTIO_GPU_CMD_SUBMIT_3D 0x0207U
 #define VIRTIO_GPU_RESP_OK_NODATA 0x1100U
 #define VIRTIO_GPU_RESP_OK_DISPLAY_INFO 0x1101U
@@ -193,6 +196,38 @@ struct virtio_gpu_transfer {
     uint32_t padding;
 } __attribute__((packed));
 
+struct virtio_gpu_box {
+    uint32_t x;
+    uint32_t y;
+    uint32_t z;
+    uint32_t width;
+    uint32_t height;
+    uint32_t depth;
+} __attribute__((packed));
+
+struct virtio_gpu_transfer_3d {
+    struct virtio_gpu_header header;
+    struct virtio_gpu_box box;
+    uint64_t offset;
+    uint32_t resource_id;
+    uint32_t level;
+    uint32_t stride;
+    uint32_t layer_stride;
+} __attribute__((packed));
+
+struct virtio_gpu_detach_backing {
+    struct virtio_gpu_header header;
+    uint32_t resource_id;
+    uint32_t padding;
+} __attribute__((packed));
+
+_Static_assert(sizeof(struct virtio_gpu_box) == 24U,
+               "VirtIO GPU 3D transfer box ABI");
+_Static_assert(sizeof(struct virtio_gpu_transfer_3d) == 72U,
+               "VirtIO GPU 3D transfer ABI");
+_Static_assert(sizeof(struct virtio_gpu_detach_backing) == 32U,
+               "VirtIO GPU backing detach ABI");
+
 struct virtio_gpu_flush {
     struct virtio_gpu_header header;
     struct virtio_gpu_rectangle rectangle;
@@ -246,7 +281,11 @@ static uint32_t next_3d_resource_id = VIRTIO_GPU_RESOURCE_ID + 1U;
 struct virtio_gpu_tracked_resource {
     bool allocated;
     bool attached;
+    bool host_resource_live;
+    bool backing_attached;
     uint32_t resource_id;
+    uint64_t backing_physical;
+    uint64_t backing_pages;
     struct nexus_virtio_gpu_3d_resource_desc description;
 };
 
@@ -274,6 +313,9 @@ static uint32_t tracked_resource_count;
 static uint32_t tracked_resource_total_created;
 static uint32_t virgl_clear_commands_fenced;
 static uint32_t virgl_last_clear_resource_id;
+static uint32_t virgl_triangle_draws_fenced;
+static uint32_t virgl_last_triangle_render_target_id;
+static uint32_t next_virgl_object_handle = 0x10000U;
 static size_t gpu_find_tracked_resource(uint32_t resource_id);
 static bool gpu_resource_destroy_locked(uint32_t resource_id);
 static bool gpu_resource_unref(uint32_t resource_id);
@@ -1205,7 +1247,11 @@ bool virtio_gpu_3d_resource_create(
     tracked_resources[free_slot] = (struct virtio_gpu_tracked_resource){
         .allocated = true,
         .attached = false,
+        .host_resource_live = true,
+        .backing_attached = false,
         .resource_id = id,
+        .backing_physical = 0U,
+        .backing_pages = 0U,
         .description = *description
     };
     ++tracked_resource_count;
@@ -1225,6 +1271,7 @@ bool virtio_gpu_3d_resource_create(
     };
     if (!submit_command(&attach, sizeof(attach))) {
         if (gpu_resource_unref(id)) {
+            tracked_resources[free_slot].host_resource_live = false;
             tracked_resources[free_slot] =
                 (struct virtio_gpu_tracked_resource){0};
             --tracked_resource_count;
@@ -1259,7 +1306,28 @@ static bool gpu_resource_destroy_locked(uint32_t resource_id) {
         resource->attached = false;
     }
 
-    if (!gpu_resource_unref(resource_id)) return false;
+    /* The host must release the DMA mapping before the guest returns pages. */
+    if (resource->backing_attached) {
+        const struct virtio_gpu_detach_backing detach = {
+            .header = make_header(VIRTIO_GPU_CMD_RESOURCE_DETACH_BACKING),
+            .resource_id = resource_id,
+            .padding = 0U
+        };
+        if (!submit_command(&detach, sizeof(detach))) return false;
+        resource->backing_attached = false;
+    }
+    if (resource->backing_pages != 0U) {
+        if (!memory_free_contiguous_pages(
+                resource->backing_physical, resource->backing_pages))
+            return false;
+        resource->backing_physical = 0U;
+        resource->backing_pages = 0U;
+    }
+
+    if (resource->host_resource_live) {
+        if (!gpu_resource_unref(resource_id)) return false;
+        resource->host_resource_live = false;
+    }
     *resource = (struct virtio_gpu_tracked_resource){0};
     if (tracked_resource_count != 0U) --tracked_resource_count;
     return true;

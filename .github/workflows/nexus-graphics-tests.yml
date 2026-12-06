@@ -10,6 +10,10 @@ on:
       - "kernel/src/desktop.c"
       - "kernel/src/frame_clock.c"
       - "kernel/src/frame_clock.h"
+      - "kernel/src/virgl_protocol.c"
+      - "kernel/src/virgl_protocol.h"
+      - "kernel/src/virtio_gpu.c"
+      - "kernel/src/virtio_gpu.h"
       - "kernel/src/timer.c"
       - "kernel/src/timer.h"
       - "kernel/src/main.c"
@@ -31,6 +35,14 @@ jobs:
     steps:
       - name: Check out Nexus
         uses: actions/checkout@v4
+
+      - name: Compile and run Virgl clear and triangle draw protocol tests
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \\
+            -Ikernel/src kernel/src/virgl_protocol.c \\
+            kernel/tests/virgl_protocol_test.c \\
+            -o /tmp/nexus-virgl-protocol-test
+          /tmp/nexus-virgl-protocol-test
 
       - name: Compile framebuffer renderer with strict warnings
         run: |

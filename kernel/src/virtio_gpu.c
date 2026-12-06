@@ -1390,7 +1390,7 @@ static bool gpu_resource_attach_backing(uint32_t resource_id,
     gpu_resource_table_unlock();
 
     if (!attached && !memory_free_contiguous_pages(physical, pages))
-        serial_write("VIRTIO GPU: failed to reclaim unattached guest backing pages\\r\\n");
+        serial_write("VIRTIO GPU: failed to reclaim unattached guest backing pages\r\n");
     return attached;
 }
 
@@ -1515,6 +1515,9 @@ bool virtio_gpu_3d_draw_triangle(uint64_t destination_x,
             vertex_buffer_id, sizeof(triangle_vertices),
             triangle_vertices) ||
         !gpu_resource_transfer_3d(
+            VIRTIO_GPU_CMD_TRANSFER_TO_HOST_3D, render_target_id,
+            width, height) ||
+        !gpu_resource_transfer_3d(
             VIRTIO_GPU_CMD_TRANSFER_TO_HOST_3D, vertex_buffer_id,
             sizeof(triangle_vertices), 1U)) goto cleanup;
 
@@ -1545,11 +1548,22 @@ bool virtio_gpu_3d_draw_triangle(uint64_t destination_x,
         render_target_physical);
     if (pixels == NULL) goto cleanup;
 
-    /* Guest backing is BGRA8; the Nexus software blitter accepts XRGB8888. */
+    /* Verify actual cyan output pixels before accepting the fence/readback.
+     * A completed queue fence with an untouched/black target is not a draw test.
+     */
     const size_t pixel_count = (size_t)width * height;
-    for (size_t i = 0U; i < pixel_count; ++i)
-        pixels[i] &= 0x00FFFFFFU;
-    if (!graphics_blit_xrgb8888(destination_x, destination_y,
+    size_t colored_pixels = 0U;
+    for (size_t i = 0U; i < pixel_count; ++i) {
+        const uint32_t rgb = pixels[i] & 0x00FFFFFFU;
+        const uint32_t red = (rgb >> 16) & 0xFFU;
+        const uint32_t green = (rgb >> 8) & 0xFFU;
+        const uint32_t blue = rgb & 0xFFU;
+        if (red >= 16U && green >= 80U && blue >= 160U)
+            ++colored_pixels;
+        pixels[i] = rgb;
+    }
+    if (colored_pixels < pixel_count / 50U ||
+        !graphics_blit_xrgb8888(destination_x, destination_y,
                                 width, height, pixels, width)) goto cleanup;
 
     rendered = true;
@@ -1557,7 +1571,7 @@ bool virtio_gpu_3d_draw_triangle(uint64_t destination_x,
         ++virgl_triangle_draws_fenced;
     virgl_last_triangle_render_target_id = render_target_id;
     if (completed_fence != NULL) *completed_fence = fence;
-    serial_write("NEXUS VIRGL TRIANGLE FENCED DRAW AND GUEST READBACK READY\\r\\n");
+    serial_write("NEXUS VIRGL TRIANGLE FENCED DRAW AND GUEST READBACK READY\r\n");
 
 cleanup:
     if (vertex_buffer_created &&
@@ -1565,7 +1579,7 @@ cleanup:
     if (render_target_created &&
         !virtio_gpu_3d_resource_destroy(render_target_id)) cleanup_ok = false;
     if (!cleanup_ok)
-        serial_write("VIRTIO GPU: triangle resource cleanup incomplete; backing ownership retained\\r\\n");
+        serial_write("VIRTIO GPU: triangle resource cleanup incomplete; backing ownership retained\r\n");
     return rendered && cleanup_ok;
 }
 

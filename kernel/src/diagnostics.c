@@ -476,6 +476,13 @@ static bool command_gpu(char *out, size_t cap, size_t *len) {
     append_text(out, cap, len, firmware_scanout ? "yes" : "no");
     append_text(out, cap, len, "; Virgl fenced submission ");
     append_text(out, cap, len, virgl_submit ? "yes" : "no");
+    struct nexus_virtio_gpu_3d_info virgl_info = {0};
+    if (virtio_gpu_3d_get_info(&virgl_info)) {
+        append_text(out, cap, len, "; triangle draws/readback ");
+        append_u64(out, cap, len, virgl_info.triangle_draws_fenced);
+        append_text(out, cap, len, " last target ");
+        append_u64(out, cap, len, virgl_info.last_triangle_render_target_id);
+    }
     if (count > bounded_count) {
         append_text(out, cap, len, "; additional adapters omitted ");
         append_u64(out, cap, len, count - bounded_count);

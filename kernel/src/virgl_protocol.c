@@ -283,13 +283,13 @@ bool nexus_virgl_encode_triangle(
     if (!virgl_push_command(&builder, NEXUS_VIRGL_CMD_CLEAR, 0U,
             NEXUS_VIRGL_CLEAR_PAYLOAD_DWORDS) ||
         !virgl_push_word(&builder, NEXUS_VIRGL_PIPE_CLEAR_COLOR0) ||
-        !virgl_push_word(&builder, 0U) ||
-        !virgl_push_word(&builder, 0U) ||
-        !virgl_push_word(&builder, 0U) ||
-        !virgl_push_word(&builder, 0x3F800000U) ||
-        !virgl_push_word(&builder, 0U) ||
-        !virgl_push_word(&builder, 0x3FF00000U) ||
-        !virgl_push_word(&builder, 0U)) return false;
+        !virgl_push_word(&builder, 0U) || /* red */
+        !virgl_push_word(&builder, 0U) || /* green */
+        !virgl_push_word(&builder, 0U) || /* blue */
+        !virgl_push_word(&builder, 0U) || /* alpha */
+        !virgl_push_word(&builder, 0U) || /* low dword of double 1.0 */
+        !virgl_push_word(&builder, 0x3FF00000U) || /* high dword of double 1.0 */
+        !virgl_push_word(&builder, 0U)) return false; /* stencil */
 
     const uint32_t half_width_bits =
         virgl_half_dimension_bits(description->width);

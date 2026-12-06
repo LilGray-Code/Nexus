@@ -526,6 +526,9 @@ def exercise_workspace_mouse_selector(qmp: QMP, serial_log: Path) -> None:
         print("Workspace taskbar selector test skipped below 960-pixel width")
         return
 
+    created_before = serial_log.read_text(
+        encoding="utf-8", errors="replace"
+    ).count("NEXUS WORKSPACE CREATED index=")
     taskbar_height = max(height // 11, 48)
     target_x = width - 211
     target_y = height - taskbar_height + 24
@@ -537,8 +540,9 @@ def exercise_workspace_mouse_selector(qmp: QMP, serial_log: Path) -> None:
     wait_for_predicate(
         serial_log,
         lambda log: (
-            "NEXUS WORKSPACE CREATED index=0x0000000000000002 "
-            "count=0x0000000000000002" in log
+            log.count("NEXUS WORKSPACE CREATED index=") > created_before
+            and "NEXUS WORKSPACE CREATED index=0x0000000000000002 "
+                "count=0x0000000000000002" in log
             and "NEXUS WORKSPACE TASKBAR SELECT BY MOUSE" in log
         ),
         "taskbar click creates and selects a virtual desktop",

@@ -273,12 +273,23 @@ bool nexus_virgl_encode_triangle(
         !virgl_bind_object(&builder, NEXUS_VIRGL_DSA_OBJECT, dsa))
         return false;
 
-    /* Bind the color surface and one full-target viewport. */
+    /* Bind the color surface before clearing the full target to black. */
     if (!virgl_push_command(&builder, NEXUS_VIRGL_CMD_SET_FRAMEBUFFER_STATE,
             0U, 3U) ||
         !virgl_push_word(&builder, 1U) ||
         !virgl_push_word(&builder, 0U) ||
         !virgl_push_word(&builder, surface)) return false;
+
+    if (!virgl_push_command(&builder, NEXUS_VIRGL_CMD_CLEAR, 0U,
+            NEXUS_VIRGL_CLEAR_PAYLOAD_DWORDS) ||
+        !virgl_push_word(&builder, NEXUS_VIRGL_PIPE_CLEAR_COLOR0) ||
+        !virgl_push_word(&builder, 0U) ||
+        !virgl_push_word(&builder, 0U) ||
+        !virgl_push_word(&builder, 0U) ||
+        !virgl_push_word(&builder, 0x3F800000U) ||
+        !virgl_push_word(&builder, 0U) ||
+        !virgl_push_word(&builder, 0x3FF00000U) ||
+        !virgl_push_word(&builder, 0U)) return false;
 
     const uint32_t half_width_bits =
         virgl_half_dimension_bits(description->width);

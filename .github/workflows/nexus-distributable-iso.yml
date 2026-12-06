@@ -38,6 +38,7 @@ jobs:
           timeout -k 10s 8m sudo apt-get update
           timeout -k 10s 8m sudo apt-get install -y --no-install-recommends \
             build-essential binutils curl git xorriso qemu-system-x86 ovmf \
+            libvirglrenderer1 libegl1 libegl-mesa0 libgl1-mesa-dri libgbm1 \
             file dosfstools mtools
 
       - name: Test bundled native and web Store entries
@@ -253,6 +254,20 @@ jobs:
             --disk /tmp/nexus-installed-uefi.img \
             --firmware-code /usr/share/OVMF/OVMF_CODE_4M.fd \
             --firmware-vars /usr/share/OVMF/OVMF_VARS_4M.fd
+
+      - name: Verify Virgl GPU triangle rendering and guest readback in the installed desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/nexus-virgl-vars.fd
+          python3 build/test-qemu-input.py \
+            --mode desktop \
+            --topology direct \
+            --virgl \
+            --disk /tmp/nexus-installed-uefi.img \
+            --disk-interface nvme \
+            --firmware-code /usr/share/OVMF/OVMF_CODE_4M.fd \
+            --firmware-vars /tmp/nexus-virgl-vars.fd
 
       - name: Verify separate motherboard and case front-panel USB root ports in installer and desktop
         shell: bash

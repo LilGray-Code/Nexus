@@ -514,6 +514,38 @@ def tap_qcode(qmp: QMP, key_name: str) -> None:
     }])
 
 
+def exercise_workspace_mouse_selector(qmp: QMP, serial_log: Path) -> None:
+    """Create another desktop by clicking the visible taskbar workspace control."""
+    positions = cursor_positions(
+        serial_log.read_text(encoding="utf-8", errors="replace")
+    )
+    if not positions:
+        raise RuntimeError("desktop cursor is unavailable before workspace mouse test")
+    _x, _y, width, height = positions[-1]
+    if width < 960:
+        print("Workspace taskbar selector test skipped below 960-pixel width")
+        return
+
+    taskbar_height = max(height // 11, 48)
+    target_x = width - 211
+    target_y = height - taskbar_height + 24
+    move_cursor_to(
+        qmp, serial_log, target_x, target_y,
+        "cursor movement to the virtual desktop taskbar selector",
+    )
+    click_left_mouse(qmp)
+    wait_for_predicate(
+        serial_log,
+        lambda log: (
+            "NEXUS WORKSPACE CREATED index=0x0000000000000002 "
+            "count=0x0000000000000002" in log
+            and "NEXUS WORKSPACE TASKBAR SELECT BY MOUSE" in log
+        ),
+        "taskbar click creates and selects a virtual desktop",
+    )
+    print("Mouse taskbar workspace selector created and selected a desktop")
+
+
 def exercise_workspace_shortcuts(qmp: QMP, serial_log: Path) -> None:
     """Create, switch, and close independent desktops through USB keyboard input."""
     def shortcut(key_name: str) -> None:
@@ -580,6 +612,7 @@ def exercise_workspace_shortcuts(qmp: QMP, serial_log: Path) -> None:
         "Win+Ctrl+F4 closes the active virtual desktop",
     )
     print("USB keyboard virtual desktop create/switch/close shortcuts passed")
+    exercise_workspace_mouse_selector(qmp, serial_log)
 
 
 def exercise_context_menu(qmp: QMP, serial_log: Path, mode: str) -> None:

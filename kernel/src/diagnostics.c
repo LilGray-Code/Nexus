@@ -498,21 +498,28 @@ static bool command_performance(char *out, size_t cap, size_t *len) {
     else
         append_text(out, cap, len, "none");
     append_text(out, cap, len, "; renderer ");
-    if (!virtio_gpu_active()) {
-        append_text(out, cap, len, "software framebuffer");
+    if (virtio_gpu_active()) {
+        append_text(out, cap, len,
+                    "CPU raster + VirtIO-GPU 2D scanout");
     } else {
-        append_text(out, cap, len, "VirtIO-GPU 2D");
-        struct nexus_virtio_gpu_3d_info gpu3d;
-        if (virtio_gpu_3d_get_info(&gpu3d) &&
-            gpu3d.command_submission_ready) {
-            append_text(out, cap, len, " + Virgl fenced-command path");
-            append_text(out, cap, len, " fences ");
-            append_u64(out, cap, len, gpu3d.last_submitted_fence);
-            append_text(out, cap, len, "/");
-            append_u64(out, cap, len, gpu3d.last_completed_fence);
-        } else {
-            append_text(out, cap, len, "; Virgl command path unavailable");
-        }
+        const struct nexus_gpu_info *display_gpu = gpu_primary_info();
+        append_text(out, cap, len, "CPU raster + ");
+        append_text(out, cap, len,
+            display_gpu != NULL && display_gpu->firmware_framebuffer_active
+                ? "firmware framebuffer scanout"
+                : "fallback framebuffer scanout");
+    }
+
+    append_text(out, cap, len, "; Virgl fenced-command submission ");
+    struct nexus_virtio_gpu_3d_info gpu3d;
+    if (virtio_gpu_3d_get_info(&gpu3d) &&
+        gpu3d.command_submission_ready) {
+        append_text(out, cap, len, "ready fences ");
+        append_u64(out, cap, len, gpu3d.last_submitted_fence);
+        append_text(out, cap, len, "/");
+        append_u64(out, cap, len, gpu3d.last_completed_fence);
+    } else {
+        append_text(out, cap, len, "unavailable");
     }
 
     append_text(out, cap, len, "; backbuffer ");

@@ -113,9 +113,14 @@ static bool process_kernel_mapping_probe(const char *stage,
     return false;
 }
 
-static void wipe_process_image(void) {
+static bool wipe_process_image(const char *stage) {
+    if (!process_kernel_mapping_probe(stage, process_image)) {
+        serial_write("PROCESS: refusing to wipe an unmapped image staging buffer\\r\\n");
+        return false;
+    }
     volatile uint8_t *bytes = process_image;
     for (size_t i = 0U; i < PROCESS_MAX_IMAGE_SIZE; ++i) bytes[i] = 0U;
+    return true;
 }
 
 static void clear_slot(struct nexus_process *process) {
@@ -345,7 +350,7 @@ static bool process_execute_file_internal(
         if (!vfs_read(&file, process_image + total_read, amount,
                       &bytes_read) || bytes_read == 0U) {
             vfs_close(&file);
-            wipe_process_image();
+            (void)wipe_process_image("wipe after file read failure");
             if (error != NULL) *error = NEXUS_PROCESS_ERROR_IO;
             return false;
         }
@@ -354,7 +359,7 @@ static bool process_execute_file_internal(
     vfs_close(&file);
 
     if (!has_available_slot()) {
-        wipe_process_image();
+        (void)wipe_process_image("wipe after process table full");
         if (error != NULL) *error = NEXUS_PROCESS_ERROR_TABLE_FULL;
         return false;
     }
@@ -363,7 +368,10 @@ static bool process_execute_file_internal(
     const bool spawned = process_spawn_elf(name, process_image, total_read, &pid);
     /* The ELF loader has copied the image into its address space; erase the
      * shared staging buffer before running untrusted user code. */
-    wipe_process_image();
+    if (!wipe_process_image("wipe after ELF load")) {
+        if (error != NULL) *error = NEXUS_PROCESS_ERROR_EXECUTION;
+        return false;
+    }
     if (!spawned) {
         if (error != NULL) *error = NEXUS_PROCESS_ERROR_BAD_ELF;
         return false;

@@ -8536,16 +8536,20 @@ void desktop_handle_input(const struct nexus_input_event *event) {
                 } else if (screen_width >= 960U &&
                     (uint64_t)pointer_x >= screen_width - 248U &&
                     (uint64_t)pointer_x < screen_width - 174U) {
+                    bool workspace_selected = false;
                     if (desktop_workspace_count <= 1U) {
-                        (void)desktop_workspace_create();
+                        workspace_selected = desktop_workspace_create();
                     } else {
                         const size_t next_workspace =
                             (desktop_active_workspace + 1U) %
                             desktop_workspace_count;
-                        (void)desktop_workspace_switch(next_workspace);
+                        workspace_selected =
+                            desktop_workspace_switch(next_workspace);
                     }
-                    serial_write("NEXUS WORKSPACE TASKBAR SELECT BY MOUSE\r\n");
-                    shell_click_handled = true;
+                    if (workspace_selected) {
+                        serial_write("NEXUS WORKSPACE TASKBAR SELECT BY MOUSE\r\n");
+                        shell_click_handled = true;
+                    }
                 } else {
                     for (size_t app = 0U; app < 6U; ++app) {
                         const uint64_t tab_x = 110U + (uint64_t)app * 86U;

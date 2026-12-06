@@ -149,8 +149,11 @@ static void test_triangle_draw_stream_layout(void) {
             ++clear_count;
             assert(payload == NEXUS_VIRGL_CLEAR_PAYLOAD_DWORDS);
             assert(stream[cursor] == NEXUS_VIRGL_PIPE_CLEAR_COLOR0);
-            assert(stream[cursor + 4U] == 0x3F800000U);
-            assert(stream[cursor + 6U] == 0x3FF00000U);
+            assert(stream[cursor + 1U] == 0U); /* red */
+            assert(stream[cursor + 4U] == 0U); /* alpha */
+            assert(stream[cursor + 5U] == 0U); /* depth low dword */
+            assert(stream[cursor + 6U] == 0x3FF00000U); /* double 1.0 high */
+            assert(stream[cursor + 7U] == 0U); /* stencil */
         } else if (command == NEXUS_VIRGL_CMD_SET_VIEWPORT_STATE) {
             ++viewport_count;
             assert(payload == 7U);

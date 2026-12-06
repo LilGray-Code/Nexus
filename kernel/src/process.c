@@ -115,7 +115,7 @@ static bool process_kernel_mapping_probe(const char *stage,
 
 static bool wipe_process_image(const char *stage) {
     if (!process_kernel_mapping_probe(stage, process_image)) {
-        serial_write("PROCESS: refusing to wipe an unmapped image staging buffer\\r\\n");
+        serial_write("PROCESS: refusing to wipe an unmapped image staging buffer\r\n");
         return false;
     }
     volatile uint8_t *bytes = process_image;

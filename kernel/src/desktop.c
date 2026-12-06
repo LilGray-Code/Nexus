@@ -834,6 +834,12 @@ struct desktop_window_rect {
 };
 
 #define DESKTOP_APP_COUNT 6U
+#define DESKTOP_WORKSPACE_MAX 4U
+static size_t desktop_workspace_count = 1U;
+static size_t desktop_active_workspace;
+static enum desktop_view desktop_workspace_views[DESKTOP_WORKSPACE_MAX] = {
+    DESKTOP_HOME, DESKTOP_HOME, DESKTOP_HOME, DESKTOP_HOME
+};
 struct desktop_app_window_state {
     bool valid;
     bool maximized;
@@ -846,7 +852,7 @@ struct desktop_app_window_state {
     uint64_t height;
 };
 static struct desktop_app_window_state
-    desktop_app_windows[DESKTOP_APP_COUNT];
+    desktop_app_windows[DESKTOP_WORKSPACE_MAX][DESKTOP_APP_COUNT];
 
 /* Compute one authoritative app-window rectangle for painting and hit tests.
  * Keeping this in one place prevents controls from drifting away from the
@@ -954,7 +960,8 @@ static void desktop_window_save_for_view(enum desktop_view view,
                                          bool preserve) {
     const size_t app = desktop_app_index_for_view(view);
     if (app >= DESKTOP_APP_COUNT) return;
-    struct desktop_app_window_state *saved = &desktop_app_windows[app];
+    struct desktop_app_window_state *saved =
+        &desktop_app_windows[desktop_active_workspace][app];
     saved->valid = preserve;
     if (!preserve) return;
     saved->maximized = window_maximized;
@@ -970,8 +977,10 @@ static void desktop_window_save_for_view(enum desktop_view view,
 static void desktop_window_restore_for_view(enum desktop_view view) {
     desktop_window_reset();
     const size_t app = desktop_app_index_for_view(view);
-    if (app >= DESKTOP_APP_COUNT || !desktop_app_windows[app].valid) return;
-    const struct desktop_app_window_state *saved = &desktop_app_windows[app];
+    if (app >= DESKTOP_APP_COUNT ||
+        !desktop_app_windows[desktop_active_workspace][app].valid) return;
+    const struct desktop_app_window_state *saved =
+        &desktop_app_windows[desktop_active_workspace][app];
     window_maximized = saved->maximized;
     window_positioned = saved->positioned;
     window_custom_size = saved->custom_size;
@@ -1870,6 +1879,7 @@ static void desktop_transition_view(enum desktop_view view,
             files_search_focus = false;
     }
     active_view = view;
+    desktop_workspace_views[desktop_active_workspace] = view;
     start_menu_open = false;
     start_menu_query_length = 0U;
     start_menu_query[0] = '\0';
@@ -1905,6 +1915,94 @@ static void desktop_open_view(enum desktop_view view) {
  */
 static void desktop_close_view(void) {
     desktop_transition_view(DESKTOP_HOME, false);
+}
+
+static void desktop_workspace_log(const char *action,
+                                    size_t workspace) {
+    serial_write("NEXUS WORKSPACE ");
+    serial_write(action);
+    serial_write(" index=");
+    serial_write_hex(workspace + 1U);
+    serial_write(" count=");
+    serial_write_hex(desktop_workspace_count);
+    serial_write("\r\n");
+}
+
+/* Save the visible app and its window placement before changing desktops. */
+static bool desktop_workspace_switch(size_t target) {
+    if (installer_session_mode || target >= desktop_workspace_count ||
+        target >= DESKTOP_WORKSPACE_MAX || target == desktop_active_workspace)
+        return false;
+
+    desktop_window_save_for_view(active_view, true);
+    desktop_workspace_views[desktop_active_workspace] = active_view;
+    desktop_active_workspace = target;
+
+    /* Force the regular view transition to restore the target workspace's
+     * independent per-app geometry and run its normal activation refresh.
+     */
+    active_view = DESKTOP_HOME;
+    desktop_window_reset();
+    start_menu_open = false;
+    desktop_context_menu_kind = DESKTOP_CONTEXT_NONE;
+    window_dragging = false;
+    window_resizing = false;
+    desktop_transition_view(desktop_workspace_views[target], false);
+    desktop_workspace_log("SWITCH", target);
+    return true;
+}
+
+static bool desktop_workspace_create(void) {
+    if (installer_session_mode ||
+        desktop_workspace_count >= DESKTOP_WORKSPACE_MAX) return false;
+
+    const size_t target = desktop_workspace_count;
+    desktop_workspace_views[target] = DESKTOP_HOME;
+    for (size_t app = 0U; app < DESKTOP_APP_COUNT; ++app)
+        desktop_app_windows[target][app] =
+            (struct desktop_app_window_state){0};
+    ++desktop_workspace_count;
+    if (!desktop_workspace_switch(target)) {
+        --desktop_workspace_count;
+        return false;
+    }
+    desktop_workspace_log("CREATED", target);
+    return true;
+}
+
+static bool desktop_workspace_close_active(void) {
+    if (installer_session_mode || desktop_workspace_count <= 1U ||
+        desktop_active_workspace >= desktop_workspace_count) return false;
+
+    const size_t removed = desktop_active_workspace;
+    for (size_t workspace = removed;
+         workspace + 1U < desktop_workspace_count; ++workspace) {
+        desktop_workspace_views[workspace] =
+            desktop_workspace_views[workspace + 1U];
+        for (size_t app = 0U; app < DESKTOP_APP_COUNT; ++app) {
+            desktop_app_windows[workspace][app] =
+                desktop_app_windows[workspace + 1U][app];
+        }
+    }
+
+    --desktop_workspace_count;
+    for (size_t app = 0U; app < DESKTOP_APP_COUNT; ++app)
+        desktop_app_windows[desktop_workspace_count][app] =
+            (struct desktop_app_window_state){0};
+    desktop_workspace_views[desktop_workspace_count] = DESKTOP_HOME;
+
+    desktop_active_workspace = removed < desktop_workspace_count
+        ? removed : desktop_workspace_count - 1U;
+    active_view = DESKTOP_HOME;
+    desktop_window_reset();
+    start_menu_open = false;
+    desktop_context_menu_kind = DESKTOP_CONTEXT_NONE;
+    window_dragging = false;
+    window_resizing = false;
+    desktop_transition_view(
+        desktop_workspace_views[desktop_active_workspace], false);
+    desktop_workspace_log("CLOSED", removed);
+    return true;
 }
 
 static void desktop_open_app(size_t app_index) {
@@ -1986,7 +2084,7 @@ static void desktop_draw_taskbar(uint64_t bottom_bar) {
             graphics_fill_rect(x + 8U, y + bottom_bar - 3U,
                                tab_width - 16U, 2U,
                                accents[i][0], accents[i][1], accents[i][2]);
-        else if (desktop_app_windows[i].valid)
+        else if (desktop_app_windows[desktop_active_workspace][i].valid)
             graphics_fill_circle(x + tab_width / 2U,
                                  y + bottom_bar - 4U, 2U,
                                  accents[i][0], accents[i][1], accents[i][2]);
@@ -4655,8 +4753,15 @@ bool desktop_show(const struct limine_framebuffer *framebuffer) {
     window_custom_size = false;
     window_position_x = 0U;
     window_position_y = 0U;
-    for (size_t app = 0U; app < DESKTOP_APP_COUNT; ++app)
-        desktop_app_windows[app] = (struct desktop_app_window_state){0};
+    desktop_workspace_count = 1U;
+    desktop_active_workspace = 0U;
+    for (size_t workspace = 0U;
+         workspace < DESKTOP_WORKSPACE_MAX; ++workspace) {
+        desktop_workspace_views[workspace] = DESKTOP_HOME;
+        for (size_t app = 0U; app < DESKTOP_APP_COUNT; ++app)
+            desktop_app_windows[workspace][app] =
+                (struct desktop_app_window_state){0};
+    }
     pointer_x = (int64_t)(screen_width / 2U);
     pointer_y = (int64_t)(screen_height / 2U);
     pointer_remainder_x = 0;
@@ -9318,6 +9423,30 @@ void desktop_handle_input(const struct nexus_input_event *event) {
         draw_shell();
         draw_pointer();
         return;
+    }
+    if (keyboard_windows && keyboard_left_control &&
+        event->scancode != 0x5BU && event->scancode != 0x5CU &&
+        active_view != DESKTOP_INSTALLER) {
+        bool handled = true;
+        if (event->scancode == 0x4BU) {
+            if (desktop_active_workspace > 0U)
+                (void)desktop_workspace_switch(desktop_active_workspace - 1U);
+        } else if (event->scancode == 0x4DU) {
+            if (desktop_active_workspace + 1U < desktop_workspace_count)
+                (void)desktop_workspace_switch(desktop_active_workspace + 1U);
+        } else if (event->scancode == 0x20U) {
+            (void)desktop_workspace_create(); /* Win+Ctrl+D */
+        } else if (event->scancode == 0x3EU) {
+            (void)desktop_workspace_close_active(); /* Win+Ctrl+F4 */
+        } else {
+            handled = false;
+        }
+        if (handled) {
+            keyboard_windows_used = true;
+            draw_shell();
+            draw_pointer();
+            return;
+        }
     }
     if (keyboard_windows && event->scancode != 0x5BU &&
         event->scancode != 0x5CU &&

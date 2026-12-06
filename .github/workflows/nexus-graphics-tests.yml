@@ -38,9 +38,9 @@ jobs:
 
       - name: Compile and run Virgl clear and triangle draw protocol tests
         run: |
-          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \\
-            -Ikernel/src kernel/src/virgl_protocol.c \\
-            kernel/tests/virgl_protocol_test.c \\
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/virgl_protocol.c \
+            kernel/tests/virgl_protocol_test.c \
             -o /tmp/nexus-virgl-protocol-test
           /tmp/nexus-virgl-protocol-test
 

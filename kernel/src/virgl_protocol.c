@@ -146,17 +146,17 @@ bool nexus_virgl_encode_triangle(
     const struct nexus_virgl_triangle_desc *description,
     size_t *stream_dwords) {
     static const char vertex_shader_text[] =
-        "VERT\\n"
-        "DCL IN[0]\\n"
-        "DCL OUT[0], POSITION\\n"
-        "MOV OUT[0], IN[0]\\n"
-        "END\\n";
+        "VERT\n"
+        "DCL IN[0]\n"
+        "DCL OUT[0], POSITION\n"
+        "MOV OUT[0], IN[0]\n"
+        "END\n";
     static const char fragment_shader_text[] =
-        "FRAG\\n"
-        "DCL OUT[0], COLOR\\n"
-        "IMM[0] FLT32 { 0.15, 0.65, 1.0, 1.0 }\\n"
-        "MOV OUT[0], IMM[0]\\n"
-        "END\\n";
+        "FRAG\n"
+        "DCL OUT[0], COLOR\n"
+        "IMM[0] FLT32 { 0.15, 0.65, 1.0, 1.0 }\n"
+        "MOV OUT[0], IMM[0]\n"
+        "END\n";
 
     if (stream == NULL || description == NULL || stream_dwords == NULL ||
         stream_capacity_dwords == 0U ||

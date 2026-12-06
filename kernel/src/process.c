@@ -214,6 +214,10 @@ bool process_init(void) {
         }
         clear_slot(&processes[i]);
     }
+    if (!process_kernel_mapping_probe("init image buffer", process_image)) {
+        serial_write("PROCESS: refusing to start with an unmapped image staging buffer\r\n");
+        return false;
+    }
     next_pid = 1U;
     process_initialized = true;
     serial_write("NEXUS PROCESS TABLE READY\r\n");
@@ -289,6 +293,11 @@ bool process_run(uint32_t pid, uint64_t *exit_status) {
     if (!process_kernel_mapping_probe("after address-space reclaim",
                                       &process->exit_status)) {
         serial_write("PROCESS: kernel mapping lost during address-space reclaim\r\n");
+        return false;
+    }
+    if (!process_kernel_mapping_probe("image buffer after address-space reclaim",
+                                      process_image)) {
+        serial_write("PROCESS: image staging mapping lost during address-space reclaim\r\n");
         return false;
     }
     process->address_space = 0U;

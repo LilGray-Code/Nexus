@@ -145,13 +145,13 @@ bool nexus_virgl_encode_triangle(
     uint32_t *stream, size_t stream_capacity_dwords,
     const struct nexus_virgl_triangle_desc *description,
     size_t *stream_dwords) {
-    static const char vertex_shader[] =
+    static const char vertex_shader_text[] =
         "VERT\\n"
         "DCL IN[0]\\n"
         "DCL OUT[0], POSITION\\n"
         "MOV OUT[0], IN[0]\\n"
         "END\\n";
-    static const char fragment_shader[] =
+    static const char fragment_shader_text[] =
         "FRAG\\n"
         "DCL OUT[0], COLOR\\n"
         "IMM[0] FLT32 { 0.15, 0.65, 1.0, 1.0 }\\n"
@@ -177,8 +177,8 @@ bool nexus_virgl_encode_triangle(
     }
 
     const uint32_t surface = description->object_handles[0];
-    const uint32_t vertex_shader = description->object_handles[1];
-    const uint32_t fragment_shader = description->object_handles[2];
+    const uint32_t vertex_shader_handle = description->object_handles[1];
+    const uint32_t fragment_shader_handle = description->object_handles[2];
     const uint32_t vertex_elements = description->object_handles[3];
     const uint32_t rasterizer = description->object_handles[4];
     const uint32_t blend = description->object_handles[5];
@@ -191,17 +191,17 @@ bool nexus_virgl_encode_triangle(
     };
 
     /* Vertex shader: pass clip-space position through to the rasterizer. */
-    if (!virgl_emit_shader(&builder, vertex_shader, 0U,
-                           vertex_shader, sizeof(vertex_shader)) ||
+    if (!virgl_emit_shader(&builder, vertex_shader_handle, 0U,
+                           vertex_shader_text, sizeof(vertex_shader_text)) ||
         !virgl_push_command(&builder, NEXUS_VIRGL_CMD_BIND_SHADER, 0U, 2U) ||
-        !virgl_push_word(&builder, vertex_shader) ||
+        !virgl_push_word(&builder, vertex_shader_handle) ||
         !virgl_push_word(&builder, 0U)) return false;
 
     /* Fragment shader emits one flat cyan color to render-target zero. */
-    if (!virgl_emit_shader(&builder, fragment_shader, 1U,
-                           fragment_shader, sizeof(fragment_shader)) ||
+    if (!virgl_emit_shader(&builder, fragment_shader_handle, 1U,
+                           fragment_shader_text, sizeof(fragment_shader_text)) ||
         !virgl_push_command(&builder, NEXUS_VIRGL_CMD_BIND_SHADER, 0U, 2U) ||
-        !virgl_push_word(&builder, fragment_shader) ||
+        !virgl_push_word(&builder, fragment_shader_handle) ||
         !virgl_push_word(&builder, 1U)) return false;
 
     /* BGRA8 surface attached to the caller's guest-backed 3D texture. */
@@ -333,9 +333,9 @@ bool nexus_virgl_encode_triangle(
         !virgl_destroy_object(&builder, NEXUS_VIRGL_BLEND_OBJECT, blend) ||
         !virgl_destroy_object(&builder, NEXUS_VIRGL_DSA_OBJECT, dsa) ||
         !virgl_destroy_object(&builder, NEXUS_VIRGL_SHADER_OBJECT,
-                              vertex_shader) ||
+                              vertex_shader_handle) ||
         !virgl_destroy_object(&builder, NEXUS_VIRGL_SHADER_OBJECT,
-                              fragment_shader)) return false;
+                              fragment_shader_handle)) return false;
 
     *stream_dwords = builder.count;
     return true;

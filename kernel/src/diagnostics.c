@@ -13,6 +13,7 @@
 #include "timer.h"
 #include "trace.h"
 #include "frame_clock.h"
+#include "gpu.h"
 #include "graphics.h"
 #include "input.h"
 #include "virtio_gpu.h"
@@ -425,6 +426,63 @@ static bool command_trace(char *out, size_t cap, size_t *len) {
     return true;
 }
 
+static bool command_gpu(char *out, size_t cap, size_t *len) {
+    const uint32_t count = gpu_adapter_count();
+    append_text(out, cap, len, "GPU adapters ");
+    append_u64(out, cap, len, count);
+
+    bool hardware_2d = false;
+    bool hardware_3d = false;
+    bool virgl_submit = false;
+    bool firmware_scanout = false;
+    const uint32_t bounded_count = count < NEXUS_GPU_MAX_ADAPTERS
+        ? count : NEXUS_GPU_MAX_ADAPTERS;
+
+    for (uint32_t i = 0U; i < bounded_count; ++i) {
+        const struct nexus_gpu_info *info = gpu_adapter_at(i);
+        if (info == NULL || !info->present) continue;
+        hardware_2d = hardware_2d || info->hardware_2d_acceleration;
+        hardware_3d = hardware_3d || info->hardware_3d_acceleration;
+        virgl_submit = virgl_submit || info->virgl_command_submission_ready;
+        firmware_scanout = firmware_scanout ||
+                           info->firmware_framebuffer_active;
+
+        append_text(out, cap, len, "; [");
+        append_u64(out, cap, len, i);
+        append_text(out, cap, len, "] ");
+        append_text(out, cap, len, info->family_name != NULL
+            ? info->family_name : "unclassified display adapter");
+        append_text(out, cap, len, " PCI ");
+        append_hex(out, cap, len, info->vendor_id);
+        append_text(out, cap, len, ":");
+        append_hex(out, cap, len, info->device_id);
+        append_text(out, cap, len, " 2D/");
+        append_text(out, cap, len,
+                    info->hardware_2d_acceleration ? "yes" : "no");
+        append_text(out, cap, len, " 3D/");
+        append_text(out, cap, len,
+                    info->hardware_3d_acceleration ? "yes" : "no");
+        if (info->firmware_framebuffer_active)
+            append_text(out, cap, len, " firmware-scanout");
+        if (info->virgl_command_submission_ready)
+            append_text(out, cap, len, " Virgl-fenced-submit");
+    }
+
+    append_text(out, cap, len, "; active hardware 2D/3D ");
+    append_text(out, cap, len, hardware_2d ? "yes" : "no");
+    append_text(out, cap, len, "/");
+    append_text(out, cap, len, hardware_3d ? "yes" : "no");
+    append_text(out, cap, len, "; firmware scanout ");
+    append_text(out, cap, len, firmware_scanout ? "yes" : "no");
+    append_text(out, cap, len, "; Virgl fenced submission ");
+    append_text(out, cap, len, virgl_submit ? "yes" : "no");
+    if (count > bounded_count) {
+        append_text(out, cap, len, "; additional adapters omitted ");
+        append_u64(out, cap, len, count - bounded_count);
+    }
+    return true;
+}
+
 static bool command_performance(char *out, size_t cap, size_t *len) {
     append_text(out, cap, len, "display ");
     append_u64(out, cap, len, graphics_width());
@@ -433,6 +491,12 @@ static bool command_performance(char *out, size_t cap, size_t *len) {
     append_text(out, cap, len, " pitch ");
     append_u64(out, cap, len, graphics_pitch());
 
+    append_text(out, cap, len, "; primary adapter ");
+    const struct nexus_gpu_info *primary_gpu = gpu_primary_info();
+    if (primary_gpu != NULL && primary_gpu->name != NULL)
+        append_text(out, cap, len, primary_gpu->name);
+    else
+        append_text(out, cap, len, "none");
     append_text(out, cap, len, "; renderer ");
     if (!virtio_gpu_active()) {
         append_text(out, cap, len, "software framebuffer");
@@ -511,6 +575,9 @@ bool nexus_diagnostics_command(const char *command,
     if (text_equal(command, "logs") || text_equal(command, "dmesg"))
         return command_logs(output, capacity, &length);
     if (text_equal(command, "trace")) return command_trace(output, capacity, &length);
+    if (text_equal(command, "gpu") ||
+        text_equal(command, "graphics-adapters"))
+        return command_gpu(output, capacity, &length);
     if (text_equal(command, "performance") ||
         text_equal(command, "perf") ||
         text_equal(command, "displaydiag"))

@@ -593,6 +593,8 @@ jobs:
           cat uefi-serial.log
           grep -q "BOOT MEDIA: optical source is not a registered disk" uefi-serial.log
           grep -q "NEXUS GDT TSS READY" uefi-serial.log
+          grep -q "NEXUS KERNEL IMAGE MAPPINGS READY" uefi-serial.log
+          grep -q "NEXUS PROCESS TABLE READY" uefi-serial.log
           grep -q "CPU: XSAVE AVX/YMM state enabled for native apps" uefi-serial.log
           grep -Eq "NEXUS AC97 AUDIO READY|AUDIO: no supported AC97 device initialized" uefi-serial.log
           grep -q "INSTALLER: verified kernel, UEFI loader, BIOS stage-2, and system-pack payloads available" uefi-serial.log
@@ -857,6 +859,8 @@ jobs:
           cat bios-serial.log
           grep -q "BOOT MEDIA: optical source is not a registered disk" bios-serial.log
           grep -q "NEXUS GDT TSS READY" bios-serial.log
+          grep -q "NEXUS KERNEL IMAGE MAPPINGS READY" bios-serial.log
+          grep -q "NEXUS PROCESS TABLE READY" bios-serial.log
           grep -q "INSTALLER: verified kernel, UEFI loader, BIOS stage-2, and system-pack payloads available" bios-serial.log
           grep -q "NEXUS ELF64 STATIC-PIE VALIDATION READY" bios-serial.log
           grep -q "NEXUS USER MODE SELFTEST READY" bios-serial.log

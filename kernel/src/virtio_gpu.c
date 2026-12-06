@@ -1365,6 +1365,7 @@ static bool gpu_resource_attach_backing(uint32_t resource_id,
         copy_bytes(backing, (const uint8_t *)initial_data, byte_count);
 
     bool attached = false;
+    bool attach_attempted = false;
     gpu_resource_table_lock();
     const size_t slot = gpu_find_tracked_resource(resource_id);
     if (slot < VIRTIO_GPU_MAX_3D_RESOURCES &&
@@ -1380,17 +1381,24 @@ static bool gpu_resource_attach_backing(uint32_t resource_id,
                 .padding = 0U
             }
         };
-        if (submit_command(&request, sizeof(request))) {
-            tracked_resources[slot].backing_attached = true;
-            tracked_resources[slot].backing_physical = physical;
-            tracked_resources[slot].backing_pages = pages;
-            attached = true;
-        }
+        /* A timeout is ambiguous: the device may have accepted the attach
+         * without returning its response. Keep ownership pessimistically;
+         * cleanup requires a successful DETACH_BACKING before page reuse.
+         */
+        tracked_resources[slot].backing_attached = true;
+        tracked_resources[slot].backing_physical = physical;
+        tracked_resources[slot].backing_pages = pages;
+        attach_attempted = true;
+        attached = submit_command(&request, sizeof(request));
     }
     gpu_resource_table_unlock();
 
-    if (!attached && !memory_free_contiguous_pages(physical, pages))
-        serial_write("VIRTIO GPU: failed to reclaim unattached guest backing pages\r\n");
+    if (!attach_attempted) {
+        if (!memory_free_contiguous_pages(physical, pages))
+            serial_write("VIRTIO GPU: failed to reclaim unused guest backing pages\r\n");
+    } else if (!attached) {
+        serial_write("VIRTIO GPU: backing attach response ambiguous; retaining pages until host detach\r\n");
+    }
     return attached;
 }
 
@@ -1463,10 +1471,13 @@ bool virtio_gpu_3d_draw_triangle(uint64_t destination_x,
         height > graphics_height() - destination_y) return false;
 
     const uint32_t render_target_bytes = width * height * 4U;
-    static const float triangle_vertices[9] = {
-         0.0F,  0.72F, 0.0F,
-        -0.68F, -0.58F, 0.0F,
-         0.68F, -0.58F, 0.0F
+    /* IEEE-754 binary32 clip-space positions as integers: the kernel
+     * freestanding build intentionally emits no floating-point/SSE code.
+     */
+    static const uint32_t triangle_vertices[9] = {
+        0x00000000U, 0x3F3851ECU, 0x00000000U,
+        0xBF2E147BU, 0xBF147AE1U, 0x00000000U,
+        0x3F2E147BU, 0xBF147AE1U, 0x00000000U
     };
 
     const struct nexus_virtio_gpu_3d_resource_desc render_target = {

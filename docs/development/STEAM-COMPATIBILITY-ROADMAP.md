@@ -1,6 +1,6 @@
 # Nexus Game and Steam Compatibility Roadmap
 
-**Status snapshot:** 2026-12-02  
+**Status snapshot:** 2026-12-06  
 **Architecture constraint:** Nexus remains its own x86-64 operating system and custom kernel. This roadmap does not replace it with a Linux distribution.
 
 ## What is implemented today
@@ -12,8 +12,8 @@ The current branch has a working foundation for small Nexus-native applications,
 - Firmware-framebuffer display and VirtIO-GPU 2D scanout/presentation. Rendering is still CPU-side; this is not a Vulkan/OpenGL/Direct3D implementation.
 - PS/2 and xHCI boot-keyboard/mouse input, plus standard USB HID gamepads through xHCI. USB gamepad descriptors support up to eight input Report IDs, eight Generic Desktop axes, 32 button usages, and a hat/D-pad; independent reports merge into one controller snapshot. Standard Bluetooth LE HOGP gamepads reuse the same parser and are routed by GATT Report Reference handle after the existing encrypted-link gate. The common queue retains the latest unread snapshot per controller and preserves disconnect-before-reconnect order. This is not proprietary XInput, Classic BR/EDR gamepad HIDP, rumble/force feedback, arbitrary composite-gamepad interface support, or physical certification.
 - Network foundations including Ethernet device drivers, TCP/HTTP, and an Mbed TLS-backed HTTPS client.
-- NXFS v2 persistence, with a deliberate 1 MiB per-file and 64-entry limit. The installer boot-payload limit is separately 2 MiB and should not be confused with NXFS file capacity.
-- A first .NUP application package format and signed-catalog parser. They are not a production app store: a production Ed25519 verifier/keyring and HTTPS catalog/package download-to-install path are still missing.
+- NXFS v2 persistence with up to 256 MiB per file on sufficiently large new Data partitions, compatibility with older 1 MiB/4 MiB volume limits, and a fixed 64-entry metadata table. The installer boot-payload limit is separately 2 MiB and should not be confused with NXFS file capacity.
+- A first .NUP application package format and signed-catalog parser. They are not a production app store: a production Ed25519 verifier/keyring and HTTPS catalog/package download-to-install path are still missing. Native application execution now stages static ELF images in explicitly allocated pages with a 16 MiB image limit; execution is still synchronous and does not provide a dynamic linker.
 
 See [Native App SDK](NATIVE-APP-SDK.md) and [Software Ecosystem](SOFTWARE-ECOSYSTEM.md).
 
@@ -23,7 +23,7 @@ Steam is not just a browser or a downloadable executable. The Linux Steam client
 
 The current Nexus native ABI is intentionally much smaller. It does not provide Linux syscall compatibility, POSIX process semantics, a dynamic linker, shared libraries, mmap, clone, futex, epoll, Linux ioctl/device interfaces, or the usual /proc, /sys, and /dev contracts. The scheduler has a validated timer-IRQ preemption path for isolated kernel-thread self-tests, but preemption remains opt-in and shared kernel services are not yet safe for unrestricted preemptive concurrency; the native process runner still executes one foreground app synchronously. A minimal AC'97 48 kHz stereo PCM playback path is now present, but there is no audio capture, multi-stream mixer, userspace audio server, or general HDA driver. There is still no hardware-accelerated 3D API.
 
-The storage limits are also far below game requirements: current NXFS v2 files are at most 1 MiB each, packages accept one static ELF payload up to 1 MiB, and the volume has 64 entries. Most game installations are far larger and contain many files.
+The storage/software-delivery limits are also far below game requirements: NXFS v2 allows files up to 256 MiB on sufficiently large volumes but has only 64 metadata entries; the .NUP package payload remains capped at 4 MiB; and the synchronous native ELF launcher is limited to 16 MiB per image. Most game installations are multi-gigabyte and contain many thousands of files.
 
 Therefore **the Steam client and commercial Steam games are not supported at this stage**. The new gamepad API is one prerequisite, not Steam compatibility.
 
@@ -34,7 +34,7 @@ Therefore **the Steam client and commercial Steam games are not supported at thi
 - Complete repeatable BIOS and UEFI boot/install tests before increasing concurrency.
 - Add safe preemptive scheduling from a validated interrupt/trap context, with per-thread kernel stacks, correct FPU/SSE context ownership, and synchronization around shared kernel state.
 - Add independently addressable user processes, process lifecycle, blocking waits, exit/reap semantics, per-process handles, and a real foreground/windowed task model.
-- Replace fixed, small process-image assumptions with bounded virtual-memory regions and page-backed allocation. Add page-fault handling, guard pages, mmap/unmap primitives, copy-on-write where justified, and robust out-of-memory behavior.
+- The native ELF staging image is now page-backed rather than a large static .bss array, with a 16 MiB cap. Continue with bounded virtual-memory regions, demand-paged executable mappings, page-fault handling, guard pages, mmap/unmap primitives, copy-on-write where justified, and robust out-of-memory recovery.
 - Add SMP-safe allocator, scheduler, VFS, and driver synchronization before enabling multiple CPUs.
 
 **Acceptance tests:** preemption stress tests, process isolation tests, address-space fault tests, repeated process creation/reaping, and QEMU BIOS/UEFI boot under load.

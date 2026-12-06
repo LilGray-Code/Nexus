@@ -179,7 +179,7 @@ framebuffer desktop; it is not a Linux, Debian, or FreeBSD distribution.
   sorting by name, file type, or size with the `S` key. Regular files support
   persistent rename (`R`), copy (`C`), and move (`M`). The selected file can
   also be launched with the Files toolbar's Run ELF action or `Ctrl+Enter`.
-  This uses the native Nexus ELF64 loader for static ET_EXEC or constrained static PIE, has a 1 MiB image limit and a
+  This uses the native Nexus ELF64 loader for static ET_EXEC or constrained static PIE, has a 16 MiB image limit backed by explicitly allocated staging pages and a
   15-character process-name limit, executes synchronously, and displays PID,
   exit status, and a bounded capture of the program's `write(1, ...)` output
   in Files while continuing to mirror output to serial. It is not a Windows

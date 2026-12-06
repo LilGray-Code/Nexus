@@ -12,7 +12,7 @@ Built-in commands currently include:
 |---|---|
 | `help`, `about` | Show command summary and OS identity |
 | `mem`, `uptime`, `diag` | Physical-memory and runtime summary |
-| `cpu`, `pci`, `hardware` | CPU and PCI hardware inventory |
+| `cpu`, `pci`, `hardware` | CPU and PCI hardware inventory |\n| `gpu`, `graphics-adapters` | Enumerate display adapters, PCI IDs, firmware scanout, and separately labelled 2D/3D acceleration and Virgl fenced-submit capabilities |
 | `drivers` | Driver/device bind-state counts |
 | `driverlist`, `drivererrors` | Registered driver versions and recent probe/dependency failures |
 | `driverrescan` | Retry retained failed or unsupported device records |
@@ -49,11 +49,11 @@ Capture is non-blocking: a contended append is dropped instead of spinning while
 
 The diagnostics commands query existing kernel inventories and do not reprogram hardware:
 
-- **CPU:** CPUID vendor, family/model/stepping, core/logical counts, and an explicitly labelled hardware AVX2 capability bit. It does not report a live CPU frequency or temperature.
+- **CPU:** CPUID vendor, family/model/stepping, core/logical counts, and an explicitly labelled hardware AVX2 capability bit. It does not report a live CPU frequency or temperature.\n- **GPU:** `gpu` lists retained PCI display adapters and their vendor/device IDs, family classification, firmware scanout state, hardware 2D/3D acceleration flags, and Virgl fenced-command submission availability. PCI recognition or a Virgl command fence is not proof of general-purpose GPU rendering; Nexus does not currently expose an OpenGL/Vulkan driver or a GPU-rendered desktop.
 - **PCI:** enumerated function count and the number retained in the bounded inventory table. `hardware` combines CPU, PCI, and driver-binding summaries.
 - **Drivers:** `drivers` shows PnP state counts; `driverlist` shows registered descriptors, versions, load state and bind/failure counters; `drivererrors` shows recent failed/blocked candidates. `driverrescan` retries retained records. `driverload NAME` requires a known descriptor and loaded dependencies. `driverunload NAME` refuses while a driver has active bindings or loaded dependents. These commands manage statically linked in-tree descriptors; they do not install an external binary driver package.
 - **Network:** registered interface count, first interface name, medium, and link status. `net` separately reports configured IPv4 and gateway values. `dns HOST` checks IPv4 DNS resolution. The current tools do not yet provide ping, packet capture, Wi-Fi RF survey, throughput testing, or TLS certificate-chain analysis.
-- **Storage:** controller/device counts, first device name, read-only capability and mounted state. It does not issue writes, benchmarks, SMART/NVMe health commands, or filesystem repair.\n- **Performance:** `performance` reports current framebuffer dimensions/pitch, whether the system is using the software framebuffer or VirtIO-GPU 2D path, whether fenced Virgl command submission is available, render-backbuffer state, frame-clock presentation count/target cadence/skipped deadlines/maximum lateness, and dropped input events. Virgl command availability is not proof that a physical GPU rendered the desktop or that a general OpenGL/Vulkan pipeline exists.
+- **Storage:** controller/device counts, first device name, read-only capability and mounted state. It does not issue writes, benchmarks, SMART/NVMe health commands, or filesystem repair.\n- **Performance:** `performance` reports current framebuffer dimensions/pitch and primary adapter, whether the system is using the software framebuffer or VirtIO-GPU 2D path, whether fenced Virgl command submission is available, render-backbuffer state, frame-clock presentation count/target cadence/skipped deadlines/maximum lateness, and dropped input events. Virgl command availability is not proof that a physical GPU rendered the desktop or that a general OpenGL/Vulkan pipeline exists.
 
 Settings remains the graphical configuration surface. The existing categories include Personalization, Display, Input, Accessibility, System, Devices, Network, Storage, Power, Security, Applications, and About. Persistent desktop preferences use the Nexus Data configuration path; without a writable Data volume, settings that require persistence may remain session-only or unavailable.
 

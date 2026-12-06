@@ -2094,7 +2094,7 @@ static void desktop_draw_taskbar(uint64_t bottom_bar) {
         char workspace_label[9] = {
             'D', 'E', 'S', 'K', ' ',
             (char)('1' + desktop_active_workspace), '/',
-            (char)('1' + desktop_workspace_count - 1U), '\\0'
+            (char)('1' + desktop_workspace_count - 1U), '\0'
         };
         graphics_draw_text(screen_width - 238U,
             button_y + button_h / 2U - 4U, workspace_label, 1U,

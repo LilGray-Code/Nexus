@@ -407,6 +407,15 @@ static bool submit_command_raw(const void *command,
         serial_write(" used=");
         serial_write_hex(control_queue.last_used_index);
         serial_write("\r\n");
+        /* A timeout leaves device ownership of the submitted DMA pair
+         * ambiguous. Quarantine the transport and force firmware fallback;
+         * do not submit more work or recycle memory the device may still own.
+         */
+        active = false;
+        virgl_context_created = false;
+        virgl_command_submission_ready = false;
+        gpu_set_virtio_3d_submission_ready(false, 0U);
+        virtio_pci_fail(&transport);
         gpu_command_queue_unlock();
         return false;
     }
@@ -949,7 +958,15 @@ bool virtio_gpu_start(uint64_t width, uint64_t height,
                VIRTIO_GPU_RESPONSE_OFFSET + VIRTIO_GPU_RESPONSE_CAPACITY);
 
     active = true;
-    (void)gpu_query_display_info(width, height);
+    if (!gpu_query_display_info(width, height)) {
+        active = false;
+        if (transport.opened) virtio_pci_fail(&transport);
+        /* Keep command/queue DMA allocations pinned after a failed query:
+         * a timed-out device may still own one of their descriptors.
+         */
+        serial_write("VIRTIO GPU: initial display query failed; firmware framebuffer fallback selected\r\n");
+        return false;
+    }
     uint64_t desktop_width = width;
     uint64_t desktop_height = height;
     if (!gpu_compute_display_extent(width, height,

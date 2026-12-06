@@ -11,7 +11,7 @@
 #include <stdint.h>
 
 #define PROCESS_KERNEL_STACK_SIZE 16384U
-#define PROCESS_MAX_IMAGE_SIZE (1024U * 1024U)
+#define PROCESS_MAX_IMAGE_SIZE (16U * 1024U * 1024U)
 
 struct nexus_process {
     uint32_t pid;
@@ -28,8 +28,11 @@ struct nexus_process {
 static struct nexus_process processes[NEXUS_PROCESS_MAX];
 static uint32_t next_pid = 1U;
 static bool process_initialized;
-static uint8_t process_image[PROCESS_MAX_IMAGE_SIZE]
-    __attribute__((aligned(16)));
+/* Store application images in explicitly owned physical pages.
+ * HHDM access avoids relying on a large contiguous static kernel .bss span. */
+static uint8_t *process_image;
+static uint64_t process_image_physical;
+static uint64_t process_image_page_count;
 
 #define PROCESS_PTE_PRESENT 0x001ULL
 #define PROCESS_PTE_LARGE   0x080ULL
@@ -114,8 +117,12 @@ static bool process_kernel_mapping_probe(const char *stage,
 }
 
 static bool wipe_process_image(const char *stage) {
-    if (!process_kernel_mapping_probe(stage, process_image)) {
-        serial_write("PROCESS: refusing to wipe an unmapped image staging buffer\r\n");
+    if (process_image == NULL || process_image_physical == 0U ||
+        process_image_page_count == 0U ||
+        !process_kernel_mapping_probe(stage, process_image) ||
+        !process_kernel_mapping_probe("image staging buffer final byte",
+            process_image + PROCESS_MAX_IMAGE_SIZE - 1U)) {
+        serial_write("PROCESS: refusing to wipe an invalid image staging buffer\r\n");
         return false;
     }
     volatile uint8_t *bytes = process_image;
@@ -214,12 +221,71 @@ bool process_init(void) {
         }
         clear_slot(&processes[i]);
     }
-    if (!process_kernel_mapping_probe("init image buffer", process_image)) {
-        serial_write("PROCESS: refusing to start with an unmapped image staging buffer\r\n");
+
+    /* Keep the 16 MiB native-image staging area out of kernel .bss. Allocate
+     * its pages explicitly, validate ownership, and address them through the
+     * HHDM so firmware omissions in large kernel segments cannot corrupt the
+     * process loader's wipe/copy path.
+     */
+    if (process_image_physical != 0U || process_image != NULL) {
+        if (process_image_physical == 0U || process_image_page_count == 0U ||
+            !memory_free_contiguous_pages(process_image_physical,
+                                          process_image_page_count)) {
+            serial_write("PROCESS: previous image staging allocation could not be released\r\n");
+            return false;
+        }
+        process_image = NULL;
+        process_image_physical = 0U;
+        process_image_page_count = 0U;
+    }
+
+    process_image_page_count =
+        (PROCESS_MAX_IMAGE_SIZE + NEXUS_PAGE_SIZE - 1U) / NEXUS_PAGE_SIZE;
+    if (!memory_alloc_contiguous_pages(process_image_page_count, 0U,
+                                       &process_image_physical)) {
+        process_image_page_count = 0U;
+        serial_write("PROCESS: unable to allocate native image staging pages\r\n");
         return false;
     }
+    process_image = (uint8_t *)memory_phys_to_virt(process_image_physical);
+    if (process_image == NULL) {
+        (void)memory_free_contiguous_pages(process_image_physical,
+                                           process_image_page_count);
+        process_image_physical = 0U;
+        process_image_page_count = 0U;
+        serial_write("PROCESS: native image staging pages have no HHDM mapping\r\n");
+        return false;
+    }
+    for (uint64_t page = 0U; page < process_image_page_count; ++page) {
+        if (!memory_page_is_allocated(
+                process_image_physical + page * NEXUS_PAGE_SIZE)) {
+            (void)memory_free_contiguous_pages(process_image_physical,
+                                               process_image_page_count);
+            process_image = NULL;
+            process_image_physical = 0U;
+            process_image_page_count = 0U;
+            serial_write("PROCESS: native image staging allocation failed page ownership validation\r\n");
+            return false;
+        }
+    }
+    if (!wipe_process_image("initialize image staging buffer")) {
+        (void)memory_free_contiguous_pages(process_image_physical,
+                                           process_image_page_count);
+        process_image = NULL;
+        process_image_physical = 0U;
+        process_image_page_count = 0U;
+        return false;
+    }
+
     next_pid = 1U;
     process_initialized = true;
+    serial_write("NEXUS PROCESS IMAGE STAGING READY bytes/pages/physical=");
+    serial_write_hex(PROCESS_MAX_IMAGE_SIZE);
+    serial_write("/");
+    serial_write_hex(process_image_page_count);
+    serial_write("/");
+    serial_write_hex(process_image_physical);
+    serial_write("\r\n");
     serial_write("NEXUS PROCESS TABLE READY\r\n");
     return true;
 }

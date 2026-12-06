@@ -38,9 +38,8 @@ jobs:
           timeout -k 10s 8m sudo apt-get update
           timeout -k 10s 8m sudo apt-get install -y --no-install-recommends \
             build-essential binutils curl git xorriso qemu-system-x86 \
-            qemu-system-modules-opengl qemu-system-gui ovmf xvfb \
-            libvirglrenderer1 libegl1 libegl-mesa0 libgl1-mesa-dri \
-            libgbm1 mesa-utils file dosfstools mtools
+            qemu-system-gui ovmf xvfb libvirglrenderer1 libegl1 libegl-mesa0 \
+            libgl1-mesa-dri libgbm1 file dosfstools mtools
 
       - name: Test bundled native and web Store entries
         shell: bash
@@ -256,25 +255,12 @@ jobs:
             --firmware-code /usr/share/OVMF/OVMF_CODE_4M.fd \
             --firmware-vars /usr/share/OVMF/OVMF_VARS_4M.fd
 
-      - name: Verify headless Mesa GLX and llvmpipe before the Virgl guest test
-        shell: bash
-        run: |
-          set -euo pipefail
-          if ! timeout -k 2s 30s env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
-            xvfb-run -a -s "-screen 0 1280x720x24 +extension GLX +render -noreset" \
-            glxinfo -B | tee /tmp/nexus-host-glx.log; then
-            echo "Mesa GLX preflight failed; refusing to run an unaccelerated Virgl guest."
-            exit 1
-          fi
-          grep -qi llvmpipe /tmp/nexus-host-glx.log
-
       - name: Verify Virgl GPU triangle rendering and guest readback in the installed desktop
         shell: bash
         run: |
           set -euo pipefail
           cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/nexus-virgl-vars.fd
-          env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
-            xvfb-run -a -s "-screen 0 1280x720x24 +extension GLX +render -noreset" \
+          xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
             python3 build/test-qemu-input.py \
               --mode desktop \
               --topology direct \

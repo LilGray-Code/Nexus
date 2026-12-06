@@ -138,6 +138,7 @@ bool paging_map_missing_kernel_segment(
     if (repaired_pages != NULL) *repaired_pages = 0U;
     if (virtual_end <= virtual_start ||
         (virtual_start & 0xFFFU) != (physical_start & 0xFFFU) ||
+        (physical_start & ~(PAGE_ADDRESS_MASK | 0xFFFULL)) != 0U ||
         virtual_end > UINT64_MAX - 0xFFFU) return false;
 
     uint64_t cr3 = 0U, cr4 = 0U;
@@ -165,7 +166,6 @@ bool paging_map_missing_kernel_segment(
         const uint64_t virtual_page = page_start + offset;
         const uint64_t physical_page = physical_page_start + offset;
         volatile uint64_t *table = root;
-        bool covered_by_large_page = false;
 
         for (unsigned int level = levels; level > 0U; --level) {
             const unsigned int shift = 12U + 9U * (level - 1U);
@@ -208,7 +208,6 @@ bool paging_map_missing_kernel_segment(
                     PAGE_ADDRESS_MASK & ~(large_size - 1ULL);
                 if ((entry & large_mask) != (physical_page & large_mask))
                     return false;
-                covered_by_large_page = true;
                 break;
             }
 
@@ -217,7 +216,6 @@ bool paging_map_missing_kernel_segment(
             if (table == NULL) return false;
         }
 
-        (void)covered_by_large_page;
     }
 
     if (repaired_pages != NULL) *repaired_pages = repaired;

@@ -503,6 +503,85 @@ def exercise_desktop_mouse_controls(
     print("Desktop Start menu and first app activated by mouse")
 
 
+def tap_qcode(qmp: QMP, key_name: str) -> None:
+    qmp.input([{
+        "type": "key",
+        "data": {"down": True, "key": {"type": "qcode", "data": key_name}},
+    }])
+    qmp.input([{
+        "type": "key",
+        "data": {"down": False, "key": {"type": "qcode", "data": key_name}},
+    }])
+
+
+def exercise_workspace_shortcuts(qmp: QMP, serial_log: Path) -> None:
+    """Create, switch, and close independent desktops through USB keyboard input."""
+    def shortcut(key_name: str) -> None:
+        qmp.input([
+            {"type": "key", "data": {
+                "down": True, "key": {"type": "qcode", "data": "ctrl"}
+            }},
+            {"type": "key", "data": {
+                "down": True, "key": {"type": "qcode", "data": "meta_l"}
+            }},
+            {"type": "key", "data": {
+                "down": True, "key": {"type": "qcode", "data": key_name}
+            }},
+            {"type": "key", "data": {
+                "down": False, "key": {"type": "qcode", "data": key_name}
+            }},
+            {"type": "key", "data": {
+                "down": False, "key": {"type": "qcode", "data": "meta_l"}
+            }},
+            {"type": "key", "data": {
+                "down": False, "key": {"type": "qcode", "data": "ctrl"}
+            }},
+        ])
+
+    shortcut("d")
+    wait_for_predicate(
+        serial_log,
+        lambda log: (
+            "NEXUS WORKSPACE CREATED index=0x0000000000000002 "
+            "count=0x0000000000000002"
+        ) in log,
+        "Win+Ctrl+D creates a second virtual desktop",
+    )
+
+    shortcut("left")
+    wait_for_predicate(
+        serial_log,
+        lambda log: (
+            log.count("NEXUS WORKSPACE SWITCH index=") >= 2
+            and "NEXUS WORKSPACE SWITCH index=0x0000000000000001 "
+                "count=0x0000000000000002" in log
+        ),
+        "Win+Ctrl+Left returns to the first virtual desktop",
+    )
+
+    shortcut("right")
+    wait_for_predicate(
+        serial_log,
+        lambda log: (
+            log.count("NEXUS WORKSPACE SWITCH index=") >= 3
+            and "NEXUS WORKSPACE SWITCH index=0x0000000000000002 "
+                "count=0x0000000000000002" in log
+        ),
+        "Win+Ctrl+Right restores the second virtual desktop",
+    )
+
+    shortcut("f4")
+    wait_for_predicate(
+        serial_log,
+        lambda log: (
+            "NEXUS WORKSPACE CLOSED index=0x0000000000000002 "
+            "count=0x0000000000000001"
+        ) in log,
+        "Win+Ctrl+F4 closes the active virtual desktop",
+    )
+    print("USB keyboard virtual desktop create/switch/close shortcuts passed")
+
+
 def exercise_context_menu(qmp: QMP, serial_log: Path, mode: str) -> None:
     """Verify right-click, keyboard navigation and Escape in both UI modes."""
     expected_kind = "INSTALLER" if mode == "installer" else "DESKTOP"
@@ -648,6 +727,7 @@ def exercise_usb_inputs(
         )
     else:
         exercise_desktop_mouse_controls(qmp, serial_log)
+        exercise_workspace_shortcuts(qmp, serial_log)
 
     print(f"USB HID mouse selected: {selected.get('name')} (index {index})")
     print("USB keyboard A make/break reached Nexus input dispatcher")

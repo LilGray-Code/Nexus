@@ -121,6 +121,7 @@ static void test_triangle_draw_stream_layout(void) {
     uint32_t bind_shader_count = 0U;
     uint32_t create_surface_count = 0U;
     uint32_t draw_count = 0U;
+    uint32_t clear_count = 0U;
     uint32_t destroy_count = 0U;
     uint32_t viewport_count = 0U;
     uint32_t vertex_buffer_count = 0U;
@@ -144,6 +145,12 @@ static void test_triangle_draw_stream_layout(void) {
             assert(stream[cursor] == 101U);
             assert(stream[cursor + 1U] == 17U);
             assert(stream[cursor + 2U] == 1U); /* BGRA8 render target */
+        } else if (command == NEXUS_VIRGL_CMD_CLEAR) {
+            ++clear_count;
+            assert(payload == NEXUS_VIRGL_CLEAR_PAYLOAD_DWORDS);
+            assert(stream[cursor] == NEXUS_VIRGL_PIPE_CLEAR_COLOR0);
+            assert(stream[cursor + 4U] == 0x3F800000U);
+            assert(stream[cursor + 6U] == 0x3FF00000U);
         } else if (command == NEXUS_VIRGL_CMD_SET_VIEWPORT_STATE) {
             ++viewport_count;
             assert(payload == 7U);
@@ -176,6 +183,7 @@ static void test_triangle_draw_stream_layout(void) {
     assert(create_shader_count == 2U);
     assert(bind_shader_count == 4U);
     assert(create_surface_count == 1U);
+    assert(clear_count == 1U);
     assert(viewport_count == 1U);
     assert(vertex_buffer_count == 1U);
     assert(draw_count == 1U && saw_vertex_payload);

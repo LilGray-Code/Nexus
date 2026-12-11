@@ -127,14 +127,15 @@ def make_command(args: argparse.Namespace, qmp_socket: Path,
         "-device", "usb-mouse,id=nexus-mouse,bus=xhci.0",
     ]
 
-    target_boot_index = "1" if installed_boot else "2"
     if args.firmware_mode == "uefi":
         command += [
             "-drive", f"if=pflash,format=raw,readonly=on,file={args.firmware_code}",
             "-drive", f"if=pflash,format=raw,file={vars_copy}",
             "-drive", f"file={args.disk},if=none,id=nexus-target,format=raw",
             "-device",
-            f"nvme,drive=nexus-target,serial=NEXUSINSTALL0001,bootindex={target_boot_index}",
+            ("nvme,drive=nexus-target,serial=NEXUSINSTALL0001,bootindex=1"
+             if installed_boot else
+             "nvme,drive=nexus-target,serial=NEXUSINSTALL0001"),
         ]
         if not installed_boot:
             command += ["-cdrom", str(args.iso), "-boot", "order=d"]
@@ -147,12 +148,14 @@ def make_command(args: argparse.Namespace, qmp_socket: Path,
             "-device", "ich9-ahci,id=ahci",
             "-drive", f"file={args.disk},if=none,id=nexus-target,format=raw",
             "-device",
-            f"ide-hd,drive=nexus-target,bus=ahci.0,serial=NEXUSINSTALL0001,bootindex={target_boot_index}",
+            ("ide-hd,drive=nexus-target,bus=ahci.0,serial=NEXUSINSTALL0001,bootindex=1"
+             if installed_boot else
+             "ide-hd,drive=nexus-target,bus=ahci.0,serial=NEXUSINSTALL0001"),
         ]
         if not installed_boot:
             command += [
                 "-drive", f"file={args.iso},if=none,id=nexus-installer-iso,media=cdrom,format=raw",
-                "-device", "ide-cd,drive=nexus-installer-iso,bus=ahci.1,bootindex=1",
+                "-device", "ide-cd,drive=nexus-installer-iso,bus=ahci.1",
                 "-boot", "order=d",
             ]
         else:

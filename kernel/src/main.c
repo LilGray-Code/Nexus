@@ -304,6 +304,21 @@ static void halt_forever(void) {
     for (;;) __asm__ volatile ("cli; hlt" ::: "memory");
 }
 
+static void main_validate_kernel_mapping(const char *stage) {
+    uint64_t repaired_pages = 0U;
+    if (!paging_revalidate_kernel_data_mapping(&repaired_pages)) {
+        serial_write("PAGING: kernel data mapping checkpoint failed after ");
+        serial_write(stage != NULL ? stage : "unknown stage");
+        serial_write("\r\n");
+        halt_forever();
+    }
+    serial_write("PAGING: kernel data mapping verified after ");
+    serial_write(stage != NULL ? stage : "unknown stage");
+    serial_write("; repaired=");
+    serial_write_hex(repaired_pages);
+    serial_write("\r\n");
+}
+
 static bool boot_media_provenance_init(void) {
     if (executable_file_request.response == NULL ||
         executable_file_request.response->executable_file == NULL) {
@@ -675,18 +690,21 @@ void kmain(void) {
     serial_write("NEXUS KERNEL IMAGE MAPPINGS READY; repaired leaves=");
     serial_write_hex(repaired_kernel_pages);
     serial_write("\r\n");
+    main_validate_kernel_mapping("initial image mapping");
 
     if (!memory_allocator_selftest()) {
         serial_write("ERROR: physical page reclamation self-test failed\r\n");
         halt_forever();
     }
     serial_write("NEXUS PAGE RECLAIM READY\r\n");
+    main_validate_kernel_mapping("physical allocator self-test");
 
     if (!paging_user_address_space_selftest()) {
         serial_write("ERROR: user address-space isolation self-test failed\r\n");
         halt_forever();
     }
     serial_write("NEXUS USER ADDRESS-SPACE ISOLATION READY\r\n");
+    main_validate_kernel_mapping("user address-space self-test");
 
     /* ELF loading tests allocate and map real pages; run only after memory and
        paging initialization, never before memory_init(). */
@@ -695,6 +713,7 @@ void kmain(void) {
         halt_forever();
     }
     serial_write("NEXUS ELF64 STATIC-PIE VALIDATION READY\r\n");
+    main_validate_kernel_mapping("ELF64 loader self-test");
 
     uint64_t first_page = 0;
     if (!memory_alloc_page(&first_page) ||
@@ -755,6 +774,7 @@ void kmain(void) {
         halt_forever();
     }
     serial_write("NEXUS ACPI MADT READY\r\n");
+    main_validate_kernel_mapping("ACPI topology initialization");
 
     const uint64_t firmware_type =
         firmware_type_request.response != NULL
@@ -842,6 +862,7 @@ void kmain(void) {
         serial_write("ERROR: PCI configuration-space scan found no devices\r\n"); halt_forever();
     }
     serial_write("NEXUS PCI DISCOVERY READY\r\n");
+    main_validate_kernel_mapping("PCI discovery");
     if (!nexus_service_manager_start("graphics"))
         serial_write("WARNING: graphics discovery service failed\r\n");
     if (wifi_pci_discover()) {
@@ -901,16 +922,19 @@ void kmain(void) {
 
     if (!nexus_service_manager_start("network.devices"))
         serial_write("WARNING: no supported Ethernet driver initialized\r\n");
+    main_validate_kernel_mapping("network device discovery");
 
     if (!ioapic_probe()) {
         serial_write("ERROR: I/O APIC read-only probe failed\r\n");
         halt_forever();
     }
     serial_write("NEXUS IOAPIC PROBE READY\r\n");
+    main_validate_kernel_mapping("I/O APIC probe");
 
     if (!nexus_service_manager_start("storage"))
         serial_write("WARNING: no supported mass-storage driver initialized\r\n");
     serial_write("NEXUS STORAGE DISCOVERY READY\r\n");
+    main_validate_kernel_mapping("storage discovery");
     const bool boot_media_identity_ready = boot_media_provenance_init();
     if (!boot_media_identity_ready) {
         serial_write("INSTALLER: destructive writes locked until boot source is identified\r\n");
@@ -927,6 +951,7 @@ void kmain(void) {
     }
     if (!nexus_service_manager_start("network.stack"))
         serial_write("WARNING: network stack unavailable; continuing offline\r\n");
+    main_validate_kernel_mapping("network stack startup");
     serial_write("IOAPIC: direct timer routing held pending interrupt-frame validation; using PIC/PIT virtual-wire mode\r\n");
 
     serial_write("K2: PIT configured for 100 Hz\r\n");
@@ -959,6 +984,7 @@ void kmain(void) {
             }
         }
         serial_write("NEXUS SMP PARALLEL WORK TEST READY\r\n");
+    main_validate_kernel_mapping("SMP parallel work dispatch");
 
         uint32_t performance_cores = 0U;
         uint32_t efficiency_cores = 0U;
@@ -1077,6 +1103,7 @@ void kmain(void) {
         serial_write(" pages=");
         serial_write_hex(NEXUS_SMP_ALLOCATOR_TEST_ITEMS);
         serial_write("\r\n");
+        main_validate_kernel_mapping("SMP allocator concurrency test");
     }
 
     scheduler_init();
@@ -1188,6 +1215,7 @@ void kmain(void) {
         halt_forever();
     }
     serial_write("K2: timer IRQ preemption between kernel threads passed\r\n");
+    main_validate_kernel_mapping("scheduler preemption tests");
 
     const char *boot_command_line = NULL;
     if (executable_cmdline_request.response != NULL)
@@ -1204,8 +1232,10 @@ void kmain(void) {
         service_framebuffer = framebuffer_request.response->framebuffers[0];
     if (!nexus_service_manager_start("input"))
         serial_write("WARNING: input service did not initialize\r\n");
+    main_validate_kernel_mapping("input driver startup");
     if (!nexus_service_manager_start("audio"))
         serial_write("AUDIO: service unavailable; continuing without audio\r\n");
+    main_validate_kernel_mapping("audio driver startup");
     if (!nexus_service_manager_start("desktop"))
         serial_write("WARNING: desktop service did not initialize\r\n");
     const size_t newly_bound_drivers = nexus_driver_manager_rescan();

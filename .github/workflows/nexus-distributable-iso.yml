@@ -227,6 +227,7 @@ jobs:
             kernel/src/installer_storage.c kernel/src/installer_runtime.c \
             kernel/src/uefi_boot.c kernel/src/boot_payload.c \
             kernel/src/boot_pack.c kernel/src/nxfs.c \
+            kernel/src/serial.c kernel/src/log_buffer.c \
             installer/installer_journal.c installer/partition_plan.c \
             installer/fat32_format.c installer/fat32_file.c installer/bios_install.c \
             installer/gpt_image.c installer/gpt_install.c \

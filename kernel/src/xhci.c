@@ -999,7 +999,14 @@ static bool xhci_start_controller(struct xhci_controller *xhci,
     const uint8_t slots = (uint8_t)(hcsparams1 & 0xFFU);
     if (slots == 0U) return false;
     xhci->max_slots = slots;
-    if (!xhci_write32(xhci, operational + 0x38U, 1U)) return false;
+    /*
+     * CONFIG.MaxSlotsEn is the number of device slots the controller may
+     * allocate, not a boolean enable bit. Limit it to the capability value
+     * advertised by HCSPARAMS1 so multiple attached HID devices, hubs and
+     * Bluetooth adapters can receive distinct slots.
+     */
+    if (!xhci_write32(xhci, operational + 0x38U, (uint32_t)slots))
+        return false;
     if (!xhci_write64(xhci, operational + 0x30U, xhci->dcbaa_physical))
         return false;
     if (!xhci_write64(xhci, operational + 0x18U,

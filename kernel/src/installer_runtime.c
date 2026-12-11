@@ -151,14 +151,8 @@ static void installer_register_uefi_boot_entry(
     };
     const enum nexus_uefi_boot_result result =
         nexus_uefi_boot_register(&entry);
-    if (result == NEXUS_UEFI_BOOT_REGISTERED) {
-        serial_write("NEXUS UEFI BOOT ENTRY REGISTERED: Nexus OS\r\n");
-    } else if (result == NEXUS_UEFI_BOOT_UNAVAILABLE) {
-        serial_write("NEXUS UEFI BOOT ENTRY UNAVAILABLE; EFI fallback retained\r\n");
-    } else {
-        serial_write("NEXUS UEFI BOOT ENTRY REGISTRATION FAILED; EFI fallback retained\r\n");
-    }
-}
+    if (result == NEXUS_UEFI_BOOT_REGISTERED)
+        serial_write("NEXUS UEFI BOOT ENTRY REGISTERED: Nexus OS\\r\\n");}
 
 static enum nexus_installer_runtime_result apply_remaining_stages(
     const struct nexus_block_device *device,

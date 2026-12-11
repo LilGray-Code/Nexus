@@ -4646,11 +4646,27 @@ bool desktop_show(const struct limine_framebuffer *framebuffer) {
         .blue_mask_shift = framebuffer->blue_mask_shift
     };
     serial_write("DESKTOP: initializing framebuffer and display backend\r\n");
+    uint64_t mapping_repaired_pages = 0U;
+    if (!paging_revalidate_kernel_data_mapping(&mapping_repaired_pages)) {
+        serial_write("DESKTOP: kernel data/BSS mapping invalid before display backend\r\n");
+        return false;
+    }
+    serial_write("PAGING: kernel data/BSS valid before display backend; repaired=");
+    serial_write_hex(mapping_repaired_pages);
+    serial_write("\r\n");
     desktop_firmware_surface = surface;
     desktop_virtio_gpu_active =
         virtio_gpu_start(surface.width, surface.height,
                          &desktop_firmware_surface,
                          &desktop_render_surface);
+    mapping_repaired_pages = 0U;
+    if (!paging_revalidate_kernel_data_mapping(&mapping_repaired_pages)) {
+        serial_write("DESKTOP: kernel data/BSS mapping changed during display backend initialization\r\n");
+        return false;
+    }
+    serial_write("PAGING: kernel data/BSS valid after display backend; repaired=");
+    serial_write_hex(mapping_repaired_pages);
+    serial_write("\r\n");
     if (desktop_virtio_gpu_active) {
         desktop_virtio_backing_width = desktop_render_surface.width;
         desktop_virtio_backing_height = desktop_render_surface.height;
@@ -4713,6 +4729,14 @@ bool desktop_show(const struct limine_framebuffer *framebuffer) {
         return false;
     }
     serial_write("DESKTOP: graphics surface validated\r\n");
+    mapping_repaired_pages = 0U;
+    if (!paging_revalidate_kernel_data_mapping(&mapping_repaired_pages)) {
+        serial_write("DESKTOP: kernel data/BSS mapping changed during graphics initialization\r\n");
+        return false;
+    }
+    serial_write("PAGING: kernel data/BSS valid after graphics initialization; repaired=");
+    serial_write_hex(mapping_repaired_pages);
+    serial_write("\r\n");
     if (!desktop_virtio_gpu_active)
         gpu_set_firmware_framebuffer_active(true);
     const struct nexus_display_info *display_config =

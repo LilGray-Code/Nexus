@@ -97,6 +97,21 @@ static volatile struct limine_framebuffer_request framebuffer_request = {
     /* Revision 2 adds upright framebuffer rotation metadata. */
     .id = LIMINE_FRAMEBUFFER_REQUEST_ID, .revision = 2
 };
+
+/*
+ * The USB enumeration and descriptor-parsing call chain has several nested
+ * helpers and sizeable local interface descriptions.  Limine's default
+ * bootstrap stack is too small for this early hardware path on some firmware
+ * layouts, allowing a deep call chain to overwrite nearby boot page tables.
+ * Request a 1 MiB stack explicitly so the kernel never relies on a loader
+ * default for its bootstrap stack budget.
+ */
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_stack_size_request stack_size_request = {
+    .id = LIMINE_STACK_SIZE_REQUEST_ID,
+    .revision = 0,
+    .stack_size = 1024U * 1024U
+};
 __attribute__((used, section(".limine_requests")))
 static volatile struct limine_memmap_request memory_map_request = {
     .id = LIMINE_MEMMAP_REQUEST_ID, .revision = 0

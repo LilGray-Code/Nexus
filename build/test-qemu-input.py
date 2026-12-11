@@ -14,6 +14,7 @@ import os
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -174,14 +175,16 @@ def build_command(args: argparse.Namespace, qmp_socket: Path,
             "-drive", f"file={args.disk},if=none,id=installed,format=raw",
         ]
         if args.disk_interface == "nvme":
-            command += [
-                "-device", "nvme,drive=installed,serial=NEXUSINPUT0001,bootindex=1",
-            ]
+            nvme_device = "nvme,drive=installed,serial=NEXUSINPUT0001"
+            if not args.uefi_nvram_boot:
+                nvme_device += ",bootindex=1"
+            command += ["-device", nvme_device]
         else:
             command += [
                 "-device", "usb-storage,bus=xhci.0,drive=installed,bootindex=1",
             ]
-        command += ["-boot", "order=c"]
+        if not args.uefi_nvram_boot:
+            command += ["-boot", "order=c"]
     return command
 
 
@@ -1075,6 +1078,11 @@ def main() -> None:
               "then reboot the installed NVMe target under UEFI"),
     )
     parser.add_argument(
+        "--uefi-nvram-boot", action="store_true",
+        help=("boot an installed NVMe target using only the BootOrder entry "
+              "stored in the supplied UEFI variables file (no QEMU bootindex)"),
+    )
+    parser.add_argument(
         "--virgl", action="store_true",
         help="use a GTK OpenGL Virgl adapter under Xvfb and verify GPU triangle readback",
     )
@@ -1106,6 +1114,10 @@ def main() -> None:
         args.disk is None or args.virgl
     ):
         parser.error("--full-install requires installer mode, direct topology, and --disk")
+    if args.uefi_nvram_boot and (
+        args.mode != "desktop" or args.disk_interface != "nvme" or args.virgl
+    ):
+        parser.error("--uefi-nvram-boot requires installed desktop mode on NVMe without Virgl")
     if args.disk is not None and not args.disk.is_file():
         parser.error("--disk must refer to an existing raw image")
     if not args.firmware_code.is_file() or not args.firmware_vars.is_file():
@@ -1283,6 +1295,7 @@ def main() -> None:
             reboot_command = [
                 sys.executable, str(Path(__file__).resolve()),
                 "--mode", "desktop",
+                "--uefi-nvram-boot",
                 "--disk", str(args.disk),
                 "--disk-interface", "nvme",
                 "--firmware-code", str(args.firmware_code),

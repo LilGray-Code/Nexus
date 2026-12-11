@@ -225,8 +225,18 @@ bool paging_map_missing_kernel_segment(
 
             if (level == 1U) {
                 if ((entry & PAGE_PRESENT) != 0U) {
-                    if ((entry & PAGE_ADDRESS_MASK) != physical_page)
+                    if ((entry & PAGE_ADDRESS_MASK) != physical_page) {
+                        serial_write("PAGING: kernel data mapping physical mismatch va/expected/actual/entry=");
+                        serial_write_hex(virtual_page);
+                        serial_write("/");
+                        serial_write_hex(physical_page);
+                        serial_write("/");
+                        serial_write_hex(entry & PAGE_ADDRESS_MASK);
+                        serial_write("/");
+                        serial_write_hex(entry);
+                        serial_write("\\r\\n");
                         return false;
+                    }
                     uint64_t leaf = entry & ~PAGE_USER;
                     if (writable) leaf |= PAGE_WRITABLE;
                     else leaf &= ~PAGE_WRITABLE;

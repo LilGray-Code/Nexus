@@ -28,15 +28,20 @@
 #define VIRTIO_DMA_LIMIT 0x100000000ULL
 
 static uint16_t read_le16(const volatile uint8_t *p) {
-    return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
+    /*
+     * VirtIO PCI common-config fields are naturally aligned little-endian
+     * 16-bit MMIO registers. Keep the access width intact: some backends do
+     * not implement a pair of independent byte transactions for queue
+     * selection/size and will otherwise report a phantom zero-sized queue.
+     */
+    return *(const volatile uint16_t *)(const volatile void *)p;
 }
 static uint32_t read_le32(const volatile uint8_t *p) {
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
            ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 static void write_le16(volatile uint8_t *p, uint16_t value) {
-    p[0] = (uint8_t)value;
-    p[1] = (uint8_t)(value >> 8);
+    *(volatile uint16_t *)(volatile void *)p = value;
 }
 static void write_le32(volatile uint8_t *p, uint32_t value) {
     p[0] = (uint8_t)value;
@@ -265,11 +270,16 @@ bool virtio_pci_queue_init(struct nexus_virtio_pci *device,
         requested_size < 2U) return false;
     volatile uint8_t *common = device->common;
     write_le16(common + VIRTIO_QUEUE_SELECT, queue_index);
-
+    /* Read the selector back before inspecting queue_size, flushing the
+     * ordered MMIO write and detecting devices that reject this queue index. */
+    const uint16_t selected_queue = read_le16(common + VIRTIO_QUEUE_SELECT);
     const uint16_t queue_count = read_le16(common + 18U);
-    if (queue_count == 0U || queue_index >= queue_count) {
-        serial_write("VIRTIO PCI: requested queue is outside device queue count index/count=");
+    if (selected_queue != queue_index ||
+        queue_count == 0U || queue_index >= queue_count) {
+        serial_write("VIRTIO PCI: requested queue unavailable index/selected/count=");
         serial_write_hex(queue_index);
+        serial_write("/");
+        serial_write_hex(selected_queue);
         serial_write("/");
         serial_write_hex(queue_count);
         serial_write("\r\n");
@@ -278,10 +288,14 @@ bool virtio_pci_queue_init(struct nexus_virtio_pci *device,
 
     const uint16_t maximum = read_le16(common + VIRTIO_QUEUE_SIZE);
     if (maximum < 2U) {
-        serial_write("VIRTIO PCI: device reports unavailable queue index/max=");
+        serial_write("VIRTIO PCI: device reports unavailable queue index/count/max/status=");
         serial_write_hex(queue_index);
         serial_write("/");
+        serial_write_hex(queue_count);
+        serial_write("/");
         serial_write_hex(maximum);
+        serial_write("/");
+        serial_write_hex(common[20]);
         serial_write("\r\n");
         return false;
     }

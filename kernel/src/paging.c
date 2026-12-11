@@ -238,14 +238,30 @@ bool paging_map_missing_kernel_segment(
                         const uintptr_t table_address = (uintptr_t)table;
                         const uintptr_t hhdm_address =
                             (uintptr_t)memory_phys_to_virt(0U);
+                        const uint64_t table_physical =
+                            table_address >= hhdm_address
+                                ? (uint64_t)(table_address - hhdm_address)
+                                : UINT64_MAX;
+                        bool boot_table_frame = false;
+                        for (size_t frame = 0U;
+                             frame < boot_page_table_frame_count; ++frame) {
+                            if (boot_page_table_frames[frame] == table_physical) {
+                                boot_table_frame = true;
+                                break;
+                            }
+                        }
                         serial_write("PAGING: mismatch leaf-table virtual/physical/index=");
                         serial_write_hex(table_address);
                         serial_write("/");
-                        serial_write_hex(table_address >= hhdm_address
-                            ? (uint64_t)(table_address - hhdm_address)
-                            : UINT64_MAX);
+                        serial_write_hex(table_physical);
                         serial_write("/");
                         serial_write_hex(index);
+                        serial_write(" boot-table/reserved/allocated=");
+                        serial_write(boot_table_frame ? "yes/" : "no/");
+                        serial_write(memory_page_is_reserved(table_physical)
+                            ? "yes/" : "no/");
+                        serial_write(memory_page_is_allocated(table_physical)
+                            ? "yes" : "no");
                         serial_write(" neighboring PTEs=");
                         const size_t first = index > 2U ? index - 2U : 0U;
                         const size_t last = index + 2U < 512U

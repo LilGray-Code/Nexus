@@ -22,6 +22,10 @@
 #define CPUID_NX_BIT (1U << 20)
 
 static bool nx_enabled;
+static bool kernel_data_mapping_registered;
+static uint64_t kernel_data_virtual_start;
+static uint64_t kernel_data_virtual_end;
+static uint64_t kernel_data_physical_start;
 
 
 #define BOOT_PAGE_TABLE_MAX_FRAMES 8192U
@@ -131,6 +135,33 @@ static bool allocate_table(uint64_t *physical,
  * memory. The caller must first reserve the active boot page-table frames and
  * reserve the complete physical kernel-image range.
  */
+bool paging_register_kernel_data_mapping(uint64_t virtual_start,
+                                         uint64_t virtual_end,
+                                         uint64_t physical_start) {
+    if (virtual_end <= virtual_start ||
+        (virtual_start & 0xFFFU) != (physical_start & 0xFFFU) ||
+        physical_start > PAGE_ADDRESS_MASK ||
+        virtual_end - virtual_start >
+            (PAGE_ADDRESS_MASK + 0x1000ULL) - physical_start)
+        return false;
+
+    kernel_data_virtual_start = virtual_start;
+    kernel_data_virtual_end = virtual_end;
+    kernel_data_physical_start = physical_start;
+    kernel_data_mapping_registered = true;
+    return true;
+}
+
+bool paging_revalidate_kernel_data_mapping(uint64_t *repaired_pages) {
+    if (!kernel_data_mapping_registered) {
+        if (repaired_pages != NULL) *repaired_pages = 0U;
+        return false;
+    }
+    return paging_map_missing_kernel_segment(
+        kernel_data_virtual_start, kernel_data_virtual_end,
+        kernel_data_physical_start, true, false, repaired_pages);
+}
+
 bool paging_map_missing_kernel_segment(
     uint64_t virtual_start, uint64_t virtual_end,
     uint64_t physical_start, bool writable, bool executable,

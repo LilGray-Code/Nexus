@@ -38,6 +38,7 @@
 #include "input.h"
 #include "serial.h"
 #include "memory.h"
+#include "paging.h"
 #include "timer.h"
 #include "text_buffer.h"
 #include "partition_plan.h"
@@ -4744,6 +4745,20 @@ bool desktop_show(const struct limine_framebuffer *framebuffer) {
         serial_write("\r\n");
     }
     active_view = installer_session_mode ? DESKTOP_INSTALLER : DESKTOP_HOME;
+    /*
+     * Display initialization may add MMIO page-table entries. Revalidate the
+     * kernel data/BSS segment in the active CR3 before touching desktop state;
+     * repair only absent leaves and reject any unexpected physical alias.
+     */
+    uint64_t repaired_kernel_data_pages = 0U;
+    if (!paging_revalidate_kernel_data_mapping(
+            &repaired_kernel_data_pages)) {
+        serial_write("DESKTOP: writable kernel data/BSS page-table validation failed\\r\\n");
+        return false;
+    }
+    serial_write("PAGING: post-display kernel data/BSS repaired missing leaves=");
+    serial_write_hex(repaired_kernel_data_pages);
+    serial_write("\\r\\n");
     nexus_browser_history_init(&browser_history);
     browser_address_length = 0U;
     browser_address[0] = '\0';

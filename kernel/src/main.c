@@ -623,6 +623,18 @@ void kmain(void) {
     uint64_t repaired_kernel_pages = 0U;
     const uint64_t kernel_physical_start =
         kernel_address->physical_base + kernel_physical_offset;
+    const uint64_t kernel_data_virtual_start =
+        (uint64_t)(uintptr_t)__nexus_kernel_data_start;
+    const uint64_t kernel_data_virtual_end =
+        (uint64_t)(uintptr_t)__nexus_kernel_data_end;
+    if (kernel_data_virtual_start < kernel_virtual_start ||
+        !paging_register_kernel_data_mapping(
+            kernel_data_virtual_start, kernel_data_virtual_end,
+            kernel_physical_start +
+                (kernel_data_virtual_start - kernel_virtual_start))) {
+        serial_write("ERROR: kernel writable data/BSS mapping bounds invalid\\r\\n");
+        halt_forever();
+    }
     if (!main_map_kernel_segment(
             "Limine requests", __nexus_kernel_requests_start,
             __nexus_kernel_requests_end, kernel_virtual_start,

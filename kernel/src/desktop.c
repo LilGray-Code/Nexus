@@ -2871,7 +2871,7 @@ static void desktop_compose_shell(void) {
                                    "NEXUS INSTALLATION COMPLETED",
                                    1U, 108U, 216U, 229U);
                 graphics_draw_text(text_x, text_y + 146U,
-                                   "Remove the installer USB and restart to launch Nexus OS.",
+                                   "Remove USB, then select this drive in the firmware Boot menu.",
                                    1U, 170U, 225U, 190U);
             } else if (installer_ui_state == INSTALLER_UI_FAILED) {
                 graphics_draw_text(text_x, text_y + 116U,

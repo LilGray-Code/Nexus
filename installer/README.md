@@ -41,6 +41,28 @@ and boot from the newly installed drive. That drive starts the normal Nexus
 desktop; the installer environment remains on the separate USB ISO and is not
 part of the installed system's boot menu.
 
+
+## Firmware boot-menu visibility
+
+UEFI installations place the x86-64 loader at the standard
+fallback path `\\EFI\\BOOT\\BOOTX64.EFI` on the EFI System Partition and
+keep the installed Limine configuration on that same partition. The release
+test cold-boots the completed install from an NVMe disk with OVMF after
+detaching the installer ISO. Firmware vendors choose their own display label:
+the entry may appear as **UEFI OS**, **UEFI: <drive model>**, or by the drive
+model rather than the text “Nexus OS”. Nexus currently does not create a
+custom UEFI `Boot####` NVRAM entry or change `BootOrder`; where firmware does
+not auto-discover the fallback loader, use its one-time boot menu or “Add Boot
+Option” facility and select `\\EFI\\BOOT\\BOOTX64.EFI` on the installed
+EFI System Partition.
+
+Legacy BIOS has no standardized per-operating-system NVRAM entries. The
+installed disk is made bootable by installing Limine's BIOS MBR stage and its
+stage-2 payload in the GPT BIOS Boot partition; firmware normally lists that
+device by its hardware model. Select the installed drive in the BIOS boot
+menu or set it first in the boot priority list. The release test cold-boots
+the completed SATA/AHCI installation with SeaBIOS after removing the ISO.
+
 ## Current installer flow
 
 The installer-only ISO starts directly in the graphical installer. It discovers

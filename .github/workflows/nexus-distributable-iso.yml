@@ -239,6 +239,29 @@ jobs:
           grep -q 'cmdline: nexus.mode=desktop' /tmp/nexus-installed-limine.conf
           ! grep -q 'nexus.mode=installer' /tmp/nexus-installed-limine.conf
 
+      - name: Complete real graphical installs and reboot from UEFI NVMe and BIOS SATA targets
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # These sparse 16 GiB images are disposable CI targets. The test
+          # drives the exact installer screens and destructive confirmations.
+          truncate -s 16G /tmp/nexus-gui-uefi-target.img
+          python3 build/test-qemu-install-flow.py \
+            --firmware-mode uefi \
+            --iso release/NexusOS-OriginalKernel-x86_64.iso \
+            --disk /tmp/nexus-gui-uefi-target.img \
+            --firmware-code /usr/share/OVMF/OVMF_CODE_4M.fd \
+            --firmware-vars /usr/share/OVMF/OVMF_VARS_4M.fd \
+            --work-dir /tmp/nexus-gui-uefi-evidence
+
+          truncate -s 16G /tmp/nexus-gui-bios-target.img
+          python3 build/test-qemu-install-flow.py \
+            --firmware-mode bios \
+            --iso release/NexusOS-OriginalKernel-x86_64.iso \
+            --disk /tmp/nexus-gui-bios-target.img \
+            --work-dir /tmp/nexus-gui-bios-evidence
+
       - name: Verify USB keyboard and mouse in installer and installed desktop
         shell: bash
         run: |
@@ -476,5 +499,7 @@ jobs:
             distributable-bios.log
             installed-uefi-serial.log
             installed-bios-serial.log
+            /tmp/nexus-gui-uefi-evidence/**
+            /tmp/nexus-gui-bios-evidence/**
           if-no-files-found: error
           retention-days: 90

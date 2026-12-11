@@ -811,6 +811,21 @@ static bool xhci_control_transfer(struct xhci_controller *xhci,
                                   uint16_t value, uint16_t index,
                                   void *buffer, uint16_t length) {
     if (xhci == NULL || device == NULL || !device->active) return false;
+    serial_write("xHCI: EP0 request type/request/value/index/length=");
+    serial_write_hex(request_type);
+    serial_write("/");
+    serial_write_hex(request);
+    serial_write("/");
+    serial_write_hex(value);
+    serial_write("/");
+    serial_write_hex(index);
+    serial_write("/");
+    serial_write_hex(length);
+    serial_write(" report-buffer-physical=");
+    serial_write_hex(device->report_buffer_physical);
+    serial_write("\r\n");
+    if (!xhci_validate_kernel_mapping("EP0 control-transfer entry"))
+        return false;
     uint64_t setup = 0U;
     uint8_t *setup_bytes = (uint8_t *)&setup;
     setup_bytes[0] = request_type;
@@ -864,6 +879,8 @@ static bool xhci_control_transfer(struct xhci_controller *xhci,
     struct xhci_trb completion;
     if (!xhci_wait_transfer(xhci, device->slot_id, 1U, &completion))
         return false;
+    if (!xhci_validate_kernel_mapping("EP0 control-transfer completion"))
+        return false;
     if (length != 0U) {
         const uint32_t residual = completion.status & 0x00FFFFFFU;
         if (residual > length) return false;
@@ -878,6 +895,8 @@ static bool xhci_control_transfer(struct xhci_controller *xhci,
                 destination[i] = source[i];
         }
     }
+    if (!xhci_validate_kernel_mapping("EP0 control-transfer data copy"))
+        return false;
     return true;
 }
 
@@ -1376,10 +1395,14 @@ static bool xhci_configure_endpoint(
     in_ep[2] = endpoint.dword2;
     in_ep[3] = endpoint.dword3;
     in_ep[4] = endpoint.dword4;
+    if (!xhci_validate_kernel_mapping("HID endpoint input-context construction"))
+        return false;
 
     if (!xhci_command(xhci, device->input_context_physical,
             XHCI_TRB_TYPE(XHCI_TRB_CONFIGURE_EP) |
             ((uint32_t)device->slot_id << 24), NULL)) return false;
+    if (!xhci_validate_kernel_mapping("HID Configure Endpoint command completion"))
+        return false;
     device->endpoint_id = endpoint.endpoint_id;
     device->max_packet = max_packet;
     return true;
@@ -1449,6 +1472,8 @@ static bool xhci_schedule_endpoint_transfer(
     if (doorbell == NULL) return false;
     *doorbell = endpoint_id;
     __asm__ volatile ("sfence" : : : "memory");
+    if (!xhci_validate_kernel_mapping("HID interrupt-IN doorbell submission"))
+        return false;
     return true;
 }
 

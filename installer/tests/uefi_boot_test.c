@@ -5,8 +5,9 @@
 #include <string.h>
 
 #define EFI_SUCCESS 0U
-#define EFI_BUFFER_TOO_SMALL 5U
-#define EFI_NOT_FOUND 14U
+#define EFI_ERROR_BIT (1ULL << 63)
+#define EFI_BUFFER_TOO_SMALL (EFI_ERROR_BIT | 5U)
+#define EFI_NOT_FOUND (EFI_ERROR_BIT | 14U)
 #define EFI_VARIABLE_ATTRIBUTES 7U
 #define MOCK_VARIABLES 16U
 #define MOCK_DATA 512U
@@ -78,13 +79,13 @@ static uint64_t mock_set(void *context, const uint16_t *name,
     (void)vendor_guid;
     if (utf16_equal_ascii(name, "BootOrder") &&
         firmware->fail_boot_order_write)
-        return 7U;
+        return EFI_ERROR_BIT | 7U;
     struct mock_variable *variable = find_variable(firmware, name);
     if (data_size == 0U && data == NULL) {
         if (variable != NULL) variable->used = false;
         return EFI_SUCCESS;
     }
-    if (data == NULL || data_size > MOCK_DATA) return 2U;
+    if (data == NULL || data_size > MOCK_DATA) return EFI_ERROR_BIT | 2U;
     if (variable == NULL) {
         for (size_t i = 0U; i < MOCK_VARIABLES; ++i) {
             if (!firmware->variables[i].used) {
@@ -97,7 +98,7 @@ static uint64_t mock_set(void *context, const uint16_t *name,
             }
         }
     }
-    if (variable == NULL) return 9U;
+    if (variable == NULL) return EFI_ERROR_BIT | 9U;
     memcpy(variable->data, data, data_size);
     variable->size = data_size;
     variable->attributes = attributes;
@@ -131,6 +132,8 @@ static void make_boot_name(uint16_t number, uint16_t out[9]) {
 }
 
 int main(void) {
+    assert(EFI_BUFFER_TOO_SMALL == 0x8000000000000005ULL);
+    assert(EFI_NOT_FOUND == 0x800000000000000EULL);
     static const uint16_t boot_order_name[10] =
         {'B','o','o','t','O','r','d','e','r',0U};
     struct mock_firmware firmware = {0};

@@ -2,6 +2,7 @@
 #include "installer_storage.h"
 #include "installer_journal.h"
 #include "gpt.h"
+#include "serial.h"
 
 #include <assert.h>
 #include <stdbool.h>
@@ -42,6 +43,7 @@ static const uint8_t recovery_guid[16] = {
 };
 
 uint64_t timer_ticks(void) { return 123456U; }
+void serial_write(const char *text) { (void)text; }
 bool blockdev_boot_media_detection_complete(void) { return boot_known; }
 bool blockdev_is_boot_media(const struct nexus_block_device *d) {
     (void)d; return live_media;

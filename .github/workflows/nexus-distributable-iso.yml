@@ -292,23 +292,6 @@ jobs:
           fi
           grep -qi llvmpipe /tmp/nexus-host-glx.log
 
-      - name: Verify Virgl GPU triangle rendering and guest readback in the installed desktop
-        continue-on-error: true
-        shell: bash
-        run: |
-          set -euo pipefail
-          cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/nexus-virgl-vars.fd
-          env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
-            xvfb-run -a -s "-screen 0 1280x720x24 +extension GLX +render -noreset" \
-            python3 build/test-qemu-input.py \
-              --mode desktop \
-              --topology direct \
-              --virgl \
-              --disk /tmp/nexus-installed-uefi.img \
-              --disk-interface nvme \
-              --firmware-code /usr/share/OVMF/OVMF_CODE_4M.fd \
-              --firmware-vars /tmp/nexus-virgl-vars.fd
-
       - name: Verify separate motherboard and case front-panel USB root ports in installer and desktop
         shell: bash
         run: |
@@ -505,3 +488,19 @@ jobs:
             /tmp/nexus-gui-bios-evidence/**
           if-no-files-found: error
           retention-days: 90
+
+      - name: Verify Virgl GPU triangle rendering and guest readback in the installed desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/nexus-virgl-vars.fd
+          env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+            xvfb-run -a -s "-screen 0 1280x720x24 +extension GLX +render -noreset" \
+            python3 build/test-qemu-input.py \
+              --mode desktop \
+              --topology direct \
+              --virgl \
+              --disk /tmp/nexus-installed-uefi.img \
+              --disk-interface nvme \
+              --firmware-code /usr/share/OVMF/OVMF_CODE_4M.fd \
+              --firmware-vars /tmp/nexus-virgl-vars.fd

@@ -188,14 +188,10 @@ def make_command(args: argparse.Namespace, qmp_socket: Path,
             "-drive", f"if=pflash,format=raw,file={vars_copy}",
             "-drive", f"file={args.disk},if=none,id=nexus-target,format=raw",
             "-device",
-            ("nvme,drive=nexus-target,serial=NEXUSINSTALL0001,bootindex=1"
-             if installed_boot else
-             "nvme,drive=nexus-target,serial=NEXUSINSTALL0001"),
+            "nvme,drive=nexus-target,serial=NEXUSINSTALL0001",
         ]
         if not installed_boot:
             command += ["-cdrom", str(args.iso), "-boot", "order=d"]
-        else:
-            command += ["-boot", "order=c"]
     else:
         # SeaBIOS sees an actual AHCI controller and SATA target, not a
         # synthetic preinstalled image. The ISO occupies a second AHCI port.
@@ -203,9 +199,7 @@ def make_command(args: argparse.Namespace, qmp_socket: Path,
             "-device", "ich9-ahci,id=ahci",
             "-drive", f"file={args.disk},if=none,id=nexus-target,format=raw",
             "-device",
-            ("ide-hd,drive=nexus-target,bus=ahci.0,serial=NEXUSINSTALL0001,bootindex=1"
-             if installed_boot else
-             "ide-hd,drive=nexus-target,bus=ahci.0,serial=NEXUSINSTALL0001"),
+            "ide-hd,drive=nexus-target,bus=ahci.0,serial=NEXUSINSTALL0001",
         ]
         if not installed_boot:
             command += [
@@ -213,8 +207,6 @@ def make_command(args: argparse.Namespace, qmp_socket: Path,
                 "-device", "ide-cd,drive=nexus-installer-iso,bus=ahci.1",
                 "-boot", "order=d",
             ]
-        else:
-            command += ["-boot", "order=c"]
 
     command += [
         "-display", "none",
@@ -367,12 +359,14 @@ def run_installer(args: argparse.Namespace, work: Path) -> None:
                 + log[-20000:]
             )
 
-        required_phases = (
+        required_phases = [
             "Formatting the EFI system partition",
             "Formatting the Nexus system and data volumes",
             "Deploying the Nexus kernel and system manifest",
             "Nexus installation payload and bootloader deployment completed",
-        )
+        ]
+        if args.firmware_mode == "uefi":
+            required_phases.append("NEXUS UEFI BOOT ENTRY REGISTERED: Nexus OS")
         missing = [phase for phase in required_phases if phase not in log]
         if missing:
             raise RuntimeError(

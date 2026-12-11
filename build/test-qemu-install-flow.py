@@ -98,20 +98,72 @@ def tap_qcode(qmp: QMP, key_name: str) -> None:
             time.sleep(0.045)
 
 
-def type_ascii(qmp: QMP, value: str) -> None:
-    for char in value:
-        if "a" <= char.lower() <= "z":
-            key = char.lower()
-        elif "0" <= char <= "9":
-            key = char
-        elif char == "-":
-            key = "minus"
-        else:
+def type_ascii(qmp: QMP, value: str, serial_log: Path,
+               process: subprocess.Popen) -> None:
+    # Set-1 make codes used by the shared PS/2/xHCI keyboard dispatcher.
+    # Wait for the guest to acknowledge each make and break before sending
+    # another key; this prevents a fast QMP stream from outrunning HID polling.
+    scan_codes = {
+        "0": 0x0B, "1": 0x02, "2": 0x03, "3": 0x04, "4": 0x05,
+        "5": 0x06, "6": 0x07, "7": 0x08, "8": 0x09, "9": 0x0A,
+        "a": 0x1E, "b": 0x30, "c": 0x2E, "d": 0x20, "e": 0x12,
+        "f": 0x21, "g": 0x22, "h": 0x23, "i": 0x17, "j": 0x24,
+        "k": 0x25, "l": 0x26, "m": 0x32, "n": 0x31, "o": 0x18,
+        "p": 0x19, "q": 0x10, "r": 0x13, "s": 0x1F, "t": 0x14,
+        "u": 0x16, "v": 0x2F, "w": 0x11, "x": 0x2D, "y": 0x15,
+        "z": 0x2C, "-": 0x0C,
+    }
+    for index, original in enumerate(value):
+        char = original.lower()
+        code = scan_codes.get(char)
+        if code is None:
             raise RuntimeError(
-                f"unsupported character in installer device ID: {char!r}"
+                f"unsupported character in installer confirmation: {original!r}"
             )
-        tap_qcode(qmp, key)
-        time.sleep(0.025)
+        key = "minus" if char == "-" else char
+        make_marker = f"INPUT: keyboard scancode=0x{code:016X}"
+        break_marker = f"INPUT: keyboard scancode=0x{(code | 0x80):016X}"
+
+        before = read_log(serial_log).count(make_marker)
+        qmp.command("input-send-event", {
+            "events": [{
+                "type": "key",
+                "data": {
+                    "down": True,
+                    "key": {"type": "qcode", "data": key},
+                },
+            }],
+        })
+        wait_for_log(
+            serial_log,
+            lambda text: text.count(make_marker) > before,
+            f"installer key {index + 1}/{len(value)} ({original!r}) make",
+            5,
+            process,
+        )
+
+        before = read_log(serial_log).count(break_marker)
+        qmp.command("input-send-event", {
+            "events": [{
+                "type": "key",
+                "data": {
+                    "down": False,
+                    "key": {"type": "qcode", "data": key},
+                },
+            }],
+        })
+        wait_for_log(
+            serial_log,
+            lambda text: text.count(break_marker) > before,
+            f"installer key {index + 1}/{len(value)} ({original!r}) break",
+            5,
+            process,
+        )
+        print(
+            f"Installer confirmation input acknowledged: "
+            f"{index + 1}/{len(value)} characters",
+            flush=True,
+        )
 
 
 def make_command(args: argparse.Namespace, qmp_socket: Path,
@@ -273,7 +325,7 @@ def run_installer(args: argparse.Namespace, work: Path) -> None:
             process,
         )
 
-        type_ascii(qmp, target_id.lower())
+        type_ascii(qmp, target_id, serial_log, process)
         tap_qcode(qmp, "ret")
         log = wait_for_log(
             serial_log,
@@ -293,7 +345,7 @@ def run_installer(args: argparse.Namespace, work: Path) -> None:
 
         # Both targets are fresh sparse images. Keep the final destructive
         # phrase explicit so the same UI safety gate a person sees is used.
-        type_ascii(qmp, "erase")
+        type_ascii(qmp, "erase", serial_log, process)
         tap_qcode(qmp, "ret")
         log = wait_for_log(
             serial_log,

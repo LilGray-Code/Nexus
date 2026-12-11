@@ -235,6 +235,27 @@ bool paging_map_missing_kernel_segment(
                         serial_write("/");
                         serial_write_hex(entry);
                         serial_write("\\r\\n");
+                        const uintptr_t table_address = (uintptr_t)table;
+                        const uintptr_t hhdm_address =
+                            (uintptr_t)memory_phys_to_virt(0U);
+                        serial_write("PAGING: mismatch leaf-table virtual/physical/index=");
+                        serial_write_hex(table_address);
+                        serial_write("/");
+                        serial_write_hex(table_address >= hhdm_address
+                            ? (uint64_t)(table_address - hhdm_address)
+                            : UINT64_MAX);
+                        serial_write("/");
+                        serial_write_hex(index);
+                        serial_write(" neighboring PTEs=");
+                        const size_t first = index > 2U ? index - 2U : 0U;
+                        const size_t last = index + 2U < 512U
+                            ? index + 2U : 511U;
+                        for (size_t neighbor = first;
+                             neighbor <= last; ++neighbor) {
+                            serial_write_hex(table[neighbor]);
+                            serial_write(" ");
+                        }
+                        serial_write("\\r\\n");
                         return false;
                     }
                     uint64_t leaf = entry & ~PAGE_USER;

@@ -174,10 +174,13 @@ def make_command(args: argparse.Namespace, qmp_socket: Path,
         "-machine", "q35",
         "-cpu", "qemu64",
         "-m", "768M",
-        "-device", "qemu-xhci,id=xhci",
-        "-device", "usb-kbd,id=nexus-keyboard,bus=xhci.0",
-        "-device", "usb-mouse,id=nexus-mouse,bus=xhci.0",
     ]
+    if args.input_mode == "usb":
+        command += [
+            "-device", "qemu-xhci,id=xhci",
+            "-device", "usb-kbd,id=nexus-keyboard,bus=xhci.0",
+            "-device", "usb-mouse,id=nexus-mouse,bus=xhci.0",
+        ]
 
     if args.firmware_mode == "uefi":
         command += [
@@ -418,6 +421,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--qemu", default="qemu-system-x86_64")
     parser.add_argument("--firmware-mode", choices=("uefi", "bios"), required=True)
+    parser.add_argument("--input-mode", choices=("usb", "ps2"), default="usb")
     parser.add_argument("--iso", type=Path, required=True)
     parser.add_argument("--disk", type=Path, required=True)
     parser.add_argument("--firmware-code", type=Path)

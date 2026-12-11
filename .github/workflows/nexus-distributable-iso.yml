@@ -258,6 +258,7 @@ jobs:
           truncate -s 16G /tmp/nexus-gui-bios-target.img
           python3 build/test-qemu-install-flow.py \
             --firmware-mode bios \
+            --input-mode ps2 \
             --iso release/NexusOS-OriginalKernel-x86_64.iso \
             --disk /tmp/nexus-gui-bios-target.img \
             --work-dir /tmp/nexus-gui-bios-evidence

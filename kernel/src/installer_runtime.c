@@ -7,6 +7,10 @@
 #include "uefi_boot.h"
 #include "serial.h"
 
+extern enum nexus_uefi_boot_result nexus_main_register_uefi_boot(
+    const struct nexus_uefi_boot_partition *partition)
+    __attribute__((weak));
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -150,7 +154,9 @@ static void installer_register_uefi_boot_entry(
         .unique_guid = esp->unique_guid
     };
     const enum nexus_uefi_boot_result result =
-        nexus_uefi_boot_register(&entry);
+        nexus_main_register_uefi_boot != NULL
+            ? nexus_main_register_uefi_boot(&entry)
+            : NEXUS_UEFI_BOOT_UNAVAILABLE;
     if (result == NEXUS_UEFI_BOOT_REGISTERED)
         serial_write("NEXUS UEFI BOOT ENTRY REGISTERED: Nexus OS\r\n");
 }

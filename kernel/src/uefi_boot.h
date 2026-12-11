@@ -35,8 +35,8 @@ enum nexus_uefi_boot_result {
     NEXUS_UEFI_BOOT_NO_FREE_NUMBER
 };
 
-bool nexus_uefi_boot_init(const void *efi_system_table, uint64_t hhdm_offset);
 enum nexus_uefi_boot_result nexus_uefi_boot_register(
+    const void *efi_system_table, uint64_t hhdm_offset,
     const struct nexus_uefi_boot_partition *partition);
 enum nexus_uefi_boot_result nexus_uefi_boot_register_with_services(
     const struct nexus_uefi_variable_services *services,

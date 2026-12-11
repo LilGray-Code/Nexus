@@ -148,6 +148,19 @@ static volatile struct limine_module_request module_request = {
 __attribute__((used, section(".limine_requests_end")))
 static volatile uint64_t requests_end[] = LIMINE_REQUESTS_END_MARKER;
 
+/* Resolve firmware runtime services only after the user has authorized and
+ * completed a destructive install transaction. */
+enum nexus_uefi_boot_result nexus_main_register_uefi_boot(
+    const struct nexus_uefi_boot_partition *partition) {
+    if (partition == NULL || efi_system_table_request.response == NULL ||
+        efi_system_table_request.response->address == NULL ||
+        hhdm_request.response == NULL)
+        return NEXUS_UEFI_BOOT_UNAVAILABLE;
+    return nexus_uefi_boot_register(
+        efi_system_table_request.response->address,
+        hhdm_request.response->offset, partition);
+}
+
 extern char __nexus_kernel_virtual_start[];
 extern char __nexus_kernel_virtual_end[];
 
@@ -752,13 +765,6 @@ void kmain(void) {
         ? smbios_request.response->entry_64 : NULL;
     (void)nexus_firmware_init(firmware_type, smbios32, smbios64,
                               rsdp_request.response->address);
-    const bool uefi_runtime_ready = nexus_uefi_boot_init(
-        efi_system_table_request.response != NULL
-            ? efi_system_table_request.response->address : NULL,
-        hhdm_request.response != NULL ? hhdm_request.response->offset : 0U);
-    serial_write(uefi_runtime_ready
-        ? "NEXUS UEFI RUNTIME VARIABLES READY\r\n"
-        : "NEXUS UEFI RUNTIME VARIABLES UNAVAILABLE\r\n");
     const struct nexus_firmware_info *firmware = nexus_firmware_get_info();
     serial_write("FIRMWARE: ");
     serial_write(nexus_firmware_type_label());

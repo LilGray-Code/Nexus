@@ -77,9 +77,6 @@ static const struct efi_guid efi_global_variable_guid_struct = {
     {0xAAU, 0x0DU, 0x00U, 0xE0U, 0x98U, 0x03U, 0x2BU, 0x8CU}
 };
 
-static struct nexus_uefi_variable_services runtime_services;
-static bool runtime_services_ready;
-
 static void put16(uint8_t *p, uint16_t value) {
     p[0] = (uint8_t)value;
     p[1] = (uint8_t)(value >> 8);
@@ -372,12 +369,17 @@ static uintptr_t to_hhdm_address(uintptr_t address, uint64_t hhdm_offset) {
     return address + (uintptr_t)hhdm_offset;
 }
 
+struct efi_runtime_context {
+    efi_get_variable_fn get_variable;
+    efi_set_variable_fn set_variable;
+};
+
 static uint64_t runtime_get_variable(
     void *context, const uint16_t *name, const uint8_t vendor_guid[16],
     uint32_t *attributes, size_t *data_size, void *data) {
     (void)vendor_guid;
-    struct efi_runtime_services *runtime =
-        (struct efi_runtime_services *)context;
+    const struct efi_runtime_context *runtime =
+        (const struct efi_runtime_context *)context;
     return runtime->get_variable((uint16_t *)(uintptr_t)name,
         (struct efi_guid *)(uintptr_t)&efi_global_variable_guid_struct,
         attributes, data_size, data);
@@ -387,52 +389,55 @@ static uint64_t runtime_set_variable(
     void *context, const uint16_t *name, const uint8_t vendor_guid[16],
     uint32_t attributes, size_t data_size, const void *data) {
     (void)vendor_guid;
-    struct efi_runtime_services *runtime =
-        (struct efi_runtime_services *)context;
+    const struct efi_runtime_context *runtime =
+        (const struct efi_runtime_context *)context;
     return runtime->set_variable((uint16_t *)(uintptr_t)name,
         (struct efi_guid *)(uintptr_t)&efi_global_variable_guid_struct,
         attributes, data_size, data);
 }
 
-bool nexus_uefi_boot_init(const void *efi_system_table,
-                          uint64_t hhdm_offset) {
-    runtime_services_ready = false;
-    runtime_services = (struct nexus_uefi_variable_services){0};
-    if (efi_system_table == NULL) return false;
+/* Resolve EFI runtime entry points only when an installation has completed.
+ * Do not keep mutable EFI service pointers in persistent kernel BSS, and
+ * never rewrite the firmware-owned Runtime Services table. */
+enum nexus_uefi_boot_result nexus_uefi_boot_register(
+    const void *efi_system_table, uint64_t hhdm_offset,
+    const struct nexus_uefi_boot_partition *partition) {
+    if (efi_system_table == NULL || partition == NULL)
+        return NEXUS_UEFI_BOOT_UNAVAILABLE;
 
+    const uintptr_t system_address = to_hhdm_address(
+        (uintptr_t)efi_system_table, hhdm_offset);
+    if (system_address == 0U) return NEXUS_UEFI_BOOT_UNAVAILABLE;
     const struct efi_system_table *system =
-        (const struct efi_system_table *)efi_system_table;
+        (const struct efi_system_table *)system_address;
     if (system->header.signature != EFI_SYSTEM_TABLE_SIGNATURE ||
         system->header.header_size < sizeof(struct efi_system_table))
-        return false;
+        return NEXUS_UEFI_BOOT_UNAVAILABLE;
 
     const uintptr_t runtime_address = to_hhdm_address(
         (uintptr_t)system->runtime_services, hhdm_offset);
-    if (runtime_address == 0U) return false;
-    struct efi_runtime_services *runtime =
-        (struct efi_runtime_services *)runtime_address;
+    if (runtime_address == 0U) return NEXUS_UEFI_BOOT_UNAVAILABLE;
+    const struct efi_runtime_services *runtime =
+        (const struct efi_runtime_services *)runtime_address;
     if (runtime->header.signature != EFI_RUNTIME_SERVICES_SIGNATURE ||
         runtime->header.header_size < sizeof(struct efi_runtime_services))
-        return false;
+        return NEXUS_UEFI_BOOT_UNAVAILABLE;
 
     const uintptr_t get_address = to_hhdm_address(
         (uintptr_t)runtime->get_variable, hhdm_offset);
     const uintptr_t set_address = to_hhdm_address(
         (uintptr_t)runtime->set_variable, hhdm_offset);
-    if (get_address == 0U || set_address == 0U) return false;
-    runtime->get_variable = (efi_get_variable_fn)get_address;
-    runtime->set_variable = (efi_set_variable_fn)set_address;
+    if (get_address == 0U || set_address == 0U)
+        return NEXUS_UEFI_BOOT_UNAVAILABLE;
 
-    runtime_services.context = runtime;
-    runtime_services.get_variable = runtime_get_variable;
-    runtime_services.set_variable = runtime_set_variable;
-    runtime_services_ready = true;
-    return true;
-}
-
-enum nexus_uefi_boot_result nexus_uefi_boot_register(
-    const struct nexus_uefi_boot_partition *partition) {
-    if (!runtime_services_ready) return NEXUS_UEFI_BOOT_UNAVAILABLE;
-    return nexus_uefi_boot_register_with_services(&runtime_services,
-                                                   partition);
+    const struct efi_runtime_context runtime_context = {
+        .get_variable = (efi_get_variable_fn)get_address,
+        .set_variable = (efi_set_variable_fn)set_address
+    };
+    const struct nexus_uefi_variable_services services = {
+        .context = (void *)&runtime_context,
+        .get_variable = runtime_get_variable,
+        .set_variable = runtime_set_variable
+    };
+    return nexus_uefi_boot_register_with_services(&services, partition);
 }

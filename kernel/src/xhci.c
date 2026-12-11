@@ -474,12 +474,35 @@ static void xhci_clear_hub_input_retry(struct xhci_controller *xhci,
     }
 }
 
+static bool xhci_validate_kernel_mapping(const char *stage) {
+    uint64_t repaired_pages = 0U;
+    if (!paging_revalidate_kernel_data_mapping(&repaired_pages)) {
+        serial_write("xHCI: kernel data mapping failed after ");
+        serial_write(stage != NULL ? stage : "unknown stage");
+        serial_write("\r\n");
+        return false;
+    }
+    serial_write("xHCI: kernel data mapping valid after ");
+    serial_write(stage != NULL ? stage : "unknown stage");
+    serial_write("; repaired=");
+    serial_write_hex(repaired_pages);
+    serial_write("\r\n");
+    return true;
+}
+
 static bool xhci_alloc_page(uint64_t *physical, volatile uint8_t **virtual_address) {
     if (physical == NULL || virtual_address == NULL ||
         !memory_alloc_dma_page(XHCI_DMA_LIMIT, physical)) return false;
     volatile uint8_t *page =
         (volatile uint8_t *)memory_phys_to_virt(*physical);
-    if (page == NULL || *physical > UINT32_MAX - (XHCI_PAGE_SIZE - 1U)) {
+    if (page == NULL ||
+        (*physical & (XHCI_PAGE_SIZE - 1U)) != 0U ||
+        *physical > UINT32_MAX - (XHCI_PAGE_SIZE - 1U) ||
+        !memory_page_is_allocated(*physical) ||
+        memory_page_is_reserved(*physical)) {
+        serial_write("xHCI: DMA allocator returned an invalid/unowned page physical=");
+        serial_write_hex(*physical);
+        serial_write("\r\n");
         (void)memory_free_page(*physical);
         return false;
     }
@@ -970,6 +993,8 @@ static bool xhci_start_controller(struct xhci_controller *xhci,
         return false;
     }
     if (!xhci_allocate_controller_memory(xhci, hcsparams2)) return false;
+    if (!xhci_validate_kernel_mapping("controller DMA ring/array allocation"))
+        return false;
 
     const uint8_t slots = (uint8_t)(hcsparams1 & 0xFFU);
     if (slots == 0U) return false;
@@ -988,6 +1013,8 @@ static bool xhci_start_controller(struct xhci_controller *xhci,
                       xhci->event_ring_physical | (1ULL << 3))) return false;
     /* Polling mode: do not request an MSI/MSI-X interrupt. */
     if (!xhci_write32(xhci, runtime + 0x20U, 0U)) return false;
+    if (!xhci_validate_kernel_mapping("DMA register programming before RUN"))
+        return false;
 
     if (!xhci_write32(xhci, operational, XHCI_USBCMD_RUN)) return false;
     if (!xhci_wait_register(xhci, operational + 4U,
@@ -1001,6 +1028,8 @@ static bool xhci_start_controller(struct xhci_controller *xhci,
     serial_write(" ports=");
     serial_write_hex(xhci->max_ports);
     serial_write("\r\n");
+    if (!xhci_validate_kernel_mapping("controller RUN/startup DMA"))
+        return false;
     return true;
 }
 
@@ -4750,6 +4779,8 @@ static bool xhci_try_controller(const struct nexus_pci_device *pci_device) {
 
     if (!xhci_start_controller(xhci, hcsparams1, hcsparams2, hccparams))
         return false;
+    if (!xhci_validate_kernel_mapping("controller initialization complete"))
+        return false;
     xhci->initialized = true;
 
     /*
@@ -4774,6 +4805,8 @@ static bool xhci_try_controller(const struct nexus_pci_device *pci_device) {
                 &xhci->root_port_connected[port_number]);
             continue;
         }
+        if (!xhci_validate_kernel_mapping("root-port reset"))
+            return false;
         nexus_xhci_port_reset_succeeded(
             &xhci->root_port_reset_attempts[port_number]);
         serial_write("xHCI: connected root port ");
@@ -4791,12 +4824,16 @@ static bool xhci_try_controller(const struct nexus_pci_device *pci_device) {
             if (input_candidate) xhci_schedule_input_retry(xhci, port_number);
             continue;
         }
+        if (!xhci_validate_kernel_mapping("USB device descriptor/configuration enumeration"))
+            return false;
         if (!xhci_attach_hid_device(xhci, &device)) {
             xhci_release_hid_device(xhci, &device);
             if (input_candidate) xhci_schedule_input_retry(xhci, port_number);
         } else {
             xhci_clear_input_retry(xhci, port_number);
         }
+        if (!xhci_validate_kernel_mapping("USB HID device context/endpoint attach"))
+            return false;
     }
     bool any_gamepad = false;
     for (size_t i = 0U; i < XHCI_MAX_GAMEPADS; ++i)

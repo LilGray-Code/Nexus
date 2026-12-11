@@ -9648,12 +9648,15 @@ void desktop_handle_input(const struct nexus_input_event *event) {
             } else if (event->scancode == 0x3BU) {
                 installer_firmware = NEXUS_FIRMWARE_UEFI;
                 installer_refresh_plan();
+                serial_write("NEXUS INSTALLER FIRMWARE SELECTED BY KEYBOARD: UEFI\r\n");
             } else if (event->scancode == 0x3CU) {
                 installer_firmware = NEXUS_FIRMWARE_LEGACY_BIOS;
                 installer_refresh_plan();
+                serial_write("NEXUS INSTALLER FIRMWARE SELECTED BY KEYBOARD: BIOS\r\n");
             } else if (event->scancode == 0x3DU) {
                 installer_firmware = NEXUS_FIRMWARE_DUAL;
                 installer_refresh_plan();
+                serial_write("NEXUS INSTALLER FIRMWARE SELECTED BY KEYBOARD: BOTH\r\n");
             } else if (event->scancode == 0x48U && blockdev_count() > 0U) {
                 installer_select_delta(false);
             } else if (event->scancode == 0x50U && blockdev_count() > 0U) {

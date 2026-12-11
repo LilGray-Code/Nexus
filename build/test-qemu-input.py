@@ -523,6 +523,87 @@ def tap_qcode(qmp: QMP, key_name: str) -> None:
     }])
 
 
+def type_qcode_text(qmp: QMP, text: str) -> None:
+    """Type a conservative ASCII installer string through the active keyboard."""
+    for character in text.lower():
+        if character.isalpha() or character.isdigit():
+            key_name = character
+        elif character == "-":
+            key_name = "minus"
+        else:
+            raise RuntimeError(
+                f"installer stable ID contains unsupported test key {character!r}"
+            )
+        tap_qcode(qmp, key_name)
+        time.sleep(0.025)
+
+
+def exercise_full_install(qmp: QMP, serial_log: Path) -> None:
+    """Drive the GUI's two destructive confirmations and install a disposable disk."""
+    tap_qcode(qmp, "f3")
+    wait_for_predicate(
+        serial_log,
+        lambda log: "NEXUS INSTALLER FIRMWARE SELECTED BY KEYBOARD: BOTH" in log,
+        "installer switched to the dual UEFI + legacy-BIOS boot layout",
+        timeout=8,
+    )
+
+    log = serial_log.read_text(encoding="utf-8", errors="replace")
+    marker = "NEXUS INSTALLER TARGET SELECTED: "
+    selected_lines = [
+        line.split(marker, 1)[1].strip()
+        for line in log.splitlines() if marker in line
+    ]
+    if not selected_lines or not selected_lines[-1]:
+        raise RuntimeError("installer did not report a selected target-disk identity")
+    stable_id = selected_lines[-1]
+    if stable_id == "NONE" or " " in stable_id:
+        raise RuntimeError(f"installer returned an unusable target ID: {stable_id!r}")
+
+    move_cursor_to(
+        qmp, serial_log, 378, 378,
+        "cursor movement to the installer Continue button",
+    )
+    click_left_mouse(qmp)
+    wait_for_predicate(
+        serial_log,
+        lambda text: "NEXUS INSTALLER TARGET ID CONFIRMATION READY" in text,
+        "first destructive-install confirmation screen",
+        timeout=8,
+    )
+
+    type_qcode_text(qmp, stable_id)
+    tap_qcode(qmp, "ret")
+    wait_for_predicate(
+        serial_log,
+        lambda text: "NEXUS INSTALLER TARGET ID VERIFIED" in text,
+        "exact disk identity confirmation accepted",
+        timeout=12,
+    )
+
+    type_qcode_text(qmp, "ERASE")
+    tap_qcode(qmp, "ret")
+    final_log = wait_for_predicate(
+        serial_log,
+        lambda text: "NEXUS INSTALLER RESULT: SUCCESS" in text,
+        "complete GUI installation to the disposable NVMe target",
+        timeout=150,
+    )
+    required = (
+        "NEXUS INSTALLER PHASE: Nexus installation payload and bootloader deployment completed",
+        "NEXUS UEFI BOOT ENTRY REGISTERED: Nexus OS",
+    )
+    missing = [item for item in required if item not in final_log]
+    if missing:
+        raise RuntimeError(
+            "installer reported success but required boot evidence was missing: "
+            + ", ".join(missing) + "\\n--- serial log ---\\n" + final_log[-12000:]
+        )
+    print(f"Interactive installation completed on selected target {stable_id}")
+    print("UEFI Boot Manager entry Nexus OS was registered")
+    print("Both UEFI and legacy BIOS boot payloads were deployed")
+
+
 def exercise_virgl_triangle(qmp: QMP, serial_log: Path) -> None:
     """Run a real TGSI triangle through the Virgl command queue and readback."""
     try:
@@ -989,6 +1070,11 @@ def main() -> None:
     parser.add_argument("--qemu", default="qemu-system-x86_64")
     parser.add_argument("--mode", choices=("installer", "desktop"), required=True)
     parser.add_argument(
+        "--full-install", action="store_true",
+        help=("complete the installer UI's target-ID and ERASE confirmations, "
+              "then reboot the installed NVMe target under UEFI"),
+    )
+    parser.add_argument(
         "--virgl", action="store_true",
         help="use a GTK OpenGL Virgl adapter under Xvfb and verify GPU triangle readback",
     )
@@ -1015,6 +1101,11 @@ def main() -> None:
         parser.error("--disk is required for desktop mode")
     if args.virgl and args.mode != "desktop":
         parser.error("--virgl requires --mode desktop")
+    if args.full_install and (
+        args.mode != "installer" or args.topology != "direct" or
+        args.disk is None or args.virgl
+    ):
+        parser.error("--full-install requires installer mode, direct topology, and --disk")
     if args.disk is not None and not args.disk.is_file():
         parser.error("--disk must refer to an existing raw image")
     if not args.firmware_code.is_file() or not args.firmware_vars.is_file():
@@ -1170,6 +1261,8 @@ def main() -> None:
                     verify_firmware_option=not args.skip_installer_firmware_click,
                     verify_virgl=args.virgl,
                 )
+            if args.full_install:
+                exercise_full_install(qmp, serial_log)
             final_log = serial_log.read_text(encoding="utf-8", errors="replace")
             print(f"NEXUS {args.mode.upper()} INPUT INTEGRATION TEST PASSED (topology={args.topology})")
             print(final_log[-2500:])
@@ -1183,6 +1276,21 @@ def main() -> None:
                 except subprocess.TimeoutExpired:
                     process.kill()
                     process.wait(timeout=5)
+
+        if args.full_install:
+            # Reuse the OVMF variable-store copy that received Boot#### and
+            # BootOrder so the next firmware process proves the entry persists.
+            reboot_command = [
+                sys.executable, str(Path(__file__).resolve()),
+                "--mode", "desktop",
+                "--disk", str(args.disk),
+                "--disk-interface", "nvme",
+                "--firmware-code", str(args.firmware_code),
+                "--firmware-vars", str(vars_copy),
+                "--timeout", str(args.timeout),
+            ]
+            subprocess.run(reboot_command, check=True)
+            print("NEXUS INSTALLED UEFI DESKTOP REBOOT TEST PASSED")
 
 
 if __name__ == "__main__":

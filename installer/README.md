@@ -127,12 +127,24 @@ firmware vendor, ACPI capability-table inventory, and memory summary on taller
 display sizes. The installer defaults its target layout to the mode used to
 boot the installer.
 
-Firmware handling is read-only. Nexus does not flash system firmware, change
-UEFI NVRAM boot variables, enroll keys, manage Secure Boot, or update BIOS/UEFI.
-Secure Boot is not supported. ACPI sleep/resume, battery and thermal zones,
-fan control, power buttons, TPM commands, and IOMMU activation still require
-their own validated drivers and security checks. Firmware table presence is
-never treated as proof that those features are operational.
+Nexus does not flash or update system firmware, enroll Secure Boot keys, or
+manage Secure Boot; Secure Boot is not supported. On a successful UEFI install,
+the installer attempts to register a nonvolatile UEFI Boot Manager entry named
+**Nexus OS** and move it to the front of `BootOrder`. The entry targets the
+installed EFI System Partition and the standard
+`\\EFI\\BOOT\\BOOTX64.EFI` loader. That fallback loader is always installed
+even when firmware denies NVRAM writes or its variable store is full, so the
+disk can still be selected through a generic **UEFI OS** or disk entry. Legacy
+BIOS has no UEFI-style named NVRAM entries; it lists the physical drive model
+as a boot device and starts Nexus through the installed Limine BIOS stage.
+UEFI registration is best-effort and never turns an otherwise successful disk
+deployment into a failed install. Physical firmware menus vary by vendor and
+still require validation across real PCs.
+
+ACPI sleep/resume, battery and thermal zones, fan control, power buttons, TPM
+commands, and IOMMU activation still require their own validated drivers and
+security checks. Firmware table presence is never treated as proof that those
+features are operational.
 
 ## Storage and deployment
 
@@ -251,6 +263,9 @@ edited contents, remount again, and verify the new generation.
 The QEMU workflow additionally exercises:
 
 - UEFI and legacy-BIOS live boot;
+- full two-confirmation installation through the graphical installer on a
+  disposable NVMe target, followed by a fresh UEFI reboot into the installed
+  desktop and a separate legacy-BIOS boot of the same target;
 - installed UEFI and BIOS boot from disposable target disks;
 - graphical installation to disposable NVMe and AHCI/SATA disks;
 - creation and persistence of user files across a fresh boot on both target

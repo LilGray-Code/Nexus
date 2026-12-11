@@ -27,6 +27,7 @@
 #include "gpu.h"
 #include "wifi_pci.h"
 #include "firmware.h"
+#include "uefi_boot.h"
 #include "virtio_net.h"
 #include "paging.h"
 #include "serial.h"
@@ -111,6 +112,10 @@ static volatile struct limine_rsdp_request rsdp_request = {
 __attribute__((used, section(".limine_requests")))
 static volatile struct limine_firmware_type_request firmware_type_request = {
     .id = LIMINE_FIRMWARE_TYPE_REQUEST_ID, .revision = 0
+};
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_efi_system_table_request efi_system_table_request = {
+    .id = LIMINE_EFI_SYSTEM_TABLE_REQUEST_ID, .revision = 0
 };
 __attribute__((used, section(".limine_requests")))
 static volatile struct limine_smbios_request smbios_request = {
@@ -747,6 +752,13 @@ void kmain(void) {
         ? smbios_request.response->entry_64 : NULL;
     (void)nexus_firmware_init(firmware_type, smbios32, smbios64,
                               rsdp_request.response->address);
+    const bool uefi_runtime_ready = nexus_uefi_boot_init(
+        efi_system_table_request.response != NULL
+            ? efi_system_table_request.response->address : NULL,
+        hhdm_request.response != NULL ? hhdm_request.response->offset : 0U);
+    serial_write(uefi_runtime_ready
+        ? "NEXUS UEFI RUNTIME VARIABLES READY\r\n"
+        : "NEXUS UEFI RUNTIME VARIABLES UNAVAILABLE\r\n");
     const struct nexus_firmware_info *firmware = nexus_firmware_get_info();
     serial_write("FIRMWARE: ");
     serial_write(nexus_firmware_type_label());

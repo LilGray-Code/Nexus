@@ -4,6 +4,8 @@
 #include "installer_storage.h"
 #include "installer_journal.h"
 #include "timer.h"
+#include "uefi_boot.h"
+#include "serial.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -135,6 +137,27 @@ static void journal_require_recovery(
     record->phase = NEXUS_JOURNAL_RECOVERY_REQUIRED;
     (void)nexus_installer_store_recovery_record(
         device, identity, typed_id, typed_erase, recovery, record);
+}
+
+
+static void installer_register_uefi_boot_entry(
+    const struct nexus_gpt_partition *esp) {
+    if (esp == NULL || esp->last_lba < esp->first_lba) return;
+    const struct nexus_uefi_boot_partition entry = {
+        .partition_number = 1U,
+        .first_lba = esp->first_lba,
+        .block_count = esp->last_lba - esp->first_lba + 1U,
+        .unique_guid = esp->unique_guid
+    };
+    const enum nexus_uefi_boot_result result =
+        nexus_uefi_boot_register(&entry);
+    if (result == NEXUS_UEFI_BOOT_REGISTERED) {
+        serial_write("NEXUS UEFI BOOT ENTRY REGISTERED: Nexus OS\r\n");
+    } else if (result == NEXUS_UEFI_BOOT_UNAVAILABLE) {
+        serial_write("NEXUS UEFI BOOT ENTRY UNAVAILABLE; EFI fallback retained\r\n");
+    } else {
+        serial_write("NEXUS UEFI BOOT ENTRY REGISTRATION FAILED; EFI fallback retained\r\n");
+    }
 }
 
 static enum nexus_installer_runtime_result apply_remaining_stages(
@@ -365,9 +388,13 @@ enum nexus_installer_runtime_result nexus_installer_runtime_apply(
         NEXUS_JOURNAL_OK)
         return NEXUS_INSTALL_RESULT_JOURNAL;
 
-    return apply_remaining_stages(device, &identity, typed_stable_id,
-        typed_erase_phrase, firmware, &esp, &system, &data, &recovery,
-        needs_bios ? &bios : NULL, &journal, progress, progress_context);
+    const enum nexus_installer_runtime_result result = apply_remaining_stages(
+        device, &identity, typed_stable_id, typed_erase_phrase, firmware,
+        &esp, &system, &data, &recovery, needs_bios ? &bios : NULL,
+        &journal, progress, progress_context);
+    if (result == NEXUS_INSTALL_RESULT_OK)
+        installer_register_uefi_boot_entry(&esp);
+    return result;
 }
 
 
@@ -450,21 +477,20 @@ enum nexus_installer_runtime_result nexus_installer_runtime_recover(
         firmware != NEXUS_FIRMWARE_LEGACY_BIOS &&
         firmware != NEXUS_FIRMWARE_DUAL)
         return NEXUS_INSTALL_RESULT_EXISTING_RECOVERY;
-    if (journal.phase == NEXUS_JOURNAL_COMPLETE) {
-        if (journal.completed_steps != 5U)
-            return NEXUS_INSTALL_RESULT_EXISTING_RECOVERY;
-        report(progress, progress_context, NEXUS_INSTALL_PHASE_COMPLETE,
-               "The journal confirms this installation is already complete");
-        return NEXUS_INSTALL_RESULT_OK;
-    }
-    if (journal.completed_steps < 1U || journal.completed_steps > 5U ||
-        (journal.phase != NEXUS_JOURNAL_RECOVERY_REQUIRED &&
-         journal.phase != NEXUS_JOURNAL_GPT_WRITTEN &&
-         journal.phase != NEXUS_JOURNAL_FILESYSTEMS_FORMATTED &&
-         journal.phase != NEXUS_JOURNAL_PAYLOAD_DEPLOYED &&
-         journal.phase != NEXUS_JOURNAL_BOOTLOADER_INSTALLED))
+    const bool journal_already_complete =
+        journal.phase == NEXUS_JOURNAL_COMPLETE;
+    if (journal_already_complete && journal.completed_steps != 5U)
         return NEXUS_INSTALL_RESULT_EXISTING_RECOVERY;
-    if (journal.phase != NEXUS_JOURNAL_RECOVERY_REQUIRED) {
+    if (!journal_already_complete &&
+        (journal.completed_steps < 1U || journal.completed_steps > 5U ||
+         (journal.phase != NEXUS_JOURNAL_RECOVERY_REQUIRED &&
+          journal.phase != NEXUS_JOURNAL_GPT_WRITTEN &&
+          journal.phase != NEXUS_JOURNAL_FILESYSTEMS_FORMATTED &&
+          journal.phase != NEXUS_JOURNAL_PAYLOAD_DEPLOYED &&
+          journal.phase != NEXUS_JOURNAL_BOOTLOADER_INSTALLED)))
+        return NEXUS_INSTALL_RESULT_EXISTING_RECOVERY;
+    if (!journal_already_complete &&
+        journal.phase != NEXUS_JOURNAL_RECOVERY_REQUIRED) {
         const uint32_t expected_steps =
             journal.phase == NEXUS_JOURNAL_GPT_WRITTEN ? 1U :
             (journal.phase == NEXUS_JOURNAL_FILESYSTEMS_FORMATTED ? 2U :
@@ -504,9 +530,19 @@ enum nexus_installer_runtime_result nexus_installer_runtime_recover(
                              &bios))
         return NEXUS_INSTALL_RESULT_EXISTING_RECOVERY;
 
+    if (journal_already_complete) {
+        report(progress, progress_context, NEXUS_INSTALL_PHASE_COMPLETE,
+               "The journal confirms this installation is already complete");
+        installer_register_uefi_boot_entry(&esp);
+        return NEXUS_INSTALL_RESULT_OK;
+    }
     report(progress, progress_context, NEXUS_INSTALL_PHASE_RECOVERY,
            "Resuming from the last verified installer journal phase");
-    return apply_remaining_stages(device, &identity, typed_stable_id,
-        typed_erase_phrase, firmware, &esp, &system, &data, &recovery,
-        needs_bios ? &bios : NULL, &journal, progress, progress_context);
+    const enum nexus_installer_runtime_result result = apply_remaining_stages(
+        device, &identity, typed_stable_id, typed_erase_phrase, firmware,
+        &esp, &system, &data, &recovery, needs_bios ? &bios : NULL,
+        &journal, progress, progress_context);
+    if (result == NEXUS_INSTALL_RESULT_OK)
+        installer_register_uefi_boot_entry(&esp);
+    return result;
 }

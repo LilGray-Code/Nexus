@@ -101,6 +101,19 @@ xorriso -as mkisofs \
 
 build/limine-binary/limine bios-install release/NexusOS-OriginalKernel-x86_64.iso
 
+# Keep the downloadable image at the requested exact 100 MiB size. The ISO9660
+# volume remains unchanged; the verifier checks that every reserved byte after
+# the declared volume is zero, so this cannot mask files or an oversized ISO.
+ISO_TARGET_BYTES=104857600
+ISO_FILE=release/NexusOS-OriginalKernel-x86_64.iso
+ISO_BUILT_BYTES=$(stat -c %s "$ISO_FILE")
+if (( ISO_BUILT_BYTES > ISO_TARGET_BYTES )); then
+  echo "Nexus ISO filesystem exceeds the exact 100 MiB target: $ISO_BUILT_BYTES bytes" >&2
+  exit 1
+fi
+truncate -s "$ISO_TARGET_BYTES" "$ISO_FILE"
+test "$(stat -c %s "$ISO_FILE")" -eq "$ISO_TARGET_BYTES"
+
 # Inspect the completed ISO itself, not only the files that were used to build it.
 python3 build/release.py verify \
   --iso release/NexusOS-OriginalKernel-x86_64.iso \

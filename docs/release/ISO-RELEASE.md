@@ -27,8 +27,9 @@ EXTRA_CFLAGS="-DNEXUS_INSTALLER_ENABLE_DESTRUCTIVE_WRITES" \
 The script fetches pinned Limine, Mbed TLS, and CA-bundle inputs, builds the
 actual freestanding x86-64 kernel with TLS support, builds the first-party
 native application SDK, packages the read-only Nexus system pack, constructs
-a hybrid BIOS/UEFI ISO, installs the Limine BIOS stage, then verifies the
-completed image.
+a hybrid BIOS/UEFI ISO, installs the Limine BIOS stage, pads the downloadable
+image to exactly 104,857,600 bytes (100 MiB), then verifies both the ISO9660
+volume and the zero-filled reserve beyond it.
 
 ## Release contents
 
@@ -54,7 +55,8 @@ not imply universal support for all listed hardware families.
 
 `build/release.py` performs the post-build validation:
 
-1. Checks ISO9660 primary volume descriptor and sector alignment.
+1. Checks the exact 100 MiB file size, ISO9660 primary volume descriptor,
+   declared volume bounds, sector alignment, and zero-filled reserve.
 2. Uses xorriso to verify the El Torito catalog has bootable BIOS and UEFI
    entries and to extract every required file from the finished image.
 3. Compares the extracted kernel and system pack byte-for-byte with the
@@ -104,3 +106,21 @@ controller, Secure Boot, or every third-party driver. Physical machine
 validation remains a separate requirement. The installer erases and
 repartitions its selected target disk: test on a disposable disk or VM and
 back up user data before installing.
+
+## Exact 100 MiB image-size contract
+
+The distributable file is exactly **104,857,600 bytes (100 MiB)**. The actual
+ISO9660 filesystem and BIOS/UEFI boot catalog remain at their naturally built
+size; the remaining bytes are a zero-filled expansion reserve appended after
+the declared ISO9660 volume. The verifier checks the PVD's little- and big-endian
+volume-space fields, rejects a filesystem larger than the target, and scans the
+entire reserve to ensure it contains only zeroes. It does not shrink or truncate
+the filesystem to force a size limit.
+
+Check the image size and checksums before writing it to USB:
+
+```sh
+stat --printf='%s\\n' release/NexusOS-OriginalKernel-x86_64.iso
+# Must print exactly 104857600.
+sha256sum --check release/SHA256SUMS.txt
+```

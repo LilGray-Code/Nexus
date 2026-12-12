@@ -22,6 +22,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ISO_NAME = "NexusOS-OriginalKernel-x86_64.iso"
+ISO_TARGET_BYTES = 104_857_600  # Exactly 100 MiB, including the zero-filled reserve.
 
 REQUIRED_ISO_FILES = (
     "EFI/BOOT/BOOTX64.EFI",
@@ -358,6 +359,11 @@ def verify(args: argparse.Namespace) -> None:
     config = (ROOT / "boot/limine.conf").read_text(encoding="utf-8")
     if not iso.is_file() or iso.stat().st_size == 0:
         raise RuntimeError(f"ISO is missing or empty: {iso}")
+    if iso.stat().st_size != ISO_TARGET_BYTES:
+        raise RuntimeError(
+            f"ISO must be exactly {ISO_TARGET_BYTES} bytes (100 MiB), "
+            f"found {iso.stat().st_size}"
+        )
     with iso.open("rb") as stream:
         raw = stream.read(17 * 2048)
     if len(raw) < 17 * 2048 or iso.stat().st_size % 2048 != 0:
@@ -365,6 +371,24 @@ def verify(args: argparse.Namespace) -> None:
     pvd = raw[16 * 2048:17 * 2048]
     if pvd[:7] != b"\x01CD001\x01":
         raise RuntimeError("ISO9660 primary volume descriptor is missing or invalid")
+
+    # The ISO9660 volume must end before the reserve; never hide extra files
+    # in the appended space. Check both endian copies required by ISO9660.
+    volume_le = int.from_bytes(pvd[80:84], "little")
+    volume_be = int.from_bytes(pvd[84:88], "big")
+    if volume_le == 0 or volume_le != volume_be:
+        raise RuntimeError("ISO9660 volume-space-size copies are invalid")
+    declared_volume_bytes = volume_le * 2048
+    if declared_volume_bytes > ISO_TARGET_BYTES:
+        raise RuntimeError("ISO9660 volume extends beyond the 100 MiB image")
+    with iso.open("rb") as stream:
+        stream.seek(declared_volume_bytes)
+        remaining = ISO_TARGET_BYTES - declared_volume_bytes
+        while remaining:
+            chunk = stream.read(min(1024 * 1024, remaining))
+            if not chunk or any(chunk):
+                raise RuntimeError("ISO reserved expansion tail is not zero-filled")
+            remaining -= len(chunk)
 
     if "default_entry: 1" not in config or "remember_last_entry: no" not in config:
         raise RuntimeError("Limine installer default/remember-last-entry policy is invalid")
@@ -470,6 +494,8 @@ def report(args: argparse.Namespace) -> None:
         f"ISO_FILE={iso.name}",
         f"ISO_BYTES={iso.stat().st_size}",
         f"ISO_MIB={iso.stat().st_size / (1024 * 1024):.3f}",
+        f"ISO_TARGET_BYTES={ISO_TARGET_BYTES}",
+        "ISO_TARGET_MIB=100.000",
         f"ISO_SHA256={sha256(iso)}",
         f"KERNEL_BYTES={kernel.stat().st_size}",
         f"KERNEL_SHA256={sha256(kernel)}",

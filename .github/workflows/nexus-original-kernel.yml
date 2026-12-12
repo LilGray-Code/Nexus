@@ -428,6 +428,13 @@ jobs:
             kernel/tests/fat32_mount_test.c -o /tmp/nexus-fat32-test
           /tmp/nexus-fat32-test
 
+      - name: Test exFAT mount, entry sets, cluster reads and volume bounds
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -Ikernel/src kernel/src/exfat.c \
+            kernel/tests/exfat_mount_test.c -o /tmp/nexus-exfat-test
+          /tmp/nexus-exfat-test
+
       - name: Test FAT32 partition formatter
         run: |
           cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \

@@ -4454,7 +4454,28 @@ static void desktop_compose_shell(void) {
                                1, 239, 177, 119);
         }
 
-        if (vfs_root_mounted() && vfs_nxfs_mounted()) {
+        if (vfs_root_mounted() && vfs_exfat_mounted() &&
+            vfs_nxfs_mounted()) {
+            graphics_draw_text(text_x, text_y + 234U,
+                               vfs_nxfs_writable()
+                                   ? "STORAGE: FAT32 + exFAT + WRITABLE NXFS"
+                                   : "STORAGE: FAT32 + exFAT + NXFS READ ONLY",
+                               1, 108, 216, 229);
+        } else if (vfs_root_mounted() && vfs_exfat_mounted()) {
+            graphics_draw_text(text_x, text_y + 234U,
+                               "STORAGE: FAT32 + exFAT READ-ONLY",
+                               1, 108, 216, 229);
+        } else if (vfs_exfat_mounted() && vfs_nxfs_mounted()) {
+            graphics_draw_text(text_x, text_y + 234U,
+                               vfs_nxfs_writable()
+                                   ? "STORAGE: exFAT + WRITABLE NXFS"
+                                   : "STORAGE: exFAT + NXFS READ ONLY",
+                               1, 108, 216, 229);
+        } else if (vfs_exfat_mounted()) {
+            graphics_draw_text(text_x, text_y + 234U,
+                               "STORAGE: exFAT READ-ONLY + RAM",
+                               1, 108, 216, 229);
+        } else if (vfs_root_mounted() && vfs_nxfs_mounted()) {
             graphics_draw_text(text_x, text_y + 234U,
                                vfs_nxfs_writable()
                                    ? "STORAGE: FAT32 + WRITABLE NXFS + RAM"
@@ -5873,16 +5894,28 @@ static void scan_files_once(void) {
                     serial_write("\r\n");
                 }
             } else if (!nxfs_partition_type_matches(part) &&
-                       !files_is_efi_system_partition(part) &&
-                       vfs_mount_root_fat32(device, part)) {
-                mounted = true;
-                if (files_first_lba == 0U) {
-                    files_first_lba = part->first_lba;
-                    files_last_lba = part->last_lba;
+                       !files_is_efi_system_partition(part)) {
+                if (!vfs_root_mounted() &&
+                    vfs_mount_root_fat32(device, part)) {
+                    mounted = true;
+                    if (files_first_lba == 0U) {
+                        files_first_lba = part->first_lba;
+                        files_last_lba = part->last_lba;
+                    }
+                    serial_write("FILES: mounted FAT32 volume on ");
+                    serial_write(device->name);
+                    serial_write("\r\n");
+                } else if (!vfs_exfat_mounted() &&
+                           vfs_mount_root_exfat(device, part)) {
+                    mounted = true;
+                    if (files_first_lba == 0U) {
+                        files_first_lba = part->first_lba;
+                        files_last_lba = part->last_lba;
+                    }
+                    serial_write("FILES: mounted read-only exFAT volume on ");
+                    serial_write(device->name);
+                    serial_write("\r\n");
                 }
-                serial_write("FILES: mounted FAT32 volume on ");
-                serial_write(device->name);
-                serial_write("\r\n");
             }
             if (mounted) {
                 files_scan_ok = true;

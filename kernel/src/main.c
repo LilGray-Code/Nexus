@@ -431,7 +431,24 @@ static bool service_desktop_start(void *c) {
         serial_write("DESKTOP: no framebuffer supplied by bootloader\r\n");
         return false;
     }
-    return desktop_show(service_framebuffer);
+
+    /* The scheduler's safe-point wait leaves IF clear. Actual VirtIO-GPU
+     * initialization happens inside desktop_show(), not in gpu_init()
+     * (which only inventories adapters). Queue submission needs live PIT
+     * ticks here; otherwise it selects the pre-IRQ emergency spin ceiling
+     * and falls back before a Virgl context can be created.
+     */
+    uint64_t saved_flags = 0U;
+    __asm__ volatile ("pushfq; popq %0" : "=r"(saved_flags) : : "memory");
+    serial_write("DESKTOP: enabling timer IRQs for display adapter initialization\r\n");
+    __asm__ volatile ("sti" : : : "memory");
+    const bool ready = desktop_show(service_framebuffer);
+    if ((saved_flags & (1ULL << 9)) == 0U)
+        __asm__ volatile ("cli" : : : "memory");
+    serial_write(ready
+        ? "DESKTOP: display adapter initialization completed\r\n"
+        : "DESKTOP: display adapter initialization failed; framebuffer fallback retained\r\n");
+    return ready;
 }
 static bool service_process_start(void *c) { (void)c; return process_init(); }
 static bool register_boot_services(void) {

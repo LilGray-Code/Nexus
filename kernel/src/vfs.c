@@ -1,6 +1,7 @@
 #include "vfs.h"
 
 #include "fat32.h"
+#include "exfat.h"
 #include "blockdev.h"
 #include "nxfs.h"
 #include "boot_pack.h"
@@ -9,15 +10,23 @@
 #include <stdint.h>
 
 static bool root_mounted;
+static bool exfat_root_mounted;
 static bool nxfs_root_mounted;
 enum vfs_directory_backend {
     VFS_DIRECTORY_ROOT = 0,
     VFS_DIRECTORY_FAT32,
+    VFS_DIRECTORY_EXFAT,
     VFS_DIRECTORY_NXFS
 };
 static enum vfs_directory_backend directory_backend;
 #define VFS_DIRECTORY_MAX_DEPTH 16U
 static uint32_t directory_stack[VFS_DIRECTORY_MAX_DEPTH];
+static bool directory_stack_no_fat_chain[VFS_DIRECTORY_MAX_DEPTH];
+
+static bool vfs_directory_read_only(void) {
+    return directory_backend == VFS_DIRECTORY_FAT32 ||
+           directory_backend == VFS_DIRECTORY_EXFAT;
+}
 static char directory_names[VFS_DIRECTORY_MAX_DEPTH][NEXUS_VFS_NAME_MAX];
 static size_t directory_depth;
 
@@ -61,7 +70,7 @@ static bool vfs_same_prefix(const char *value, const char *prefix,
 }
 
 static bool vfs_nxfs_current_path(char output[NEXUS_VFS_NAME_MAX]) {
-    if (output == NULL || directory_backend == VFS_DIRECTORY_FAT32)
+    if (output == NULL || vfs_directory_read_only())
         return false;
     size_t used = 0U;
     output[0] = '\0';
@@ -82,8 +91,7 @@ static bool vfs_nxfs_current_path(char output[NEXUS_VFS_NAME_MAX]) {
 
 static bool vfs_nxfs_compose_path(const char *leaf,
                                   char output[NEXUS_VFS_NAME_MAX]) {
-    if (leaf == NULL || output == NULL ||
-        directory_backend == VFS_DIRECTORY_FAT32) return false;
+    if (leaf == NULL || output == NULL || vfs_directory_read_only()) return false;
     size_t used = 0U;
     if (!vfs_nxfs_current_path(output)) return false;
     while (used < NEXUS_VFS_NAME_MAX && output[used] != '\0') ++used;
@@ -210,7 +218,8 @@ static struct ramfs_entry *ramfs_find(const char *name) {
 }
 
 bool vfs_has_filesystem(void) {
-    if (root_mounted || nxfs_root_mounted || nexus_boot_pack_ready()) return true;
+    if (root_mounted || exfat_root_mounted || nxfs_root_mounted ||
+        nexus_boot_pack_ready()) return true;
     for (size_t i = 0; i < NEXUS_VFS_RAM_MAX_FILES; ++i) {
         if (ramfs[i].used) return true;
     }
@@ -272,7 +281,7 @@ bool vfs_ramfs_remove(const char *name) {
  * read-only, so a name found only on FAT32 is never deleted here.
  */
 bool vfs_remove_file(const char *name) {
-    if (name == NULL || directory_backend == VFS_DIRECTORY_FAT32) return false;
+    if (name == NULL || vfs_directory_read_only()) return false;
     if (directory_backend == VFS_DIRECTORY_ROOT &&
         ramfs_find(name) != NULL) return vfs_ramfs_remove(name);
     if (!nxfs_root_mounted || !nxfs_is_writable()) return false;
@@ -293,8 +302,8 @@ static bool vfs_target_is_leaf(const char *target) {
 
 static bool vfs_nxfs_resolve_target_path(
     const char *target, char output[NEXUS_VFS_NAME_MAX]) {
-    if (target == NULL || output == NULL ||
-        directory_backend == VFS_DIRECTORY_FAT32 || target[0] == '\0')
+    if (target == NULL || output == NULL || vfs_directory_read_only() ||
+        target[0] == '\0')
         return false;
 
     const bool absolute = target[0] == '/';
@@ -323,7 +332,7 @@ static bool vfs_nxfs_resolve_target_path(
 /* A move changes one persistent metadata record; no file-sized buffer needed. */
 bool vfs_move_file(const char *name, const char *destination_path) {
     if (name == NULL || destination_path == NULL ||
-        directory_backend == VFS_DIRECTORY_FAT32) return false;
+        vfs_directory_read_only()) return false;
 
     if (directory_backend == VFS_DIRECTORY_ROOT) {
         struct ramfs_entry *ram_entry = ramfs_find(name);
@@ -358,7 +367,7 @@ bool vfs_rename_file(const char *name, const char *new_name) {
 /* NXFS copies stream blocks through a bounded buffer rather than a file-sized allocation. */
 bool vfs_copy_file(const char *name, const char *destination_path) {
     if (name == NULL || destination_path == NULL ||
-        directory_backend == VFS_DIRECTORY_FAT32) return false;
+        vfs_directory_read_only()) return false;
 
     if (directory_backend == VFS_DIRECTORY_ROOT) {
         struct ramfs_entry *ram_entry = ramfs_find(name);
@@ -398,7 +407,7 @@ bool vfs_copy_file(const char *name, const char *destination_path) {
 }
 
 bool vfs_create_directory(const char *name) {
-    if (name == NULL || directory_backend == VFS_DIRECTORY_FAT32 ||
+    if (name == NULL || vfs_directory_read_only() ||
         !nxfs_root_mounted || !nxfs_is_writable()) return false;
     char path[NEXUS_VFS_NAME_MAX];
     if (!vfs_nxfs_compose_path(name, path)) return false;
@@ -406,7 +415,7 @@ bool vfs_create_directory(const char *name) {
 }
 
 bool vfs_remove_directory(const char *name) {
-    if (name == NULL || directory_backend == VFS_DIRECTORY_FAT32 ||
+    if (name == NULL || vfs_directory_read_only() ||
         !nxfs_root_mounted || !nxfs_is_writable()) return false;
     char path[NEXUS_VFS_NAME_MAX];
     if (!vfs_nxfs_compose_path(name, path)) return false;
@@ -419,8 +428,10 @@ static void vfs_reset_directory(void) {
     for (size_t i = 0U; i < VFS_DIRECTORY_MAX_DEPTH; ++i) {
         directory_names[i][0] = '\0';
         directory_stack[i] = 0U;
+        directory_stack_no_fat_chain[i] = false;
     }
     if (root_mounted) directory_stack[0] = fat32_root_cluster();
+    else if (exfat_root_mounted) directory_stack[0] = exfat_root_cluster();
 }
 
 bool vfs_mount_root_fat32(const struct nexus_block_device *device,
@@ -432,6 +443,23 @@ bool vfs_mount_root_fat32(const struct nexus_block_device *device,
     root_mounted = true;
     directory_stack[0] = fat32_root_cluster();
     return true;
+}
+
+bool vfs_mount_root_exfat(const struct nexus_block_device *device,
+                          const struct nexus_gpt_partition *partition) {
+    if (!exfat_mount(device, partition)) return false;
+    if (!blockdev_set_mounted(device, true)) return false;
+    exfat_root_mounted = true;
+    if (!root_mounted && directory_backend == VFS_DIRECTORY_ROOT &&
+        directory_depth == 0U) {
+        directory_stack[0] = exfat_root_cluster();
+        directory_stack_no_fat_chain[0] = false;
+    }
+    return true;
+}
+
+bool vfs_exfat_mounted(void) {
+    return exfat_root_mounted;
 }
 
 bool vfs_root_mounted(void) {
@@ -486,22 +514,42 @@ bool vfs_enter_directory(const char *name) {
     if (length == 0U) return false;
     selected_name[length] = '\0';
 
-    if (directory_backend == VFS_DIRECTORY_FAT32 ||
-        (directory_backend == VFS_DIRECTORY_ROOT &&
-         selected.first_cluster >= 2U)) {
+    if (selected.volume_kind == NEXUS_VFS_VOLUME_FAT32) {
         if (!root_mounted || selected.first_cluster < 2U) return false;
         const uint32_t child_cluster = selected.first_cluster;
         for (size_t depth = 0U; depth <= directory_depth; ++depth)
             if (directory_stack[depth] == child_cluster) return false;
+        if (directory_backend == VFS_DIRECTORY_ROOT)
+            directory_stack[0] = fat32_root_cluster();
         if (!fat32_read_directory(child_cluster)) return false;
         directory_stack[directory_depth + 1U] = child_cluster;
+        directory_stack_no_fat_chain[directory_depth + 1U] = false;
         directory_backend = VFS_DIRECTORY_FAT32;
-    } else {
+    } else if (selected.volume_kind == NEXUS_VFS_VOLUME_EXFAT) {
+        if (!exfat_root_mounted || selected.first_cluster < 2U) return false;
+        const uint32_t child_cluster = selected.first_cluster;
+        for (size_t depth = 0U; depth <= directory_depth; ++depth)
+            if (directory_stack[depth] == child_cluster) return false;
+        if (directory_backend == VFS_DIRECTORY_ROOT) {
+            directory_stack[0] = exfat_root_cluster();
+            directory_stack_no_fat_chain[0] = false;
+        }
+        if (!exfat_read_directory_layout(child_cluster,
+                                         selected.no_fat_chain)) return false;
+        directory_stack[directory_depth + 1U] = child_cluster;
+        directory_stack_no_fat_chain[directory_depth + 1U] =
+            selected.no_fat_chain;
+        directory_backend = VFS_DIRECTORY_EXFAT;
+    } else if (selected.volume_kind == NEXUS_VFS_VOLUME_NXFS ||
+               directory_backend == VFS_DIRECTORY_NXFS) {
         char path[NEXUS_VFS_NAME_MAX];
         if (!vfs_nxfs_compose_path(selected_name, path) ||
             !nxfs_is_directory(path)) return false;
         directory_backend = VFS_DIRECTORY_NXFS;
         directory_stack[directory_depth + 1U] = 0U;
+        directory_stack_no_fat_chain[directory_depth + 1U] = false;
+    } else {
+        return false;
     }
 
     for (size_t i = 0U; i <= length; ++i)
@@ -512,12 +560,18 @@ bool vfs_enter_directory(const char *name) {
 
 bool vfs_parent_directory(void) {
     if (directory_depth == 0U) return false;
+    const uint32_t parent = directory_stack[directory_depth - 1U];
     if (directory_backend == VFS_DIRECTORY_FAT32) {
-        const uint32_t parent = directory_stack[directory_depth - 1U];
         if (!root_mounted || !fat32_read_directory(parent)) return false;
+    } else if (directory_backend == VFS_DIRECTORY_EXFAT) {
+        if (!exfat_root_mounted ||
+            !exfat_read_directory_layout(
+                parent, directory_stack_no_fat_chain[directory_depth - 1U]))
+            return false;
     }
     directory_names[directory_depth - 1U][0] = '\0';
     directory_stack[directory_depth] = 0U;
+    directory_stack_no_fat_chain[directory_depth] = false;
     --directory_depth;
     if (directory_depth == 0U)
         directory_backend = VFS_DIRECTORY_ROOT;
@@ -558,8 +612,7 @@ bool vfs_save_ram_file_to_nxfs(const char *name) {
  */
 bool vfs_stream_write_begin(const char *name, uint32_t expected_length) {
     char path[NEXUS_VFS_NAME_MAX];
-    if (vfs_stream_active || name == NULL ||
-        directory_backend == VFS_DIRECTORY_FAT32 ||
+    if (vfs_stream_active || name == NULL || vfs_directory_read_only() ||
         !nxfs_root_mounted || !nxfs_is_writable() ||
         !vfs_nxfs_compose_path(name, path) ||
         !nxfs_write_file_begin(path, expected_length)) return false;
@@ -588,7 +641,7 @@ void vfs_stream_write_abort(void) {
 bool vfs_write_file(const char *name, const void *data, size_t length) {
     if (vfs_stream_active) return false;
     if (name == NULL || (length != 0U && data == NULL) ||
-        directory_backend == VFS_DIRECTORY_FAT32) return false;
+        vfs_directory_read_only()) return false;
     if (nxfs_root_mounted && nxfs_is_writable()) {
         if (length > NEXUS_NXFS_MAX_FILE_BYTES) return false;
         char path[NEXUS_VFS_NAME_MAX];
@@ -696,7 +749,7 @@ bool vfs_open_root_readonly_path(const char *path,
 }
 
 bool vfs_current_directory_writable(void) {
-    if (directory_backend == VFS_DIRECTORY_FAT32) return false;
+    if (vfs_directory_read_only()) return false;
     if (directory_backend == VFS_DIRECTORY_NXFS)
         return nxfs_root_mounted && nxfs_is_writable();
     return true;
@@ -705,6 +758,8 @@ bool vfs_current_directory_writable(void) {
 size_t vfs_root_entry_count(void) {
     if (directory_backend == VFS_DIRECTORY_FAT32)
         return root_mounted ? fat32_root_entry_count() : 0U;
+    if (directory_backend == VFS_DIRECTORY_EXFAT)
+        return exfat_root_mounted ? exfat_root_entry_count() : 0U;
     if (directory_backend == VFS_DIRECTORY_NXFS) {
         char parent[NEXUS_VFS_NAME_MAX];
         if (!vfs_nxfs_current_path(parent)) return 0U;
@@ -719,11 +774,14 @@ size_t vfs_root_entry_count(void) {
     if (nxfs_root_mounted) count += vfs_nxfs_child_count("");
     count += nexus_boot_pack_count();
     if (root_mounted) count += fat32_root_entry_count();
+    if (exfat_root_mounted) count += exfat_root_entry_count();
     return count;
 }
 
 bool vfs_root_entry(size_t index, struct nexus_vfs_dirent *entry) {
     if (entry == NULL) return false;
+    *entry = (struct nexus_vfs_dirent){0};
+
     if (directory_backend == VFS_DIRECTORY_FAT32) {
         const struct nexus_fat32_entry *fat = root_mounted
             ? fat32_root_entry_at(index) : NULL;
@@ -738,6 +796,26 @@ bool vfs_root_entry(size_t index, struct nexus_vfs_dirent *entry) {
             ? NEXUS_VFS_DIRECTORY : NEXUS_VFS_FILE;
         entry->size = fat->size;
         entry->first_cluster = fat->first_cluster;
+        entry->volume_kind = NEXUS_VFS_VOLUME_FAT32;
+        return true;
+    }
+
+    if (directory_backend == VFS_DIRECTORY_EXFAT) {
+        const struct nexus_exfat_entry *exfat = exfat_root_mounted
+            ? exfat_root_entry_at(index) : NULL;
+        if (exfat == NULL) return false;
+        size_t n = 0U;
+        while (n < NEXUS_VFS_NAME_MAX - 1U && exfat->name[n] != '\0') {
+            entry->name[n] = exfat->name[n];
+            ++n;
+        }
+        entry->name[n] = '\0';
+        entry->type = (exfat->attributes & 0x10U) != 0U
+            ? NEXUS_VFS_DIRECTORY : NEXUS_VFS_FILE;
+        entry->size = (uint32_t)exfat->data_length;
+        entry->first_cluster = exfat->first_cluster;
+        entry->volume_kind = NEXUS_VFS_VOLUME_EXFAT;
+        entry->no_fat_chain = exfat->no_fat_chain;
         return true;
     }
 
@@ -760,6 +838,7 @@ bool vfs_root_entry(size_t index, struct nexus_vfs_dirent *entry) {
                 ? NEXUS_VFS_DIRECTORY : NEXUS_VFS_FILE;
             entry->size = nx_entry->size;
             entry->first_cluster = 0U;
+            entry->volume_kind = NEXUS_VFS_VOLUME_NXFS;
             return true;
         }
         if (parent[0] != '\0') return false;
@@ -774,7 +853,6 @@ bool vfs_root_entry(size_t index, struct nexus_vfs_dirent *entry) {
         entry->name[n] = '\0';
         entry->type = NEXUS_VFS_FILE;
         entry->size = boot->size;
-        entry->first_cluster = 0U;
         return true;
     }
 
@@ -790,7 +868,6 @@ bool vfs_root_entry(size_t index, struct nexus_vfs_dirent *entry) {
             entry->name[n] = '\0';
             entry->type = NEXUS_VFS_FILE;
             entry->size = ramfs[i].size;
-            entry->first_cluster = 0U;
             return true;
         }
         --index;
@@ -809,7 +886,7 @@ bool vfs_root_entry(size_t index, struct nexus_vfs_dirent *entry) {
             entry->type = nx_entry->directory
                 ? NEXUS_VFS_DIRECTORY : NEXUS_VFS_FILE;
             entry->size = nx_entry->size;
-            entry->first_cluster = 0U;
+            entry->volume_kind = NEXUS_VFS_VOLUME_NXFS;
             return true;
         }
         index -= vfs_nxfs_child_count("");
@@ -827,23 +904,44 @@ bool vfs_root_entry(size_t index, struct nexus_vfs_dirent *entry) {
         entry->name[n] = '\0';
         entry->type = NEXUS_VFS_FILE;
         entry->size = boot->size;
-        entry->first_cluster = 0U;
         return true;
     }
     index -= boot_count;
-    if (!root_mounted) return false;
-    const struct nexus_fat32_entry *fat = fat32_root_entry_at(index);
-    if (fat == NULL) return false;
+    if (root_mounted) {
+        const size_t fat_count = fat32_root_entry_count();
+        if (index < fat_count) {
+            const struct nexus_fat32_entry *fat = fat32_root_entry_at(index);
+            if (fat == NULL) return false;
+            size_t n = 0U;
+            while (n < NEXUS_VFS_NAME_MAX - 1U && fat->name[n] != '\0') {
+                entry->name[n] = fat->name[n];
+                ++n;
+            }
+            entry->name[n] = '\0';
+            entry->type = (fat->attributes & 0x10U) != 0U
+                ? NEXUS_VFS_DIRECTORY : NEXUS_VFS_FILE;
+            entry->size = fat->size;
+            entry->first_cluster = fat->first_cluster;
+            entry->volume_kind = NEXUS_VFS_VOLUME_FAT32;
+            return true;
+        }
+        index -= fat_count;
+    }
+    if (!exfat_root_mounted) return false;
+    const struct nexus_exfat_entry *exfat = exfat_root_entry_at(index);
+    if (exfat == NULL) return false;
     size_t n = 0U;
-    while (n < NEXUS_VFS_NAME_MAX - 1U && fat->name[n] != '\0') {
-        entry->name[n] = fat->name[n];
+    while (n < NEXUS_VFS_NAME_MAX - 1U && exfat->name[n] != '\0') {
+        entry->name[n] = exfat->name[n];
         ++n;
     }
     entry->name[n] = '\0';
-    entry->type = (fat->attributes & 0x10U) != 0U
+    entry->type = (exfat->attributes & 0x10U) != 0U
         ? NEXUS_VFS_DIRECTORY : NEXUS_VFS_FILE;
-    entry->size = fat->size;
-    entry->first_cluster = fat->first_cluster;
+    entry->size = (uint32_t)exfat->data_length;
+    entry->first_cluster = exfat->first_cluster;
+    entry->volume_kind = NEXUS_VFS_VOLUME_EXFAT;
+    entry->no_fat_chain = exfat->no_fat_chain;
     return true;
 }
 
@@ -861,7 +959,8 @@ bool vfs_open_readonly(const char *name, struct nexus_vfs_file *file) {
             return true;
         }
     }
-    if (directory_backend != VFS_DIRECTORY_FAT32 && nxfs_root_mounted) {
+    if (directory_backend != VFS_DIRECTORY_FAT32 &&
+        directory_backend != VFS_DIRECTORY_EXFAT && nxfs_root_mounted) {
         char path[NEXUS_VFS_NAME_MAX];
         if (vfs_nxfs_compose_path(name, path)) {
             const struct nexus_nxfs_entry *entry = vfs_nxfs_find_path(path);
@@ -885,17 +984,56 @@ bool vfs_open_readonly(const char *name, struct nexus_vfs_file *file) {
             return true;
         }
     }
-    if (directory_backend == VFS_DIRECTORY_NXFS || !root_mounted)
+
+    if (directory_backend == VFS_DIRECTORY_FAT32) {
+        if (!root_mounted) return false;
+        for (size_t i = 0U; i < fat32_root_entry_count(); ++i) {
+            const struct nexus_fat32_entry *entry = fat32_root_entry_at(i);
+            if (entry == NULL || !name_equal(entry->name, name) ||
+                (entry->attributes & 0x10U) != 0U) continue;
+            file->fat32_snapshot = *entry;
+            file->open = true;
+            file->fat32_file = true;
+            return true;
+        }
         return false;
-    for (size_t i = 0U; i < fat32_root_entry_count(); ++i) {
-        const struct nexus_fat32_entry *entry = fat32_root_entry_at(i);
-        if (entry == NULL || !name_equal(entry->name, name) ||
-            (entry->attributes & 0x10U) != 0U) continue;
-        file->fat32_snapshot = *entry;
-        file->offset = 0U;
-        file->open = true;
-        file->fat32_file = true;
-        return true;
+    }
+    if (directory_backend == VFS_DIRECTORY_EXFAT) {
+        if (!exfat_root_mounted) return false;
+        for (size_t i = 0U; i < exfat_root_entry_count(); ++i) {
+            const struct nexus_exfat_entry *entry = exfat_root_entry_at(i);
+            if (entry == NULL || !name_equal(entry->name, name) ||
+                (entry->attributes & 0x10U) != 0U) continue;
+            file->exfat_snapshot = *entry;
+            file->open = true;
+            file->exfat_file = true;
+            return true;
+        }
+        return false;
+    }
+    if (directory_backend == VFS_DIRECTORY_NXFS) return false;
+
+    if (root_mounted) {
+        for (size_t i = 0U; i < fat32_root_entry_count(); ++i) {
+            const struct nexus_fat32_entry *entry = fat32_root_entry_at(i);
+            if (entry == NULL || !name_equal(entry->name, name) ||
+                (entry->attributes & 0x10U) != 0U) continue;
+            file->fat32_snapshot = *entry;
+            file->open = true;
+            file->fat32_file = true;
+            return true;
+        }
+    }
+    if (exfat_root_mounted) {
+        for (size_t i = 0U; i < exfat_root_entry_count(); ++i) {
+            const struct nexus_exfat_entry *entry = exfat_root_entry_at(i);
+            if (entry == NULL || !name_equal(entry->name, name) ||
+                (entry->attributes & 0x10U) != 0U) continue;
+            file->exfat_snapshot = *entry;
+            file->open = true;
+            file->exfat_file = true;
+            return true;
+        }
     }
     return false;
 }
@@ -916,7 +1054,6 @@ bool vfs_open_root_readonly(const char *name, struct nexus_vfs_file *file) {
         file->ram_file = true;
         return true;
     }
-
     if (nxfs_root_mounted) {
         const struct nexus_nxfs_entry *entry = vfs_nxfs_find_path(name);
         if (entry != NULL && !entry->directory) {
@@ -926,7 +1063,6 @@ bool vfs_open_root_readonly(const char *name, struct nexus_vfs_file *file) {
             return true;
         }
     }
-
     const struct nexus_boot_pack_entry *boot = nexus_boot_pack_find(name);
     if (boot != NULL) {
         file->filesystem_entry = boot;
@@ -936,15 +1072,10 @@ bool vfs_open_root_readonly(const char *name, struct nexus_vfs_file *file) {
     }
 
     if (root_mounted) {
-        /* FAT32 enumeration is stateful. Switch to the root to locate the
-         * root entry, copy its metadata, then restore the active directory.
-         */
         const uint32_t restore_cluster =
-            directory_backend == VFS_DIRECTORY_FAT32 &&
-            directory_depth != 0U
+            directory_backend == VFS_DIRECTORY_FAT32 && directory_depth != 0U
                 ? directory_stack[directory_depth] : fat32_root_cluster();
         if (!fat32_read_directory(fat32_root_cluster())) return false;
-
         bool found = false;
         struct nexus_fat32_entry snapshot = {0};
         for (size_t i = 0U; i < fat32_root_entry_count(); ++i) {
@@ -963,11 +1094,39 @@ bool vfs_open_root_readonly(const char *name, struct nexus_vfs_file *file) {
             return true;
         }
     }
+    if (exfat_root_mounted) {
+        const uint32_t restore_cluster =
+            directory_backend == VFS_DIRECTORY_EXFAT && directory_depth != 0U
+                ? directory_stack[directory_depth] : exfat_root_cluster();
+        const bool restore_no_fat_chain =
+            directory_backend == VFS_DIRECTORY_EXFAT && directory_depth != 0U
+                ? directory_stack_no_fat_chain[directory_depth] : false;
+        if (!exfat_read_directory_layout(exfat_root_cluster(), false))
+            return false;
+        bool found = false;
+        struct nexus_exfat_entry snapshot = {0};
+        for (size_t i = 0U; i < exfat_root_entry_count(); ++i) {
+            const struct nexus_exfat_entry *entry = exfat_root_entry_at(i);
+            if (entry == NULL || !name_equal(entry->name, name) ||
+                (entry->attributes & 0x10U) != 0U) continue;
+            snapshot = *entry;
+            found = true;
+            break;
+        }
+        if (!exfat_read_directory_layout(restore_cluster,
+                                         restore_no_fat_chain)) return false;
+        if (found) {
+            file->exfat_snapshot = snapshot;
+            file->open = true;
+            file->exfat_file = true;
+            return true;
+        }
+    }
     return false;
 }
 
 bool vfs_file_writable(const char *name) {
-    if (name == NULL || directory_backend == VFS_DIRECTORY_FAT32) return false;
+    if (name == NULL || vfs_directory_read_only()) return false;
     if (directory_backend == VFS_DIRECTORY_ROOT &&
         ramfs_find(name) != NULL) return true;
     if (!nxfs_root_mounted || !nxfs_is_writable()) return false;
@@ -982,6 +1141,12 @@ bool vfs_file_size(const struct nexus_vfs_file *file, uint32_t *size) {
     if (file->fat32_file) {
         if (!root_mounted) return false;
         *size = file->fat32_snapshot.size;
+        return true;
+    }
+    if (file->exfat_file) {
+        if (!exfat_root_mounted ||
+            file->exfat_snapshot.data_length > UINT32_MAX) return false;
+        *size = (uint32_t)file->exfat_snapshot.data_length;
         return true;
     }
     if (file->filesystem_entry == NULL) return false;
@@ -1028,6 +1193,31 @@ bool vfs_read(struct nexus_vfs_file *file, void *buffer,
                 file->fat32_snapshot.size - file->offset;
             if (amount > remaining) amount = remaining;
             if (!fat32_read_file(&file->fat32_snapshot, file->offset,
+                                 (uint32_t)amount, out + completed)) {
+                *bytes_read = completed;
+                return false;
+            }
+            file->offset += (uint32_t)amount;
+            completed += amount;
+        }
+        *bytes_read = completed;
+        return true;
+    }
+    if (file->exfat_file) {
+        if (!exfat_root_mounted ||
+            file->exfat_snapshot.data_length > UINT32_MAX ||
+            file->offset > file->exfat_snapshot.data_length) return false;
+        size_t completed = 0U;
+        uint8_t *out = (uint8_t *)buffer;
+        const uint32_t file_size =
+            (uint32_t)file->exfat_snapshot.data_length;
+        while (completed < requested && file->offset < file_size) {
+            size_t amount = requested - completed;
+            if (amount > NEXUS_VFS_READ_CHUNK)
+                amount = NEXUS_VFS_READ_CHUNK;
+            const uint32_t remaining = file_size - file->offset;
+            if (amount > remaining) amount = remaining;
+            if (!exfat_read_file(&file->exfat_snapshot, file->offset,
                                  (uint32_t)amount, out + completed)) {
                 *bytes_read = completed;
                 return false;

@@ -8,6 +8,7 @@
 #include "blockdev.h"
 #include "gpt.h"
 #include "fat32.h"
+#include "exfat.h"
 #include "boot_pack.h"
 
 #define NEXUS_VFS_NAME_MAX 32U /* 31 printable characters plus NUL */
@@ -20,11 +21,20 @@ enum nexus_vfs_node_type {
     NEXUS_VFS_DIRECTORY = 2
 };
 
+enum nexus_vfs_volume_kind {
+    NEXUS_VFS_VOLUME_NONE = 0,
+    NEXUS_VFS_VOLUME_FAT32 = 1,
+    NEXUS_VFS_VOLUME_EXFAT = 2,
+    NEXUS_VFS_VOLUME_NXFS = 3
+};
+
 struct nexus_vfs_dirent {
     char name[NEXUS_VFS_NAME_MAX];
     enum nexus_vfs_node_type type;
     uint32_t size;
     uint32_t first_cluster;
+    enum nexus_vfs_volume_kind volume_kind;
+    bool no_fat_chain;
 };
 
 struct nexus_vfs_file {
@@ -34,12 +44,17 @@ struct nexus_vfs_file {
     bool ram_file;
     bool nxfs_file;
     bool fat32_file;
+    bool exfat_file;
     bool system_pack_file;
     struct nexus_fat32_entry fat32_snapshot;
+    struct nexus_exfat_entry exfat_snapshot;
 };
 
 bool vfs_mount_root_fat32(const struct nexus_block_device *device,
                           const struct nexus_gpt_partition *partition);
+bool vfs_mount_root_exfat(const struct nexus_block_device *device,
+                          const struct nexus_gpt_partition *partition);
+bool vfs_exfat_mounted(void);
 bool vfs_mount_root_nxfs(const struct nexus_block_device *device,
                          const struct nexus_gpt_partition *partition);
 bool vfs_nxfs_mounted(void);

@@ -165,7 +165,12 @@ framebuffer desktop; it is not a Linux, Debian, or FreeBSD distribution.
   allocator, bitmap allocator, or per-zone/per-CPU cache design.
 - NVMe and AHCI/SATA block-device support. The AHCI driver identifies ATA disks
   and supports guarded installer writes when the device provides flush support.
-- GPT, FAT32, NXFS, and a virtual filesystem layer.
+- GPT, FAT32, read-only exFAT, NexusFS (NXFS), and a virtual filesystem layer.
+  exFAT mount validates the primary boot-region checksum and partition/volume
+  geometry, supports bounded directory-entry sets, UTF-16 names, contiguous
+  and FAT-chained file reads, and valid-data-length zero filling. exFAT is
+  deliberately read-only; NTFS and writable interoperability with exFAT are
+  not implemented.
 - A separate ISO boot-menu installer entry that launches a full-screen install-only session. The installed disk boots directly into the Nexus desktop after restart. The installer builds a GPT layout with an EFI
   System Partition, Nexus System volume, Recovery journal partition, and
   separate Nexus Data volume; BIOS installs also include a BIOS Boot
@@ -191,7 +196,9 @@ framebuffer desktop; it is not a Linux, Debian, or FreeBSD distribution.
   4 KiB of ASCII. The desktop mounts the dedicated NXFS Data partition after
   the Recovery partition; it does not expose the NXFS System partition as the
   user's file store. Timestamps are not stored, so date sorting is unavailable.
-  FAT32 volumes are read-only; RAM-only fallback saves are volatile.
+  FAT32 and exFAT volumes are read-only; exFAT support is currently bounded
+  to 4 GiB files and 31-byte UTF-8 names at the VFS boundary. RAM-only fallback
+  saves are volatile.
 - An early IPv4 stack with DHCP, DNS, TCP, and a bounded HTTP/HTTPS text
   browser. The HTTPS client uses Mbed TLS 4.1.2 with TLS 1.3, certificate-chain
   verification, Nexus-backed cryptographic randomness, RTC time, and a fixed

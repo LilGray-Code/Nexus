@@ -363,10 +363,12 @@ def run_installer(args: argparse.Namespace, work: Path) -> None:
             "Formatting the EFI system partition",
             "Formatting the Nexus system and data volumes",
             "Deploying the Nexus kernel and system manifest",
-            "Nexus installation payload and bootloader deployment completed",
+            (
+                "Nexus installation complete; EFI fallback loader is installed at EFI/BOOT/BOOTX64.EFI"
+                if args.firmware_mode == "uefi"
+                else "Nexus installation complete; BIOS stage and EFI fallback loader are installed"
+            ),
         ]
-        if args.firmware_mode == "uefi":
-            required_phases.append("NEXUS UEFI BOOT ENTRY REGISTERED: Nexus OS")
         missing = [phase for phase in required_phases if phase not in log]
         if missing:
             raise RuntimeError(

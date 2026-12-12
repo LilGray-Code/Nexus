@@ -531,19 +531,56 @@ def tap_qcode(qmp: QMP, key_name: str) -> None:
     time.sleep(0.04)
 
 
-def type_qcode_text(qmp: QMP, text: str) -> None:
-    """Type a conservative ASCII installer string through the active keyboard."""
-    for character in text.lower():
-        if character.isalpha() or character.isdigit():
-            key_name = character
-        elif character == "-":
-            key_name = "minus"
-        else:
+def type_qcode_text(qmp: QMP, serial_log: Path, text: str) -> None:
+    """Type ASCII only after the guest observes each USB keyboard make/break."""
+    scan_codes = {
+        "0": 0x0B, "1": 0x02, "2": 0x03, "3": 0x04, "4": 0x05,
+        "5": 0x06, "6": 0x07, "7": 0x08, "8": 0x09, "9": 0x0A,
+        "a": 0x1E, "b": 0x30, "c": 0x2E, "d": 0x20, "e": 0x12,
+        "f": 0x21, "g": 0x22, "h": 0x23, "i": 0x17, "j": 0x24,
+        "k": 0x25, "l": 0x26, "m": 0x32, "n": 0x31, "o": 0x18,
+        "p": 0x19, "q": 0x10, "r": 0x13, "s": 0x1F, "t": 0x14,
+        "u": 0x16, "v": 0x2F, "w": 0x11, "x": 0x2D, "y": 0x15,
+        "z": 0x2C, "-": 0x0C,
+    }
+    for index, original in enumerate(text):
+        character = original.lower()
+        code = scan_codes.get(character)
+        if code is None:
             raise RuntimeError(
-                f"installer stable ID contains unsupported test key {character!r}"
+                f"installer confirmation contains unsupported key {original!r}"
             )
-        tap_qcode(qmp, key_name)
-        time.sleep(0.025)
+        key_name = "minus" if character == "-" else character
+        make_marker = f"INPUT: keyboard scancode=0x{code:016X}"
+        break_marker = f"INPUT: keyboard scancode=0x{(code | 0x80):016X}"
+
+        before = serial_log.read_text(
+            encoding="utf-8", errors="replace"
+        ).count(make_marker)
+        qmp.input([{
+            "type": "key",
+            "data": {"down": True, "key": {"type": "qcode", "data": key_name}},
+        }])
+        wait_for_predicate(
+            serial_log,
+            lambda log: log.count(make_marker) > before,
+            f"installer character {index + 1}/{len(text)} {original!r} make",
+            timeout=5,
+        )
+
+        before = serial_log.read_text(
+            encoding="utf-8", errors="replace"
+        ).count(break_marker)
+        qmp.input([{
+            "type": "key",
+            "data": {"down": False, "key": {"type": "qcode", "data": key_name}},
+        }])
+        wait_for_predicate(
+            serial_log,
+            lambda log: log.count(break_marker) > before,
+            f"installer character {index + 1}/{len(text)} {original!r} break",
+            timeout=5,
+        )
 
 
 def exercise_full_install(qmp: QMP, serial_log: Path) -> None:
@@ -580,7 +617,7 @@ def exercise_full_install(qmp: QMP, serial_log: Path) -> None:
         timeout=8,
     )
 
-    type_qcode_text(qmp, stable_id)
+    type_qcode_text(qmp, serial_log, stable_id)
     tap_qcode(qmp, "ret")
     wait_for_predicate(
         serial_log,
@@ -589,7 +626,7 @@ def exercise_full_install(qmp: QMP, serial_log: Path) -> None:
         timeout=12,
     )
 
-    type_qcode_text(qmp, "ERASE")
+    type_qcode_text(qmp, serial_log, "ERASE")
     tap_qcode(qmp, "ret")
     final_log = wait_for_predicate(
         serial_log,

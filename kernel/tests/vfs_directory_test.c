@@ -27,6 +27,10 @@ struct mock_disk {
 
 static struct mock_disk disk;
 
+/* The VFS tests link the read-only exFAT parser as well as NXFS/FAT32. */
+void serial_write(const char *text) { (void)text; }
+void serial_write_hex(uint64_t value) { (void)value; }
+
 static struct sparse_block *find_block(uint64_t lba, bool create) {
     struct sparse_block *free_slot = NULL;
     for (size_t i = 0U; i < TEST_SPARSE_BLOCKS; ++i) {

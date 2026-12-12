@@ -74,8 +74,9 @@ jobs:
       - name: Test read-only system-pack VFS overlay
         run: |
           cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
-            -Ikernel/src kernel/src/vfs.c kernel/src/nxfs.c \
-            kernel/src/boot_pack.c kernel/tests/vfs_directory_test.c \
+            -Ikernel/src kernel/src/vfs.c kernel/src/exfat.c \
+            kernel/src/nxfs.c kernel/src/boot_pack.c \
+            kernel/tests/vfs_directory_test.c \
             -o /tmp/nexus-vfs-directory-test
           /tmp/nexus-vfs-directory-test
       - name: Test dependency-aware service supervisor

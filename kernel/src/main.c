@@ -881,7 +881,7 @@ void kmain(void) {
     }
     serial_write("NEXUS PCI DISCOVERY READY\r\n");
     main_validate_kernel_mapping("PCI discovery");
-    serial_write("GRAPHICS: adapter initialization deferred until PIT timer IRQs are active\\r\\n");
+    serial_write("GRAPHICS: adapter initialization deferred until PIT timer IRQs are active\r\n");
     if (wifi_pci_discover()) {
         serial_write("WIFI: PCI wireless-class candidates discovered: ");
         serial_write_hex(wifi_pci_candidate_count());
@@ -984,7 +984,7 @@ void kmain(void) {
      * emergency spin limit during device discovery.
      */
     if (!nexus_service_manager_start("graphics"))
-        serial_write("WARNING: graphics discovery service failed; framebuffer fallback retained\\r\\n");
+        serial_write("WARNING: graphics discovery service failed; framebuffer fallback retained\r\n");
     main_validate_kernel_mapping("graphics adapter startup");
     __asm__ volatile ("cli" : : : "memory");
 

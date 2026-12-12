@@ -435,7 +435,10 @@ static bool service_desktop_start(void *c) {
 }
 static bool service_process_start(void *c) { (void)c; return process_init(); }
 static bool register_boot_services(void) {
-    static const char *const graphics_dep[] = {"platform.pci"};
+    /* The VirtIO-GPU control queue must wait on a live PIT deadline. */
+    static const char *const graphics_dep[] = {
+        "platform.pci", "platform.timer"
+    };
     static const char *const netdev_dep[] = {"platform.pci"};
     static const char *const storage_dep[] = {"platform.pci"};
     static const char *const net_dep[] = {"network.devices", "platform.timer"};
@@ -445,7 +448,7 @@ static bool register_boot_services(void) {
     static const char *const process_dep[] = {"platform.timer"};
     const struct nexus_service_descriptor defs[] = {
         {"platform.pci", NULL, 0U, service_pci_start, NULL, NULL},
-        {"graphics", graphics_dep, 1U, service_graphics_start, NULL, NULL},
+        {"graphics", graphics_dep, 2U, service_graphics_start, NULL, NULL},
         {"network.devices", netdev_dep, 1U, service_network_devices_start, NULL, NULL},
         {"storage", storage_dep, 1U, service_storage_start, NULL, NULL},
         {"platform.timer", NULL, 0U, service_timer_start, NULL, NULL},
@@ -878,8 +881,7 @@ void kmain(void) {
     }
     serial_write("NEXUS PCI DISCOVERY READY\r\n");
     main_validate_kernel_mapping("PCI discovery");
-    if (!nexus_service_manager_start("graphics"))
-        serial_write("WARNING: graphics discovery service failed\r\n");
+    serial_write("GRAPHICS: adapter initialization deferred until PIT timer IRQs are active\\r\\n");
     if (wifi_pci_discover()) {
         serial_write("WIFI: PCI wireless-class candidates discovered: ");
         serial_write_hex(wifi_pci_candidate_count());
@@ -976,6 +978,14 @@ void kmain(void) {
     while (timer_ticks() < target_tick) {
         __asm__ volatile ("hlt" : : : "memory");
     }
+
+    /* Start GPU queues only after PIT IRQs are arriving. VirtIO command
+     * submission can now use timer deadlines instead of its short pre-IRQ
+     * emergency spin limit during device discovery.
+     */
+    if (!nexus_service_manager_start("graphics"))
+        serial_write("WARNING: graphics discovery service failed; framebuffer fallback retained\\r\\n");
+    main_validate_kernel_mapping("graphics adapter startup");
     __asm__ volatile ("cli" : : : "memory");
 
     serial_write("K2: hardware timer ticks received: ");

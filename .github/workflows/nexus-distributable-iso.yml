@@ -278,17 +278,23 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Earlier workflow steps have already installed and booted
+          # /tmp/nexus-installed-uefi.img. Use a distinct blank target here:
+          # this test performs a second complete installation through the
+          # USB keyboard and must not trip the recovery-journal guard by
+          # attempting to reinstall over an already completed target.
+          truncate -s 16G /tmp/nexus-input-uefi-target.img
           python3 build/test-qemu-input.py \
             --mode installer \
             --full-install \
             --iso release/NexusOS-OriginalKernel-x86_64.iso \
-            --disk /tmp/nexus-installed-uefi.img \
+            --disk /tmp/nexus-input-uefi-target.img \
             --disk-interface nvme \
             --firmware-code /usr/share/OVMF/OVMF_CODE_4M.fd \
             --firmware-vars /usr/share/OVMF/OVMF_VARS_4M.fd
           python3 build/test-qemu-input.py \
             --mode desktop \
-            --disk /tmp/nexus-installed-uefi.img \
+            --disk /tmp/nexus-input-uefi-target.img \
             --firmware-code /usr/share/OVMF/OVMF_CODE_4M.fd \
             --firmware-vars /usr/share/OVMF/OVMF_VARS_4M.fd
 

@@ -529,7 +529,8 @@ enum nexus_installer_runtime_result nexus_installer_runtime_recover(
     if (journal_already_complete) {
         report(progress, progress_context, NEXUS_INSTALL_PHASE_COMPLETE,
                "The journal confirms this installation is already complete");
-        installer_register_uefi_boot_entry(&esp);
+        if (firmware != NEXUS_FIRMWARE_LEGACY_BIOS)
+            installer_note_uefi_fallback_boot();
         return NEXUS_INSTALL_RESULT_OK;
     }
     report(progress, progress_context, NEXUS_INSTALL_PHASE_RECOVERY,
@@ -538,7 +539,8 @@ enum nexus_installer_runtime_result nexus_installer_runtime_recover(
         device, &identity, typed_stable_id, typed_erase_phrase, firmware,
         &esp, &system, &data, &recovery, needs_bios ? &bios : NULL,
         &journal, progress, progress_context);
-    if (result == NEXUS_INSTALL_RESULT_OK)
-        installer_register_uefi_boot_entry(&esp);
+    if (result == NEXUS_INSTALL_RESULT_OK &&
+        firmware != NEXUS_FIRMWARE_LEGACY_BIOS)
+        installer_note_uefi_fallback_boot();
     return result;
 }

@@ -7,10 +7,6 @@
 #include "uefi_boot.h"
 #include "serial.h"
 
-extern enum nexus_uefi_boot_result nexus_main_register_uefi_boot(
-    const struct nexus_uefi_boot_partition *partition)
-    __attribute__((weak));
-
 #include <stddef.h>
 #include <stdint.h>
 
@@ -144,21 +140,19 @@ static void journal_require_recovery(
 }
 
 
-static void installer_register_uefi_boot_entry(
-    const struct nexus_gpt_partition *esp) {
-    if (esp == NULL || esp->last_lba < esp->first_lba) return;
-    const struct nexus_uefi_boot_partition entry = {
-        .partition_number = 1U,
-        .first_lba = esp->first_lba,
-        .block_count = esp->last_lba - esp->first_lba + 1U,
-        .unique_guid = esp->unique_guid
-    };
-    const enum nexus_uefi_boot_result result =
-        nexus_main_register_uefi_boot != NULL
-            ? nexus_main_register_uefi_boot(&entry)
-            : NEXUS_UEFI_BOOT_UNAVAILABLE;
-    if (result == NEXUS_UEFI_BOOT_REGISTERED)
-        serial_write("NEXUS UEFI BOOT ENTRY REGISTERED: Nexus OS\r\n");
+/*
+ * Limine's kernel handoff does not yet establish the EFI Runtime Services
+ * virtual-memory map required for safe GetVariable/SetVariable calls. Calling
+ * firmware runtime function pointers through the HHDM alias can fault while
+ * firmware code dereferences identity-addressed runtime data. The installer
+ * has already deployed the standard fallback loader at
+ * \\EFI\\BOOT\\BOOTX64.EFI, with the Limine configuration and payloads.
+ *
+ * Keep installation completion independent from NVRAM writes until Nexus
+ * implements and validates EFI SetVirtualAddressMap/runtime descriptors.
+ */
+static void installer_note_uefi_fallback_boot(void) {
+    serial_write("NEXUS UEFI BOOT: fallback loader deployed; Boot#### NVRAM registration deferred until runtime mappings are implemented\\r\\n");
 }
 
 static enum nexus_installer_runtime_result apply_remaining_stages(
@@ -393,8 +387,9 @@ enum nexus_installer_runtime_result nexus_installer_runtime_apply(
         device, &identity, typed_stable_id, typed_erase_phrase, firmware,
         &esp, &system, &data, &recovery, needs_bios ? &bios : NULL,
         &journal, progress, progress_context);
-    if (result == NEXUS_INSTALL_RESULT_OK)
-        installer_register_uefi_boot_entry(&esp);
+    if (result == NEXUS_INSTALL_RESULT_OK &&
+        firmware != NEXUS_FIRMWARE_LEGACY_BIOS)
+        installer_note_uefi_fallback_boot();
     return result;
 }
 

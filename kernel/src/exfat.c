@@ -147,9 +147,13 @@ static bool exfat_decode_name(const uint16_t *units, size_t count,
         if (codepoint >= 0xD800U && codepoint <= 0xDBFFU) {
             if (i + 1U >= count || units[i + 1U] < 0xDC00U ||
                 units[i + 1U] > 0xDFFFU) return false;
-            codepoint = 0x10000U +
-                (((uint32_t)units[i] - 0xD800U) << 10) +
-                ((uint32_t)units[++i] - 0xDC00U);
+            const uint32_t high_surrogate =
+                (uint32_t)units[i] - 0xD800U;
+            const uint32_t low_surrogate =
+                (uint32_t)units[i + 1U] - 0xDC00U;
+            ++i;
+            codepoint = 0x10000U + (high_surrogate << 10) +
+                        low_surrogate;
         } else if (codepoint >= 0xDC00U && codepoint <= 0xDFFFU) {
             return false;
         }
@@ -214,7 +218,7 @@ static bool exfat_commit_pending_set(void) {
     }
 
     if (!have_stream || (stream_flags & 0x01U) == 0U ||
-        name_length == 0U || name_length > 255U ||
+        name_length == 0U ||
         name_entries == 0U || (uint16_t)name_entries * 15U < name_length ||
         valid_data_length > data_length ||
         (data_length != 0U && !exfat_valid_cluster(first_cluster)))

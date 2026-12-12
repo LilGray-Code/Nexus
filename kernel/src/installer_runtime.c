@@ -4,7 +4,6 @@
 #include "installer_storage.h"
 #include "installer_journal.h"
 #include "timer.h"
-#include "uefi_boot.h"
 #include "serial.h"
 
 #include <stddef.h>
@@ -140,21 +139,6 @@ static void journal_require_recovery(
 }
 
 
-/*
- * Limine's kernel handoff does not yet establish the EFI Runtime Services
- * virtual-memory map required for safe GetVariable/SetVariable calls. Calling
- * firmware runtime function pointers through the HHDM alias can fault while
- * firmware code dereferences identity-addressed runtime data. The installer
- * has already deployed the standard fallback loader at
- * \\EFI\\BOOT\\BOOTX64.EFI, with the Limine configuration and payloads.
- *
- * Keep installation completion independent from NVRAM writes until Nexus
- * implements and validates EFI SetVirtualAddressMap/runtime descriptors.
- */
-static void installer_note_uefi_fallback_boot(void) {
-    serial_write("NEXUS UEFI BOOT: fallback loader deployed; Boot#### NVRAM registration deferred until runtime mappings are implemented\r\n");
-}
-
 static enum nexus_installer_runtime_result apply_remaining_stages(
     const struct nexus_block_device *device,
     const struct nexus_installer_disk_identity *identity,
@@ -271,7 +255,9 @@ static enum nexus_installer_runtime_result apply_remaining_stages(
     }
 
     report(progress, progress_context, NEXUS_INSTALL_PHASE_COMPLETE,
-           "Nexus installation payload and bootloader deployment completed");
+           firmware == NEXUS_FIRMWARE_UEFI
+               ? "Nexus installation complete; EFI fallback loader is installed at EFI/BOOT/BOOTX64.EFI"
+               : "Nexus installation complete; BIOS stage and EFI fallback loader are installed");
     return NEXUS_INSTALL_RESULT_OK;
 }
 
@@ -387,9 +373,6 @@ enum nexus_installer_runtime_result nexus_installer_runtime_apply(
         device, &identity, typed_stable_id, typed_erase_phrase, firmware,
         &esp, &system, &data, &recovery, needs_bios ? &bios : NULL,
         &journal, progress, progress_context);
-    if (result == NEXUS_INSTALL_RESULT_OK &&
-        firmware != NEXUS_FIRMWARE_LEGACY_BIOS)
-        installer_note_uefi_fallback_boot();
     return result;
 }
 
@@ -528,9 +511,9 @@ enum nexus_installer_runtime_result nexus_installer_runtime_recover(
 
     if (journal_already_complete) {
         report(progress, progress_context, NEXUS_INSTALL_PHASE_COMPLETE,
-               "The journal confirms this installation is already complete");
-        if (firmware != NEXUS_FIRMWARE_LEGACY_BIOS)
-            installer_note_uefi_fallback_boot();
+               firmware == NEXUS_FIRMWARE_UEFI
+                   ? "Installation is complete; EFI fallback loader is already deployed"
+                   : "Installation is complete; BIOS stage and EFI fallback loader are already deployed");
         return NEXUS_INSTALL_RESULT_OK;
     }
     report(progress, progress_context, NEXUS_INSTALL_PHASE_RECOVERY,
@@ -539,8 +522,5 @@ enum nexus_installer_runtime_result nexus_installer_runtime_recover(
         device, &identity, typed_stable_id, typed_erase_phrase, firmware,
         &esp, &system, &data, &recovery, needs_bios ? &bios : NULL,
         &journal, progress, progress_context);
-    if (result == NEXUS_INSTALL_RESULT_OK &&
-        firmware != NEXUS_FIRMWARE_LEGACY_BIOS)
-        installer_note_uefi_fallback_boot();
     return result;
 }

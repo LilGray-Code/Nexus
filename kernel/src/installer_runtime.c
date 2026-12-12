@@ -152,7 +152,7 @@ static void journal_require_recovery(
  * implements and validates EFI SetVirtualAddressMap/runtime descriptors.
  */
 static void installer_note_uefi_fallback_boot(void) {
-    serial_write("NEXUS UEFI BOOT: fallback loader deployed; Boot#### NVRAM registration deferred until runtime mappings are implemented\\r\\n");
+    serial_write("NEXUS UEFI BOOT: fallback loader deployed; Boot#### NVRAM registration deferred until runtime mappings are implemented\r\n");
 }
 
 static enum nexus_installer_runtime_result apply_remaining_stages(

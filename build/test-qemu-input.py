@@ -516,14 +516,19 @@ def exercise_desktop_mouse_controls(
 
 
 def tap_qcode(qmp: QMP, key_name: str) -> None:
+    # Hold each key long enough for a USB HID interrupt-IN poll to observe
+    # the make report before the release report. Sending make/break back-to-back
+    # can collapse a short Enter press before the xHCI keyboard is polled.
     qmp.input([{
         "type": "key",
         "data": {"down": True, "key": {"type": "qcode", "data": key_name}},
     }])
+    time.sleep(0.12)
     qmp.input([{
         "type": "key",
         "data": {"down": False, "key": {"type": "qcode", "data": key_name}},
     }])
+    time.sleep(0.04)
 
 
 def type_qcode_text(qmp: QMP, text: str) -> None:
@@ -593,8 +598,8 @@ def exercise_full_install(qmp: QMP, serial_log: Path) -> None:
         timeout=150,
     )
     required = (
-        "NEXUS INSTALLER PHASE: Nexus installation payload and bootloader deployment completed",
-        "NEXUS UEFI BOOT ENTRY REGISTERED: Nexus OS",
+        "NEXUS INSTALLER PHASE: Nexus installation complete; "
+        "BIOS stage and EFI fallback loader are installed",
     )
     missing = [item for item in required if item not in final_log]
     if missing:
@@ -603,8 +608,8 @@ def exercise_full_install(qmp: QMP, serial_log: Path) -> None:
             + ", ".join(missing) + "\\n--- serial log ---\\n" + final_log[-12000:]
         )
     print(f"Interactive installation completed on selected target {stable_id}")
-    print("UEFI Boot Manager entry Nexus OS was registered")
-    print("Both UEFI and legacy BIOS boot payloads were deployed")
+    print("USB keyboard accepted the full target ID and ERASE confirmation")
+    print("Legacy BIOS stage and standard EFI fallback loader were deployed")
 
 
 def exercise_virgl_triangle(qmp: QMP, serial_log: Path) -> None:
@@ -1290,12 +1295,13 @@ def main() -> None:
                     process.wait(timeout=5)
 
         if args.full_install:
-            # Reuse the OVMF variable-store copy that received Boot#### and
-            # BootOrder so the next firmware process proves the entry persists.
+            # Boot the installed disk without the installer ISO. QEMU's
+            # device boot selection still has to resolve the deployed EFI
+            # fallback path; installer completion no longer calls un-mapped
+            # UEFI Runtime Services to manufacture a Boot#### entry.
             reboot_command = [
                 sys.executable, str(Path(__file__).resolve()),
                 "--mode", "desktop",
-                "--uefi-nvram-boot",
                 "--disk", str(args.disk),
                 "--disk-interface", "nvme",
                 "--firmware-code", str(args.firmware_code),

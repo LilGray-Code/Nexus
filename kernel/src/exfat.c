@@ -165,7 +165,7 @@ static bool exfat_decode_name(const uint16_t *units, size_t count,
 }
 
 static uint16_t exfat_entry_set_checksum(
-    const uint8_t set[EXFAT_MAX_SECONDARIES + 1U][32U],
+    uint8_t set[EXFAT_MAX_SECONDARIES + 1U][32U],
     uint8_t count) {
     uint16_t checksum = 0U;
     for (uint8_t entry = 0U; entry <= count; ++entry) {

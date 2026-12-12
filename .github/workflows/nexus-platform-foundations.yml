@@ -24,6 +24,8 @@ on:
       - "kernel/tests/service_manager_test.c"
       - "kernel/src/boot_pack.*"
       - "kernel/src/vfs.*"
+      - "kernel/src/exfat.*"
+      - "kernel/tests/exfat_mount_test.c"
       - "kernel/tests/boot_pack_test.c"
       - "kernel/tests/vfs_directory_test.c"
       - "build/make-system-pack.py"
